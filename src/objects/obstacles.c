@@ -136,7 +136,7 @@ uint16_t cemetery_obstacle_start(uint16_t object)
 }
 
 /* Once on screen, raises the floor under it by 2 steps. */
-void cemetery_obstacle_raise_floor(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller)
+void CONSOLE_ORIGINAL(cemetery_obstacle_raise_floor)(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller)
 {
 	uint16_t floor_place = (uint16_t)*p_floor_place;
 	uint16_t raise_steps = 0, screen_x = 0;

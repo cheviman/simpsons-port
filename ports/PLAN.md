@@ -565,6 +565,36 @@ day: What was done, 15-11-2026).
       program, and the two games are two executables. Waits on the launcher (a program for each game), or a choice of
       the game by an argument.
 
+## I. 15 kHz CRTs: Switchres (the four ports)
+
+A player, 01-12-2026: CRT Emudriver/Switchres support "so they can be played a 15Khz on CRTs", as CPS2Recomp's newest
+release has. Sebas: "Sí, anotalo". Switchres (github.com/antonioginer/switchres) makes a mode at the board's own
+resolution and rate (The Simpsons' 288 x 224 at 59.185 a second), so that an arcade or 15 kHz monitor shows the picture
+as the cabinet's, unscaled: on Windows through CRT Emudriver (AMD cards, its patched driver), on Linux through KMS or
+xrandr. Not the Steam Deck nor the devices.
+
+How CPS2Recomp does it (recomp-common/switchres.cmake, arcade_screen.cpp; read, not taken: it is GPL-3.0): Switchres
+2.2.2 downloaded with its SHA-256, its sources compiled and linked in statically (SR_WIN32_STATIC), Windows only so far;
+its C interface (switchres_wrapper.h): sr_init, sr_set_monitor, sr_set_option (interlace, doublescan,
+allow_hardware_refresh), sr_init_disp, sr_switch_to_mode with the board's width, height and rate, sr_deinit putting
+the desktop's mode back; and a thread following the screen's refreshes (D3DKMT) for the frames' pace.
+
+- [ ] **Switchres's DLL, loaded only when it is beside the game**: Switchres is GPL-2.0-or-later and the ports are
+      BSD-3-Clause, so it is not linked in (that would make the released executables GPL): the game looks for
+      libswitchres.dll (Windows) or libswitchres.so (Linux) beside it and loads it at run time (its wrapper is made for
+      that); none there, nothing changes. The player brings the DLL, and the README says where it comes from.
+- [ ] **The CRT mode**, chosen apart (OPTIONS > VIDEO, and a command-line option): the window at the board's
+      resolution, 1x, full screen, no WIDE, no filter, VSYNC on the mode made at 59.185; the monitor's kind
+      (generic_15, arcade_15, ...) and Switchres's options from a file beside it or switchres.ini. Leaving the game, or
+      the mode turned off, sr_deinit gives the desktop back. If the mode made is not the board's rate (the driver could
+      not), the log says so and the game keeps its own pace as today.
+- [ ] **Check** without a CRT: the log of Switchres's mode (its modeline, the rate it got), the game with and without
+      the DLL, the desktop's mode back after leaving and after a crash's exit; the scenarios stay identical (it touches
+      only the window). The picture on a CRT only on the device: the release's notes say so, and the player who asked is
+      asked to try it.
+- [ ] **The four ports**: The Simpsons first, then tmnt-port, outrunners-port and segasonic-port (the same shell), each
+      with its release's notes.
+
 ## What was done
 
 - **13-11-2026**: the clone and this plan (Sebas: "arranquemos el port").
@@ -831,3 +861,13 @@ day: What was done, 15-11-2026).
   own on Android, with its own controls.ini: README-android.txt says CONTROLS is The Simpsons Mr. Plow Edition's (and
   "pauses The Simpsons Arcade Game Game" put right). Checked: build/android's simpsons_apks, both ABIs, no warnings.
   Not checked on a device: the page with a controller, and Back while it waits.
+- **01-12-2026, 15 kHz CRTs planned** (a player asked for CRT Emudriver/Switchres support, as CPS2Recomp's; Sebas: "Sí,
+  anotalo"): section I, Switchres's DLL loaded at run time when it is beside the game (GPL-2.0-or-later beside the
+  ports' BSD-3-Clause), a CRT mode at the board's 288 x 224 at 59.185, the four ports. Nothing built yet.
+- **07-12-2026, 1.0.5** (Sebas: "hace todo junto, dps respondemos, y hacemos nueva versión"): the players' issues 38
+  (WIDE: stage 1's police car, stage 2's mailbox in the balloon landing, the camera stops, the cemetery's and stage 7's
+  closings, the waterfall and the dream as 4:3, Krusty's fight's left side; the hat throwers' hat is the cabinet's
+  own), 33 (OPTIONS > ORIGINAL COLORS), OPTIONS shorter (VIDEO and SOUND pages), 40 (the police car with one player, the
+  cemetery's end as 4:3), 41 (Android: OPTIONS > CONTROLS) and 45 (WIDE: Krusty's fight, the tombstone, the
+  elevator's barrels, stage 5's cave doors; console/PLAN.md); version 1.0.5 (CMakeLists.txt), docs/releases/v1.0.5.md,
+  testing.md's list emptied. The 25 scenarios identical. Not tried on a device.

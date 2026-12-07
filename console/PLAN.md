@@ -1053,3 +1053,43 @@ keeps from 12 to 19. Every change the console makes is checked with the console'
     end). Stage 1 with Lisa alone: the car taken in once by board_room in 16:9 (4345) and 16:10, none needed in 20:9;
     parked by the fire station in the three. Stage 3's end by a poke of step_phase: phase 4 WIDE, phase 7 a picture
     4:3 with black sides. The Switch's games built by devkitPro (wide.c, menu.c, both main.c) with no warnings.
+- **07-12-2026, the players' issue 45** (the reporter, 1.0.4-TEST37 on the Switch through a forwarder, WIDE, Mr. Plow:
+  the fun house wiping away into Krusty's fight, the trees and the Ferris wheel a mess in it, the floor broken at the
+  left when the balloon is beaten, the tombstone off its place, the barrels at the elevator's end breaking by
+  themselves, stage 5's cave doors snapping out in sight; the police car of issue 40 fine. Sebas: "Sí, Krusty
+  primero", then "hace todo junto, dps respondemos, y hacemos nueva versión"):
+  - Krusty's fight (boss_side_fill): the left side is filled only once the fight is lit (boss_fight_lit: the balloon,
+    object type 5, in with its entrance done, or stage_2_after_boss's phase 5 on), so the fun house goes out with the
+    camera instead of being wiped by the fill as the camera comes. The screen shake (screen_shake_steps, every other
+    frame) is taken out of the scroll the fill reads (shake_now), so the rows no longer change as the deck shakes. Each
+    row is repeated by its period, cell by cell at each phase (boss_phase_cell: the most common at it), from a source
+    window moved on by 8 and 16 columns when the first keeps no period (BOSS_SKIP, BOSS_SKIP_MOST: layer A's row 12,
+    dark, showed through the bushes' tops as black shapes). After the fight (phase 5) the camera's layer is filled from
+    the cabinet's own edge, from 20 columns (BOSS_HOLE_SOURCE: 32 reached the deck past the hole's broken right end,
+    which came back at the left as stripes).
+  - The tombstone (stage 3's secret entrance, step 6 phase 4): the stage's event (list 3, object 32: kind 03, the
+    scene's actor) was put in by put_in_spawn as a goon of type 03 (comes_in_type), 63 pixels past its place in 16:9,
+    and stayed there into the 4:3 closing. The event's kinds are its own (00 the camera's stop, 03 the scene's actor):
+    put_in_spawn and spawn_as_play_begins leave the event where the board puts it.
+  - The barrels at the elevator's end (step 7, list 1 type DF, cemetery_obstacle_update): they raise the floor under
+    them once short of 0160 (PAST_RIGHT(-0x20)), in WIDE short of 0160 and the right side. As the elevator stops and the
+    picture takes its sides, the floor in the right side is not drawn yet (FF, the shaft's), and obstacle_raise_floor
+    broke the three standing there (state FE): they burst, one into a burger. cemetery_obstacle_raise_floor is now the
+    console's (replaced.txt; CONSOLE_ORIGINAL in src/objects/obstacles.c and src/game.h, as obstacle_start): one past
+    the board's limit waits till the 3 cells under it and the row below are alike and would rise short of 10
+    (floor_ready_under, the board's checks without their effects).
+  - Stage 5's cave doors (objects 8 and 9, types 14 and 15, kind AF: a scene's extra actors standing at the caves):
+    story_actor_out_as_board (issue 34's Smithers) took them out through WIDE's left side three times as fast as the
+    camera's scroll once past the board's edge, the caves left open in sight. An actor whose screen move is the
+    scroll's alone (story_last_camera) is left to the scroll: the doors go out with the ground and are taken off at
+    FFBF, past the picture's edge.
+  - Checked (the console headless of HEAD's wide.c against this one, the 8 stage scripts, 40000 frames): WIDE off,
+    every frame's state and picture hashes identical. In 16:9, 20:9 and 16:10 the WIDE picture's hashes part only in
+    stage 2 from the fight (13252, 12421, 13458), stage 3 at the tombstone (14172, 13460, 14092) and stage 5 at the
+    caves (3601); the state's from each play's start (the stage's event no longer moved and put back, its attributes
+    untouched: no picture changes there). Krusty's fight in the three, frames from the approach to the hole. The
+    tombstone at 017E with the camera at 0772, as the board's, in 16:9 and 20:9, over the entrance in 16:10. The
+    barrels by the Konami code's stage 3 script: the three that burst now wait and stand at 0166 in 16:9 (frames
+    32341-32357), none burst in 20:9 nor 16:10. The cave doors in the three: closed, going out with the ground, taken
+    off at FFBF out of sight. The worker's review of the diff: no defects. The Switch's games built by devkitPro with no
+    warnings. Not checked on a device.

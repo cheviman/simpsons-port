@@ -2468,6 +2468,7 @@ void cemetery_obstacle_vanish(uint16_t object);
 void cemetery_obstacle_food_fall(uint16_t object);
 uint16_t cemetery_obstacle_start(uint16_t object);
 void cemetery_obstacle_raise_floor(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller);
+void CONSOLE_ORIGINAL(cemetery_obstacle_raise_floor)(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller);
 uint16_t cemetery_obstacle_wait_boss(uint16_t object, uint16_t u);
 void cemetery_obstacle_idle(void);
 void heavy_obstacle_start(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller);

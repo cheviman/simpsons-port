@@ -1149,12 +1149,22 @@ static void climb_fill(int left, int right)
    when three quarters of its cells keep its period (1 to 16 cells, from up to 32 of the board's columns, its last
    period's cells the ones repeated), else it goes on as its most common cell (the sky's, past the Ferris wheel and
    the roller coaster). The cells are taken only from the columns the game has drawn (the ring's), never past them,
-   and the cabinet's own columns are never written: as the camera comes to the fight, the fill comes in from the
-   picture's left end, reaching the cabinet's edge as the fight's first column does, while the fun house's wall goes
-   out through that edge as on the cabinet (it had come at once, over the board's own columns too) */
+   and the cabinet's own columns are never written.
+   The players' issue 45 (the fun house still "wiping away" at the left edge, the trees and the Ferris wheel breaking
+   into a mess that changed as the player walked, black shapes on the bushes, the floor breaking at the left after the
+   boss): coming to the fight the sides are the map's, the fun house going out at the picture's left end as the camera
+   goes on (the fill came in from that end over it, a wipe); the fill comes as the balloon does, with the night
+   (boss_fight_lit), and is fixed in the map: its source the fight's first column whatever the camera and the screen's
+   shake (shake_now), each place of a row's period its most common cell (boss_phase_cell), a row with no period from
+   the fight's first column tried past the Ferris wheel's feet; once the deck has given way, the deck's layer goes on
+   as the hole from the cabinet's edge (BOSS_HOLE_SOURCE) */
 #define BOSS_PERIOD_MOST    16
 #define BOSS_SOURCE         32           /* (the board's columns a row's cells are taken from, at most) */
 #define BOSS_SOURCE_LEAST   20
+#define BOSS_SKIP           8            /* (a row's source moved on by this many columns, */
+#define BOSS_SKIP_MOST      16           /* up to these, when it keeps no period from the fight's first column) */
+#define BOSS_HOLE_SOURCE    20          /* (the hole's: its cells from the cabinet's edge, short of its broken right end,
+                                            which 32 reached: the deck past it repeated at the left) */
 #define RING_COLUMNS        64
 
 static int boss_fill_end[2] = { -1, -1 };    /* (each layer's first map pixel past the cells made: console_wide_check) */
@@ -1245,21 +1255,88 @@ static bool boss_row_period(const uint8_t *colour, const uint8_t *code, int sour
 	return false;
 }
 
+/* The cell a row repeats at one place of its period: the most common of the source's cells there (the first when
+   alike). Its last period's cells were repeated as they were, and a cell alone in the source came with them: stage 2's
+   sky row with one dark cell near its end (B157 among B100) gave a period of 3 and that cell every 3 columns, the black
+   shapes on the bushes at the picture's left the players saw (issue 45) */
+static uint16_t boss_phase_cell(const uint8_t *colour, const uint8_t *code, int source, int count, int period, int phase)
+{
+	uint16_t best = ring_cell(colour, code, source + phase);
+	int seen_most = 0;
+
+	for (int cell = source + phase; cell < source + count; cell += period)
+	{
+		const uint16_t word = ring_cell(colour, code, cell);
+		int seen = 0;
+
+		for (int other = source + phase; other < source + count; other += period)
+			seen += ring_cell(colour, code, other) == word;
+		if (seen > seen_most)
+		{
+			seen_most = seen;
+			best = word;
+		}
+	}
+	return best;
+}
+
+/* The screen's shake (scroll.c's screen_shake_advance): both layers' scroll moved by its steps so far, every other
+   frame, and the sprites the other way. The game draws its columns by the camera, not by the scroll, so the map's
+   columns in the ring are found without it (the boss's fall and stomps shake it by 3 pixels at a time: the fight's
+   first column was taken a column off and back, and the side's cells changed with it) */
+static int shake_now(void)
+{
+	int pixels = 0;
+
+	if (screen_shake_on == 0u)
+		return 0;
+	for (int step = 0; step < (int)screen_shake_step; step++)
+		pixels += screen_shake_steps[step & 7].pixels;
+	return pixels;
+}
+
+/* The fight lit (the players' issue 45): Krusty's balloon has come up (krusty_balloon_appear: the night's palette
+   effects, the game's columns from the fight's first on drawn again in the night's colours), or the boss is beaten
+   (stage_2_after_boss on). Before it, coming to the fight, the sides are the map's, the fun house's wall going out
+   at the picture's left end as the camera goes on, as on the cabinet at its own edge */
+#define KRUSTY_BALLOON_TYPE     5u    /* (object_lists.c: krusty_balloon) */
+#define STAGE_2_AFTER_BOSS_PHASE 5u   /* (stage_2.c: stage_2_after_boss) */
+
+static bool boss_fight_lit(void)
+{
+	if (step_phase >= STAGE_2_AFTER_BOSS_PHASE)
+		return true;
+	for (int number = 0; number < OBJECTS; number++)
+	{
+		const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
+
+		if (OBJECT(object)->flags > 1u && OBJECT(object)->type == KRUSTY_BALLOON_TYPE
+			&& OBJECT(object)->entrance_pending == 0u)
+			return true;
+	}
+	return false;
+}
+
 static void boss_side_fill(int shown_from)
 {
+	const bool lit = boss_fight_lit(), after = step_phase >= STAGE_2_AFTER_BOSS_PHASE;
+	const int shake = shake_now();
+
 	for (int layer = 0; layer < 2; layer++)
 	{
 		const uint16_t tiles = record_of(layer).tiles;
-		const int x = layer_scroll_x(layer);
-		const int side = x - wide_left_now, edge = x + fixed_first, from = x + shown_from - (int)(uint16_t)camera_x;
-		const int ahead = from - edge;    /* (the fight's first column past the cabinet's edge; less than none in the fight) */
-		const int first = side >> 3, source = (MOST(from, edge) + TILE - 1) >> 3;
-		const int end = (edge - (ahead < 0 ? -ahead : ahead)) >> 3;    /* (the columns wholly left of the cabinet's edge and of
-			the fight's first column; coming to the fight, as much less as the column is still ahead of the edge) */
-		const int count = LEAST(BOSS_SOURCE, RING_COLUMNS - (source - first));
+		const int x = layer_scroll_x(layer) - shake;    /* (the map's, without the shake) */
+		const int side = x + shake - wide_left_now, edge = x + fixed_first, from = x + shown_from - (int)(uint16_t)camera_x;
+		const bool floor_after = after && layer == (camera_main_layer ? 1 : 0);    /* (the deck given way: its hole's
+			rows go on from the cabinet's edge, past the hole's own broken end the board drew left of it) */
+		const int first = side >> 3, source = ((floor_after ? edge : from) + TILE - 1) >> 3;
+		const int end = (floor_after ? edge : LEAST(from, edge)) >> 3;    /* (the columns wholly left of the fight's first
+			column, or of the cabinet's edge: fixed in the map, so the side scrolls as the map does and its cells are the
+			same wherever the camera is in its room) */
+		const int count = LEAST(floor_after ? BOSS_HOLE_SOURCE : BOSS_SOURCE, RING_COLUMNS - (source - first));
 
 		boss_fill_end[layer] = -1;
-		if (!rings[layer].known || end <= first || count < BOSS_SOURCE_LEAST || source * TILE < rings[layer].first
+		if (!lit || !rings[layer].known || end <= first || count < BOSS_SOURCE_LEAST || source * TILE < rings[layer].first
 			|| (source + count) * TILE - 1 > rings[layer].last)
 			continue;    /* (and nothing made of columns the game has not drawn yet) */
 		boss_fill_end[layer] = end * TILE;
@@ -1267,20 +1344,35 @@ static void boss_side_fill(int shown_from)
 		{
 			uint8_t *colour = &simpsons_board.tile_ram[tiles + 0x40u * (unsigned)row - 0x2000u];
 			uint8_t *code = &simpsons_board.tile_ram[tiles + 0x40u * (unsigned)row];
-			int period;
-			uint16_t common = 0u;
+			int period = 1, from_cell = source;
+			uint16_t common = 0u, first_common = 0u;
+			bool even = false;
 
-			if (boss_row_period(colour, code, source, count, &period, &common))
+			for (int skip = 0; skip <= BOSS_SKIP_MOST && !even; skip += BOSS_SKIP)    /* (a row's period past the
+				fight's first columns too: in the sky's rows they hold the Ferris wheel's and the roller coaster's feet,
+				and the row's most common cell there was the dark one under them, seen between the bushes' tops as
+				black shapes; the trees' feet go on past them) */
 			{
-				const int base = source + count - period;    /* (its last period's cells) */
+				if ((source + skip + count) * TILE - 1 > rings[layer].last
+					|| (source + skip + count - first) > RING_COLUMNS)
+					break;
+				even = boss_row_period(colour, code, source + skip, count, &period, &common);
+				if (skip == 0)
+					first_common = common;
+				from_cell = source + skip;
+			}
+			if (even)
+			{
+				uint16_t cells[BOSS_PERIOD_MOST];
 
+				for (int phase = 0; phase < period; phase++)
+					cells[phase] = boss_phase_cell(colour, code, from_cell, count, period, phase);
 				for (int column = first; column < end; column++)
-					put_ring_cell(colour, code, column,
-						ring_cell(colour, code, base + ((column - base) % period + period) % period));
+					put_ring_cell(colour, code, column, cells[((column - from_cell) % period + period) % period]);
 			}
 			else
 				for (int column = first; column < end; column++)
-					put_ring_cell(colour, code, column, common);
+					put_ring_cell(colour, code, column, first_common);
 		}
 	}
 }
@@ -1853,7 +1945,8 @@ static void spawn_as_play_begins(int left, int right)
 
 		if (used[number] || OBJECT(object)->flags == 0u)
 			continue;
-		if (comes_in_type(OBJECT(object)->type))
+		if (comes_in_type(OBJECT(object)->type) && number != OBJECTS - 1)    /* (not the stage's event, object 32: its
+			types are its own, put_in_spawn) */
 		{
 			if (x - SIGHT_HALF >= OBJECT_RIGHT - fixed_first)
 				OBJECT(object)->x = past_right_side((uint16_t)x, MOST(right, 0), left, right);
@@ -1953,8 +2046,9 @@ static uint16_t put_in_spawn(uint16_t spawn, bool wide, int side_left, int side_
 			: (uint16_t)(placed_x - 0x160u);
 		OBJECT(spawned)->x = left_side_x;
 	}
-	else if (wide && in_cemetery == 0u && comes_in_type(kind))
-	{
+	else if (wide && in_cemetery == 0u && comes_in_type(kind) && !event_spawn(spawn))
+	{    /* (not the stage's event: its kinds are its own, 00 the camera's stop, 03 the scene's actor. Stage 3's tombstone
+	        by the secret way down came 63 pixels past its place in 16:9 and stayed there, the players' issue 45) */
 		OBJECT(spawned)->x = past_right_side(spawn_screen_x, side_right, picture_left, picture_right);    /* (WIDE: out of its sight) */
 		note_moved(spawned, (int16_t)OBJECT(spawned)->x - (int16_t)spawn_screen_x);
 	}
@@ -2435,6 +2529,47 @@ void obstacle_start(uint16_t object, uint16_t *p_u, uint32_t *p_left_caller)
 		return;
 	}
 	original_obstacle_start(object, p_u, p_left_caller);
+}
+
+/* Stage 3's barrels (list 1's type DF, cemetery_obstacle_update) raise the floor under them by 2 steps once short of
+   0160, the board's sight less 32 (PAST_RIGHT(-0x20)): in WIDE, short of 0160 and the right side. If the 3 cells under
+   one are not alike, or would rise past 0F, the game's obstacle_raise_floor breaks it (state FE: it bursts, some into
+   food). On the board the floor there is the stage's by then; in WIDE, as stage 3's elevator stops and the picture
+   takes its sides, the floor in the right side is not drawn yet (its cells FF, the shaft's), and the barrels standing
+   there burst by themselves at once, a burger left on the floor (the players' issue 45). One past the board's limit
+   waits till the floor under it is as the game would raise it: the board's checks, the game's own */
+#define BARREL_SHOWN        0x160        /* (the board's PAST_RIGHT(-0x20)) */
+#define BARREL_RAISE        2            /* (the steps it raises the floor by) */
+#define FLOOR_RAISE_TOP     0x10         /* (a cell's height, its low 4 bits, raised to this or past fails) */
+
+static bool floor_ready_under(uint16_t object, int raise)
+{
+	uint8_t scratch[FLOOR_SCRATCH_SIZE];
+	uint16_t place = 0u, cell = 0u;
+	uint8_t under;
+	bool ready = true;
+
+	for (int index = 0; index < FLOOR_SCRATCH_SIZE; index++)
+		scratch[index] = mem_read8((uint16_t)(FLOOR_SCRATCH + index));
+	floor_cell_under(object, &place, &cell);
+	for (int index = 0; index < FLOOR_SCRATCH_SIZE; index++)
+		mem_write8((uint16_t)(FLOOR_SCRATCH + index), scratch[index]);
+	under = (uint8_t)(cell >> 8);
+	for (int column = -1; column <= 1 && ready; column++)
+	{
+		const uint16_t at = (uint16_t)((place & 0xFFC0u) + ((place + column) & 0x3Fu));    /* (obstacle_raise_floor's
+			row and its columns, and the row under it) */
+
+		ready = mem_read8(at) == under && mem_read8((uint16_t)(at + 0x40u)) == under;
+	}
+	return ready && (under & 0xFu) + raise < FLOOR_RAISE_TOP;
+}
+
+void cemetery_obstacle_raise_floor(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller)
+{
+	if (screen_more_right > 0 && (int16_t)OBJECT(object)->x >= BARREL_SHOWN && !floor_ready_under(object, BARREL_RAISE))
+		return;    /* (past the board's sight, in WIDE's: it waits) */
+	original_cemetery_obstacle_raise_floor(object, p_floor_place, p_left_caller);
 }
 
 uint32_t enemy_on_screen(uint16_t object)
@@ -3052,7 +3187,12 @@ static bool story_actors_leaving(void)
 static int16_t story_last_x[STORY_OBJECT];
 static uint64_t story_last_frame[STORY_OBJECT];
 static int story_more[STORY_OBJECT];    /* (sixteenths of a pixel carried to the next frame) */
+static uint16_t story_last_camera[STORY_OBJECT];
 
+/* Not one that stands at its place on the map, its x going only as the camera's scroll takes it: stage 5's cave
+   doors (objects 8 and 9, a scene's extra actors, kind AF), which the board takes off once past its left edge, went
+   out through WIDE's side three times as fast as the ground under them, the caves left open in its sight (the players'
+   issue 45) */
 static void story_actor_out_as_board(uint16_t object)
 {
 	const int number = object >= OBJECT_ADDRESS(0) ? (int)((object - OBJECT_ADDRESS(0)) / 0x60u) : -1;
@@ -3060,7 +3200,7 @@ static void story_actor_out_as_board(uint16_t object)
 		its black edges, which take 2 * SIGHT_HALF to cross; in the picture the side and those edges more) */
 	const int seen_right = OBJECT_RIGHT - fixed_first - SIGHT_HALF;
 	const int gone = 2 * SIGHT_HALF;
-	int x, moved, picture_left, picture_right, more = 0;
+	int x, moved, scrolled, picture_left, picture_right, more = 0;
 	bool followed;
 
 	if (number < STORY_PLAYERS || number >= STORY_OBJECT || (object - OBJECT_ADDRESS(0)) % 0x60u)
@@ -3069,9 +3209,11 @@ static void story_actor_out_as_board(uint16_t object)
 	followed = story_last_frame[number] + 1u == simpsons_board.frame;
 	moved = x - story_last_x[number];
 	story_last_frame[number] = simpsons_board.frame;
-	if (!followed)
+	scrolled = (int16_t)(uint16_t)(camera_x - story_last_camera[number]);
+	story_last_camera[number] = (uint16_t)camera_x;
+	if (!followed || moved == -scrolled)
 	{
-		story_last_x[number] = (int16_t)x;
+		story_last_x[number] = (int16_t)x;    /* (and one still on the map: its screen's move the scroll's) */
 		story_more[number] = 0;
 		return;
 	}

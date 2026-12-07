@@ -22,6 +22,8 @@ prop_leave               # WIDE: a prop taken away past its leave x less the wid
 carried_obstacle_update  # WIDE: a fat goon's obstacle removed past the wider screen's sides, not while he holds it
 obstacle_start           # WIDE: an obstacle (stage 2's mailbox) put up and shown once in the wider screen's sight
                          # (the players' issue 29: unseen as stage 2 begins, past the board's right side)
+cemetery_obstacle_raise_floor    # WIDE: stage 3's barrels in the wider screen's right side wait for the floor under
+                                 # them (the players' issue 45: broken by themselves as the elevator stopped)
 story_actor_finish_frame # WIDE: a scene's actor taken off past the wider screen's sides, not in them (stage 1's opening:
                          # Smithers' goons gone at the cabinet's edge; Sebas, "Desaparece en 4:3")
 story_actor_next_operation   # and a scene's end (its script's FF) waits for its actors leaving the wider screen's sides
