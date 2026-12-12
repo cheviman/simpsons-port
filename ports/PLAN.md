@@ -879,3 +879,7 @@ the desktop's mode back; and a thread following the screen's refreshes (D3DKMT) 
   assets (android_copy), in the Anbernic's folder, and in the Switch's executable (simpsons_splash, as the buttons'
   pictures). The 25 scenarios identical. Built with no warnings: MSVC (the games and the Switch's check), the Switch,
   Android (both ABIs) and the Anbernic; iOS is the CI's. Not tried on a device.
+- **12-12-2026, 1.0.6** (Sebas: "comitea, responde, cerra tickets y version nueva"): the players' issues 46 (OPTIONS >
+  MENU BUTTONS) and 47 (Bart's shirt by the lake at stage 6's end), and the ChevimanPorts splash after the Konami logo
+  (console/PLAN.md); version 1.0.6 (CMakeLists.txt), docs/releases/v1.0.6.md, testing.md's list emptied. The 25
+  scenarios identical. Not tried on a device.
