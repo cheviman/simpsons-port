@@ -1,10 +1,11 @@
 /**
  *    Name:        presentation.c
  *    Description: the console's Konami presentation, before the menu at power-on: the game's big Konami logo on
- *                 black, unseen until the family walks across it and lights it up, then one of Bart's voices
+ *                 black, unseen until the family walks across it and lights it up, then one of Bart's voices; then
+ *                 the ChevimanPorts splash
  *    Version:     0.1.0
  *    Created:     13-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    12-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -19,8 +20,11 @@
  *    (update_sprites) with palette set 0's sprite colours (the players' in a game). The sound is one of Bart's voices
  *    (Sebas: "el sonido usemos uno de bart"), the one he says when he has stood still too long (3F12: the PCM effect
  *    of the K053260's sample 34), which Sebas chose by ear among them (13-11-2026: "3f12"); the others are listed in
- *    console/PLAN.md. Left untouched, the cabinet's own attract mode follows it, as in tmnt-port (console.c, the
- *    players' issue 23); skipped, the menu.
+ *    console/PLAN.md. After the logo's fade, Sebas's own splash, ChevimanPorts (chevimanports.bmp, draw_splash), faded
+ *    in and out on black as sunset-port's (Sebas, 12-12-2026: "quiero que agreguemos el splash de chevimanports que
+ *    esta en el sunset-port"). Left untouched, the cabinet's own attract mode follows it, as in tmnt-port (console.c,
+ *    the players' issue 23); skipped, the menu: START or attack during the logo skips the splash too, and during the
+ *    splash ends it.
  */
 #include "console_internal.h"
 
@@ -50,6 +54,8 @@
 #define GROUND              0xB8u      /* their floor line: their feet near the screen's bottom, across KONAMI */
 #define LIGHT               40         /* the logo lit up to this far past the leading one's place */
 #define FADE_FRAMES         16
+#define SPLASH_FADE         20         /* the splash's frames: fading in and out, */
+#define SPLASH_HOLD         120        /* and whole between (sunset-port's) */
 
 /* The walkers, from the leading one: each an object's kind and its walk, a gap behind the one before, its floor line
    (as story 1's family walks in: story_1_marge_start... Marge with Maggie in her arms is the maggie set's walk, kind
@@ -74,7 +80,7 @@ static const struct
 static struct
 {
 	int frame;
-	int part;                  /* 0 setting up, 1 walking, 2 lit, 3 fading out, 4 over */
+	int part;                  /* 0 setting up, 1 walking, 2 lit, 3 fading out, 4 the splash, 5 over */
 	int part_frame;
 	int lit_to;                /* the logo is lit left of here */
 	int brightness;            /* 0-256 */
@@ -175,16 +181,21 @@ bool presentation_skipped(void)
 
 bool presentation_frame(uint32_t pressed)
 {
-	if (show.part == 4)
+	if (show.part == 5)
 		return false;
 	show.frame++;
 	show.part_frame++;
 	if (show.frame == 1)
 		set_up();
-	if ((pressed & (ACTION_BIT(ACTION_START) | ACTION_BIT(ACTION_ACCEPT))) && show.part < 3)
+	if ((pressed & (ACTION_BIT(ACTION_START) | ACTION_BIT(ACTION_ACCEPT))) && show.part != 3)
 	{
 		show.skipped = true;
-		next_part(3);    /* (skipped: the fade out at once) */
+		if (show.part == 4)
+		{
+			next_part(5);    /* (the splash: over at once) */
+			return false;
+		}
+		next_part(3);    /* (skipped: the fade out at once, and no splash) */
 	}
 	switch (show.part)
 	{
@@ -220,7 +231,18 @@ bool presentation_frame(uint32_t pressed)
 				uint16_t place = 0, sprite_place = 0;
 
 				vector_clear_objects(&place, &sprite_place);
+				if (show.skipped)
+				{
+					next_part(5);
+					return false;
+				}
 				next_part(4);
+			}
+			break;
+		case 4:
+			if (show.part_frame >= 2 * SPLASH_FADE + SPLASH_HOLD)
+			{
+				next_part(5);
 				return false;
 			}
 			break;
@@ -231,9 +253,21 @@ bool presentation_frame(uint32_t pressed)
 }
 
 /* Black where the family has not passed yet (the logo's part right of them: they are all left of it), the whole
-   picture faded in and out */
+   picture faded in and out; then the splash over black, faded in and out */
 void presentation_overlay(console_picture *frame)
 {
+	if (show.part == 4)
+	{
+		const int frames = show.part_frame;
+		int brightness = 256;
+
+		if (frames < SPLASH_FADE)
+			brightness = 256 * frames / SPLASH_FADE;
+		else if (frames > SPLASH_FADE + SPLASH_HOLD)
+			brightness = 256 * (2 * SPLASH_FADE + SPLASH_HOLD - frames) / SPLASH_FADE;
+		draw_splash(frame, brightness < 0 ? 0 : brightness);
+		return;
+	}
 	if (show.part == 0)
 	{
 		draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SCREEN_HEIGHT, 0x000000u);

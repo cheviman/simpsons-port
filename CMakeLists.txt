@@ -270,7 +270,7 @@ if(SIMPSONS_DECOMPILED AND SIMPSONS_CONSOLE_SOURCES)
 		simpsons_game_stack(simpsons_console_headless)
 		add_custom_command(TARGET simpsons_console_headless POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/ports/sdl2/font/font.bmp
-				$<TARGET_FILE_DIR:simpsons_console_headless>)
+				${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp $<TARGET_FILE_DIR:simpsons_console_headless>)
 	endif()
 	# MULTIPLAYER, the LAN game (console/PLAN.md, 11): arcade-lan, a repository of its own (lan/, or ARCADE_LAN_DIR
 	# where it is), as tmnt-port's; without it the LAN page says NO NETWORK. iOS refuses broadcasts to an app without
@@ -336,6 +336,17 @@ if(SIMPSONS_WINDOW_PROGRAM AND (SIMPSONS_SWITCH OR SIMPSONS_SWITCH_CHECK))
 	add_library(simpsons_prompts STATIC ${SIMPSONS_PROMPTS_C})
 	set_target_properties(simpsons_prompts PROPERTIES POSITION_INDEPENDENT_CODE ON)
 	target_compile_definitions(simpsons_prompts INTERFACE SIMPSONS_PROMPTS_EMBEDDED)
+	# (and the console's splash, console/art/chevimanports.bmp, with them: SIMPSONS_SPLASH_EMBEDDED)
+	set(SIMPSONS_SPLASH_C ${CMAKE_BINARY_DIR}/splash_picture.c)
+	add_custom_command(OUTPUT ${SIMPSONS_SPLASH_C}
+		COMMAND ${CMAKE_COMMAND} -DPICTURE=${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp
+			-DOUT=${SIMPSONS_SPLASH_C} -P ${CMAKE_SOURCE_DIR}/console/art/embed.cmake
+		DEPENDS ${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp ${CMAKE_SOURCE_DIR}/console/art/embed.cmake
+		COMMENT "The splash into the executable"
+		VERBATIM)
+	add_library(simpsons_splash STATIC ${SIMPSONS_SPLASH_C})
+	set_target_properties(simpsons_splash PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	target_compile_definitions(simpsons_splash INTERFACE SIMPSONS_SPLASH_EMBEDDED)
 endif()
 
 # The games in a window (ports/sdl2): The Simpsons Arcade Game, the decompiled program where src/ has it
@@ -456,9 +467,10 @@ if(SIMPSONS_WINDOW_PROGRAM AND NOT SIMPSONS_DEVICE)
 				target_sources(${target} PRIVATE ${SIMPSONS_ICON_RC})
 			endif()
 			if(APPLE)
-				target_sources(${target} PRIVATE ports/sdl2/font/font.bmp ports/sdl2/prompts/input_prompts.bmp)
+				target_sources(${target} PRIVATE ports/sdl2/font/font.bmp ports/sdl2/prompts/input_prompts.bmp
+					console/art/chevimanports.bmp)
 				set_source_files_properties(ports/sdl2/font/font.bmp ports/sdl2/prompts/input_prompts.bmp
-					PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+					console/art/chevimanports.bmp PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 				if(EXISTS ${CMAKE_SOURCE_DIR}/ports/sdl2/icon/simpsons.icns)
 					target_sources(${target} PRIVATE ports/sdl2/icon/simpsons.icns)
 					set_source_files_properties(ports/sdl2/icon/simpsons.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
@@ -469,7 +481,8 @@ if(SIMPSONS_WINDOW_PROGRAM AND NOT SIMPSONS_DEVICE)
 			else()
 				add_custom_command(TARGET ${target} POST_BUILD
 					COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/ports/sdl2/font/font.bmp
-						${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp $<TARGET_FILE_DIR:${target}>)
+						${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp
+						${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp $<TARGET_FILE_DIR:${target}>)
 			endif()
 			if(NOT WIN32 AND NOT APPLE)
 				target_link_libraries(${target} PRIVATE m)    # (main.c's)
@@ -497,7 +510,7 @@ if(SIMPSONS_WINDOW_PROGRAM AND NOT SIMPSONS_DEVICE)
 				target_compile_definitions(simpsons_console_program PUBLIC SIMPSONS_HANDHELD SIMPSONS_SCREEN_WIDE
 					SIMPSONS_SYSTEM_EXIT SIMPSONS_DEVICE_CONTROLS)
 				target_compile_definitions(simpsons_console PRIVATE SIMPSONS_SWITCH_PROMPTS)
-				target_link_libraries(simpsons_console PRIVATE simpsons_prompts)
+				target_link_libraries(simpsons_console PRIVATE simpsons_prompts simpsons_splash)
 			endif()
 		endif()
 
@@ -581,6 +594,7 @@ if(SIMPSONS_WINDOW_PROGRAM AND NOT SIMPSONS_DEVICE)
 				COMMAND ${CMAKE_COMMAND} -E make_directory ${SIMPSONS_PACKED}/licenses
 				COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:simpsons> $<TARGET_FILE:simpsons_console>
 					${CMAKE_SOURCE_DIR}/ports/sdl2/font/font.bmp ${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp
+					${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp
 					${CMAKE_SOURCE_DIR}/docs/package/recomplauncher.json
 					${SIMPSONS_PACKED}
 				${SIMPSONS_PACKED_SDL2}

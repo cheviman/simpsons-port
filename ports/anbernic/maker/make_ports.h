@@ -24,7 +24,8 @@ typedef struct
 {
 	char rom[PORTS_PATH_SIZE];      /* the arcade ROM set: simpsons.zip, or a folder of its files */
 	char build[PORTS_PATH_SIZE];    /* the games' Anbernic build: The Simpsons Mr. Plow Edition.sh, The Simpsons Arcade Game.sh, and in
-	                                   simpsons/ The Simpsons Mr. Plow Edition, The Simpsons Arcade Game, font.bmp and input_prompts.bmp */
+	                                   simpsons/ The Simpsons Mr. Plow Edition, The Simpsons Arcade Game, font.bmp, input_prompts.bmp
+	                                   and chevimanports.bmp */
 	char out[PORTS_PATH_SIZE];      /* the folder PORTS goes in, with its separator: the card's Roms, or any */
 } ports_inputs;
 

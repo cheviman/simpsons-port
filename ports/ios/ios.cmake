@@ -60,7 +60,7 @@ FetchContent_MakeAvailable(SDL2)
 
 # the apps' resources, which Xcode copies into each bundle (compiling the launch screen and the asset catalog): the
 # letters of the touch controls and the menus, CONTROLS' pictures, the launch screen, the icon
-set(SIMPSONS_IOS_RESOURCES ports/sdl2/font/font.bmp ports/sdl2/prompts/input_prompts.bmp
+set(SIMPSONS_IOS_RESOURCES ports/sdl2/font/font.bmp ports/sdl2/prompts/input_prompts.bmp console/art/chevimanports.bmp
 	ports/ios/LaunchScreen.storyboard ports/ios/Assets.xcassets)
 set_source_files_properties(${SIMPSONS_IOS_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 

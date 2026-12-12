@@ -40,7 +40,8 @@
 
 /* The game's build: the files PORTS gets of it, as they are in it and in PORTS */
 static const char *const build_files[] = { LAUNCHER, ARCADE_LAUNCHER, GAME_FOLDER "/The Simpsons Mr. Plow Edition",
-	GAME_FOLDER "/The Simpsons Arcade Game", GAME_FOLDER "/font.bmp", GAME_FOLDER "/input_prompts.bmp" };
+	GAME_FOLDER "/The Simpsons Arcade Game", GAME_FOLDER "/font.bmp", GAME_FOLDER "/input_prompts.bmp",
+	GAME_FOLDER "/chevimanports.bmp" };
 
 #define BUILD_FILES ((int)(sizeof(build_files) / sizeof(build_files[0])))
 

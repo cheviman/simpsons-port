@@ -349,7 +349,7 @@ jobs:
             lipo -info "$app/$game"
             otool -l "$app/$game" | grep -A4 LC_BUILD_VERSION
             otool -l "$app/$game" | grep -A2 LC_BUILD_VERSION | grep -Eq "platform (2|IOS)$" || { echo "$game: not iOS's"; exit 1; }
-            for resource in font.bmp input_prompts.bmp LaunchScreen.storyboardc Assets.car; do
+            for resource in font.bmp input_prompts.bmp chevimanports.bmp LaunchScreen.storyboardc Assets.car; do
               [ -e "$app/$resource" ] || { echo "$game: no $resource in the app"; exit 1; }
             done
             ls -la "$app"

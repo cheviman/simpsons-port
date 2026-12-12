@@ -358,6 +358,11 @@ void console_controls_held(const uint8_t pressed[CONSOLE_PLAYERS])
 		controls_last[player] = pressed[player];
 }
 
+bool console_menus_shown(void)
+{
+	return !arcade_test && console.page != PAGE_GAME;    /* (console_controls' own test) */
+}
+
 /* A game over and the attract mode again: the players off their slots and back to their own characters, no joins
    going on, no choices open, no credits counted, the cabinet's lives */
 static void slots_game_over(void)
@@ -727,6 +732,11 @@ void console_lan_power_on(void)
 
 /* ---- the port ---- */
 
+void console_set_splash(const uint32_t *pixels, int width, int height, int pitch)
+{
+	draw_set_splash(pixels, width, height, pitch);
+}
+
 bool console_attach(const char *folder)
 {
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
@@ -739,6 +749,8 @@ bool console_attach(const char *folder)
 	console.repeats = true;
 	console_settings_into_eeprom();    /* (before the boot reads them) */
 	console_bart_shirt_apply();
+	if (!draw_load_splash(folder))
+		fprintf(stderr, "%schevimanports.bmp cannot be read: the splash is left black\n", folder ? folder : "");
 	return draw_load_font(folder);
 }
 

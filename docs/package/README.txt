@@ -23,9 +23,9 @@ other sets, 2 Players, Japan, Asia, have program ROMs of their own, which the ga
 by 7-Zip, simpsons.7z, works as well. Put it beside the games, or drop it on the game's window when it asks
 for it; a folder rom beside the games with the set's files (or simpsons.zip) in it works too. A shortcut or
 a launcher can name it instead: --game PATH (the .zip, the .7z, or its folder); --prepare takes the
-graphics and sounds out of it with no window and ends. Keep the games' pictures (font.bmp, input_prompts.bmp)
-beside them: the window that asks for the set and The Simpsons' menus write with them (on macOS they
-are inside the .apps).
+graphics and sounds out of it with no window and ends. Keep the games' pictures (font.bmp, input_prompts.bmp,
+chevimanports.bmp) beside them: the window that asks for the set and The Simpsons' menus write with them, and
+The Simpsons shows the last as it starts (on macOS they are inside the .apps).
 
 The first time a game starts it takes the game's graphics, sounds and data out of the ROM set (in
 less than a second) into one file, simpsons.assets, and keeps it: beside the games on Windows, in
@@ -77,7 +77,7 @@ MR. PLOW MODE (FREE PLAY with as many continues as you like, BOSS RUSH, BONUS GA
 LIFE), MULTIPLAYER (up to four devices of your local network in one game: one HOSTs a room, the
 others JOIN it, the host's START begins it), INTRO (the story before stage 1; it plays by itself
 when the menu is left alone half a minute, START skips its scenes), OPTIONS (each player's
-CONTROLS; the cabinet's DIFFICULTY, LIVES, DEMO SOUND and SCREEN, and ARCADE's CONTINUES; VIDEO:
+CONTROLS; MENU BUTTONS, A B for a controller's A and B in the menus whatever CONTROLS binds; the cabinet's DIFFICULTY, LIVES, DEMO SOUND and SCREEN, and ARCADE's CONTINUES; VIDEO:
 the window's size, full screen, the pixels, INTEGER SCALE, WIDE, VSYNC, FPS; the VOLUME; SOUND MONO
 or STEREO; kept in simpsons.ini), EXIT. In a game, START brings in another player; Escape, a controller's Back or START
 of a player in the game pauses it (CONTINUE, SAVE STATE, LOAD STATE, RESTART, QUIT GAME), but in a

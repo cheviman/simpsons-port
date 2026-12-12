@@ -115,8 +115,8 @@ function(simpsons_switch_game target name folder title_id program)
 endfunction()
 
 simpsons_switch_game(simpsons_switch "The Simpsons Mr. Plow Edition" simpsons ${SIMPSONS_SWITCH_TITLE_ID} simpsons_console_game)
-# (CONTROLS' pictures in the executable: neither the .nro nor the .nsp has a file beside it)
-target_link_libraries(simpsons_switch PRIVATE simpsons_prompts)
+# (CONTROLS' pictures and the splash in the executable: neither the .nro nor the .nsp has a file beside it)
+target_link_libraries(simpsons_switch PRIVATE simpsons_prompts simpsons_splash)
 simpsons_switch_game(simpsons_arcade_switch "The Simpsons Arcade Game" simpsons-arcade ${SIMPSONS_ARCADE_SWITCH_TITLE_ID}
 	${SIMPSONS_WINDOW_PROGRAM})
 if(NOT EXISTS ${SIMPSONS_SWITCH_PACK})

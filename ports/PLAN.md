@@ -871,3 +871,11 @@ the desktop's mode back; and a thread following the screen's refreshes (D3DKMT) 
   cemetery's end as 4:3), 41 (Android: OPTIONS > CONTROLS) and 45 (WIDE: Krusty's fight, the tombstone, the
   elevator's barrels, stage 5's cave doors; console/PLAN.md); version 1.0.5 (CMakeLists.txt), docs/releases/v1.0.5.md,
   testing.md's list emptied. The 25 scenarios identical. Not tried on a device.
+- **12-12-2026, the players' issues 46 and 47, and the ChevimanPorts splash** (Sebas: "fijate el 46 y 47 que
+  reportaron errores, y quiero que agreguemos el splash de chevimanports que esta en el sunset-port"; console/PLAN.md
+  has the game's side): the window reads the menus' and the pause's buttons by OPTIONS > MENU BUTTONS
+  (player_pressed's 'menus', read_players; menu_buttons= in simpsons.ini). chevimanports.bmp goes beside the computers'
+  games and in their Windows package, in the macOS and iOS apps' Resources (the iOS job checks it), in the APK's
+  assets (android_copy), in the Anbernic's folder, and in the Switch's executable (simpsons_splash, as the buttons'
+  pictures). The 25 scenarios identical. Built with no warnings: MSVC (the games and the Switch's check), the Switch,
+  Android (both ABIs) and the Anbernic; iOS is the CI's. Not tried on a device.

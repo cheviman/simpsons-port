@@ -1093,3 +1093,39 @@ keeps from 12 to 19. Every change the console makes is checked with the console'
     32341-32357), none burst in 20:9 nor 16:10. The cave doors in the three: closed, going out with the ground, taken
     off at FFBF out of sight. The worker's review of the diff: no defects. The Switch's games built by devkitPro with no
     warnings. Not checked on a device.
+- **12-12-2026, the players' issues 46 and 47, and the ChevimanPorts splash** (Sebas: "fijate el 46 y 47 que
+  reportaron errores, y quiero que agreguemos el splash de chevimanports que esta en el sunset-port").
+  - Issue 46 (an Xbox controller with A on JUMP and X on ATTACK: the menus took X as their accept and A as their back,
+    the reporter wants A and B there and their own buttons in the game): OPTIONS > MENU BUTTONS, after CONTROLS
+    (menu.c, OPTION_MENU_BUTTONS; none with FIXED_CONTROLS, the Anbernic's fixed buttons), CONTROLS or A B,
+    console_settings.menu_buttons_ab (simpsons.ini's menu_buttons=, controls by default: the menus and the pause
+    follow the players' controls, as tmnt-port's issues 4 and 9 asked). With A B the window reads, for the menus and
+    the pause (console_menus_shown: a page other than the game's, not the arcade's scenarios), a game controller's A
+    as ATTACK, the menus' ACCEPT, and its B as JUMP, their BACK (ports/sdl2/main.c, player_pressed's 'menus'); the
+    keys as CONTROLS binds them, the stick and the pad as before. A button held from the game into the menus (or back,
+    and through the pause) is held, not pressed: console_controls_held as the view changes. OPTIONS is 9 lines.
+  - Issue 47 (Bart's shirt light blue as he lies in the water): not the fall at stage 5's waterfall (its sprites
+    7750 and 7790 are recoloured already) but stage 6's end, step 0B's phase 8: the family waking up by the lake is
+    layer B's tiles 613F-6162 (colour 3, pen 7: only Bart's shirt uses that pen there), map cells 22-27 x 17-22. A rule
+    of its own in bart_shirt.c's shirt_tiles.
+  - The splash: sunset-port's chevimanports.bmp (288 x 192, console/art/, Sebas's own logo) after the Konami logo's
+    fade (presentation.c, part 4: 20 frames in, 120 whole, 20 out, as sunset-port's), half its size, averaged 2 x 2,
+    centred on black (draw.c, draw_splash; the WIDE sides black too). START or ACCEPT during the logo goes on to the
+    menu with no splash; during the splash, to the menu at once; left alone, the cabinet's attract follows it as before.
+    The file beside the games (console_attach; none, the presentation shows black there and the log says so), inside
+    the macOS and iOS apps, in the APK's assets (copied to the app's folder with font.bmp, android_letters), in the
+    Anbernic's folder (anbernic.cmake, make_ports.c), and in the Switch's executable (console/art/embed.cmake,
+    simpsons_splash, SIMPSONS_SPLASH_EMBEDDED: splash_from_executable gives it to console_set_splash before
+    console_attach, and a file beside the .nro would take its place).
+  - Checked: the 25 scenarios identical (state, picture, sound). Issue 47: the console headless with --arcade-start
+    and stage6.txt, frames 23188, 23240 and 23284: 0 light-blue pixels, 1100 changed from 00C6FF to FF5221, all in
+    Bart's box. The splash: the console headless, frames 594-726 the logo at 89,68-230,152 of the picture, fading in;
+    START at 640 gives the menu at 642, at 300 the menu at 320 with no splash; untouched, the attract at 770. Issue 46
+    and the Switch's splash: the Switch's check build (build/msvc-switch-check, SDL's dummy video, --pads 1, no
+    chevimanports.bmp beside it): the splash shown from the executable with nothing in the log; CONTROLS gave ATTACK
+    x and JUMP a and b as the reporter's; with A B, a at the menu opened OPTIONS, x did nothing, b went back; with
+    CONTROLS, a did nothing at the menu, x opened OPTIONS, b went back. The worker's review of the diff: no defects.
+    Built with no warnings: MSVC, the Switch's games (devkitPro; simpsons_splash_bmp in The Simpsons Mr. Plow
+    Edition's ELF, not in the arcade's), Android's (both ABIs; chevimanports.bmp in both base APKs' assets), the
+    Anbernic's (chevimanports.bmp in its PORTS folder). Not built: iOS (the CI's). Not tried on a device. On the Switch
+    the line says A B, but there SDL's A is the lower button (B) and its B the right one (A), as the default controls.

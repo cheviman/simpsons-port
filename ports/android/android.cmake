@@ -194,14 +194,16 @@ set(SIMPSONS_ANDROID_OUTPUTS "")
 
 # An APK's manifest, icon and assets, as aapt2 links them from the folder 'stage' (its res/ and assets/, which
 # 'commands' fill), then the game's files (in 'files') in and aligned: 'apk'. Its assets: the letters of the touch
-# controls and the menus (font.bmp) and CONTROLS' pictures (input_prompts.bmp)
+# controls and the menus (font.bmp), CONTROLS' pictures (input_prompts.bmp) and the console's splash
+# (chevimanports.bmp)
 function(simpsons_apk apk stage manifest files commands depends)
 	add_custom_command(OUTPUT ${apk}
 		COMMAND ${CMAKE_COMMAND} -E rm -rf ${stage}
 		COMMAND ${CMAKE_COMMAND} -E make_directory ${stage}/assets
 		COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/ports/android/res ${stage}/res
 		COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/ports/sdl2/font/font.bmp
-			${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp ${stage}/assets
+			${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp ${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp
+			${stage}/assets
 		${commands}
 		COMMAND ${SIMPSONS_AAPT2} compile --dir ${stage}/res -o ${stage}/res.zip
 		COMMAND ${SIMPSONS_AAPT2} link -o ${stage}/linked.apk -I ${SIMPSONS_ANDROID_JAR} --manifest ${manifest}
@@ -212,7 +214,8 @@ function(simpsons_apk apk stage manifest files commands depends)
 			${SIMPSONS_APK_LIBRARIES}
 		COMMAND ${SIMPSONS_ZIPALIGN} -p -f 4 ${stage}/linked.apk ${apk}
 		DEPENDS ${manifest} ${SIMPSONS_ANDROID_RES} ${CMAKE_SOURCE_DIR}/ports/sdl2/font/font.bmp
-			${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp ${files}/classes.dex
+			${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp ${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp
+			${files}/classes.dex
 			${SIMPSONS_APK_LIBRARIES_IN_FILES} ${depends}
 		COMMENT "The APK: ${apk}"
 		VERBATIM)

@@ -90,10 +90,10 @@ enum { PLOW_FREE_PLAY, PLOW_BOSS_RUSH, PLOW_BONUS_GAMES, PLOW_FRANK_GRIMES, PLOW
 #endif
 #ifdef FIXED_CONTROLS
 enum { OPTION_DIFFICULTY, OPTION_LIVES, OPTION_CONTINUES, OPTION_ORIGINAL_COLORS, OPTION_VIDEO, OPTION_SOUND,
-	OPTION_BACK, OPTION_ITEMS, OPTION_CONTROLS = 100 };
+	OPTION_BACK, OPTION_ITEMS, OPTION_CONTROLS = 100, OPTION_MENU_BUTTONS };
 #else
-enum { OPTION_CONTROLS, OPTION_DIFFICULTY, OPTION_LIVES, OPTION_CONTINUES, OPTION_ORIGINAL_COLORS, OPTION_VIDEO,
-	OPTION_SOUND, OPTION_BACK, OPTION_ITEMS };
+enum { OPTION_CONTROLS, OPTION_MENU_BUTTONS, OPTION_DIFFICULTY, OPTION_LIVES, OPTION_CONTINUES,
+	OPTION_ORIGINAL_COLORS, OPTION_VIDEO, OPTION_SOUND, OPTION_BACK, OPTION_ITEMS };
 #endif
 #ifdef SIMPSONS_HANDHELD
 enum { VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO_FPS, VIDEO_SCREEN, VIDEO_BACK, VIDEO_ITEMS, VIDEO_WINDOW = 100,
@@ -127,8 +127,8 @@ static const char *const plow_about[PLOW_ITEMS][2] = {
 static const char *const option_items[OPTION_ITEMS] = { "DIFFICULTY", "LIVES", "CONTINUES", "ORIGINAL COLORS",
 	"VIDEO", "SOUND", "BACK" };
 #else
-static const char *const option_items[OPTION_ITEMS] = { "CONTROLS", "DIFFICULTY", "LIVES", "CONTINUES",
-	"ORIGINAL COLORS", "VIDEO", "SOUND", "BACK" };
+static const char *const option_items[OPTION_ITEMS] = { "CONTROLS", "MENU BUTTONS", "DIFFICULTY", "LIVES",
+	"CONTINUES", "ORIGINAL COLORS", "VIDEO", "SOUND", "BACK" };
 #endif
 #ifdef SIMPSONS_HANDHELD
 static const char *const video_items[VIDEO_ITEMS] = { "PIXELS", "INTEGER SCALE", "FPS", "SCREEN", "BACK" };
@@ -315,6 +315,13 @@ static void options_page(uint32_t pressed)
 			settings->changed = true;
 			break;
 		}
+		case OPTION_MENU_BUTTONS:
+			/* (CONTROLS: the game's ATTACK accepts and its JUMP goes back; A B: a game controller's A and B, the
+			   players' issue 46: "make A Button confirm and B Button back while retaining my button mapping for
+			   in-game") */
+			settings->menu_buttons_ab = !settings->menu_buttons_ab;
+			settings->changed = true;
+			break;
 		case OPTION_ORIGINAL_COLORS:
 			settings->bart_shirt = !settings->bart_shirt;
 			console_bart_shirt_apply();
@@ -932,6 +939,7 @@ static void options_overlay(void)
 	page_box("OPTIONS", OPTION_ITEMS);
 #ifndef FIXED_CONTROLS
 	option_line(option_items, OPTION_CONTROLS, ">");
+	option_line(option_items, OPTION_MENU_BUTTONS, console_settings.menu_buttons_ab ? "A B" : "CONTROLS");
 #endif
 	option_line(option_items, OPTION_DIFFICULTY, difficulties[console_settings.game_difficulty]);
 	snprintf(value, sizeof(value), "%d", console_settings.game_lives);

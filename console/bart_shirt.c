@@ -4,7 +4,7 @@
  *                 shirts' pens in, the board's palette and every other pixel as the cabinet has them
  *    Version:     0.1.0
  *    Created:     13-11-2026
- *    Modified:    15-11-2026
+ *    Modified:    12-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -34,7 +34,8 @@
  *      sprites of him, gorge_bart_codes; its other lists with the pen are the water's splashes), the players' issue 14;
  *    - the pictures drawn in the tile layers, by their map's cells and the picture's tiles (the rules below): Bart's
  *      profile and the family on the couch in the attract mode, Maggie and the diamond in the first story, the
- *      family's hug at the ending, and the family walking to Channel 6 after the second bonus game.
+ *      family's hug at the ending, the family walking to Channel 6 after the second bonus game, and the family waking
+ *      up on the grass by the lake at stage 6's end, Bart with his head in the water (the players' issue 47).
  *    In all of those sprites pen 7 is the shirt, but in Maggie standing (sprite 5974, 1 x 2 cells), which Bart's own
  *    lists draw too (02's 6130 in colour 6, the far family's 7F76 in colour 0, the same list as kind 39's): her onesie,
  *    left light blue (the players' issue 14: Maggie orange when Bart picks her up), and in Bart carrying her at the
@@ -157,6 +158,8 @@ static const simpsons_video_tile_rule shirt_tiles[] = {
 	{ LAYER_B, 9, 25, 16, 31, 0x6280, 0x62CF, PEN(4) },     /* the family walking to Channel 6 (bonus 2's end), */
 	{ LAYER_B, 9, 25, 16, 31, 0x6201, 0x6201, PEN(4) },     /* his shirt's lower part there a plain tile (the
 	                                                           players' issue 14: blocks of light blue left) */
+	{ LAYER_B, 22, 17, 27, 22, 0x613F, 0x6162, PEN(7) },    /* the family waking up by the lake at stage 6's end
+	                                                           (step 0B's phase 8; the players' issue 47) */
 };
 
 static uint16_t cell_pens[CELLS];

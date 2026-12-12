@@ -59,14 +59,15 @@ endfunction()
 simpsons_anbernic_game(simpsons_anbernic "The Simpsons Mr. Plow Edition" simpsons_console_game)
 simpsons_anbernic_game(simpsons_arcade_anbernic "The Simpsons Arcade Game" ${SIMPSONS_WINDOW_PROGRAM})
 
-# the launchers beside the folder; in it the console's letters and CONTROLS' button pictures (font.bmp,
-# input_prompts.bmp). The assets pack is the handheld's first start's, or Simpsons Anbernic's, made from the player's
+# the launchers beside the folder; in it the console's letters, CONTROLS' button pictures and its splash (font.bmp,
+# input_prompts.bmp, chevimanports.bmp). The assets pack is the handheld's first start's, or Simpsons Anbernic's, made from the player's
 # ROM set with the rest of PORTS
 add_custom_target(simpsons_anbernic_games ALL
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/ports/anbernic/The Simpsons Mr. Plow Edition.sh"
 		"${CMAKE_SOURCE_DIR}/ports/anbernic/The Simpsons Arcade Game.sh" ${SIMPSONS_ANBERNIC_OUT}
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/ports/sdl2/font/font.bmp
-		${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp ${SIMPSONS_ANBERNIC_OUT}/simpsons
+		${CMAKE_SOURCE_DIR}/ports/sdl2/prompts/input_prompts.bmp ${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp
+		${SIMPSONS_ANBERNIC_OUT}/simpsons
 	DEPENDS simpsons_anbernic simpsons_arcade_anbernic
 	COMMENT "The Simpsons' and The Simpsons Arcade Game's PORTS files: ${SIMPSONS_ANBERNIC_OUT}"
 	VERBATIM)

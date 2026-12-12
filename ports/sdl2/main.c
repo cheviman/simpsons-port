@@ -518,6 +518,28 @@ extern const unsigned char simpsons_prompts_bmp[];
 extern const size_t simpsons_prompts_bmp_size;
 #endif
 
+#ifdef SIMPSONS_SPLASH_EMBEDDED
+/* (the console's splash in the executable, console/art/embed.cmake: the Switch's games have no file beside them) */
+extern const unsigned char simpsons_splash_bmp[];
+extern const size_t simpsons_splash_bmp_size;
+
+static void splash_from_executable(void)
+{
+	SDL_Surface *loaded = SDL_LoadBMP_RW(SDL_RWFromConstMem(simpsons_splash_bmp, (int)simpsons_splash_bmp_size), 1);
+	SDL_Surface *argb = loaded ? SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
+
+	if (argb && SDL_LockSurface(argb) == 0)
+	{
+		console_set_splash((const uint32_t *)argb->pixels, argb->w, argb->h, argb->pitch / 4);
+		SDL_UnlockSurface(argb);
+	}
+	else
+		fprintf(stderr, "The executable's splash cannot be read: the splash is left black\n");
+	SDL_FreeSurface(argb);
+	SDL_FreeSurface(loaded);
+}
+#endif
+
 static void load_prompts(const char *base)
 {
 	char path[1100];
@@ -1471,16 +1493,32 @@ static void read_events(void)
 }
 
 /* Each player's stick and buttons as controls.c binds them (simpsons/machine.h's bits, set when pressed): his keys,
-   his game controller's buttons and its left stick */
-static uint8_t player_pressed(int player)
+   his game controller's buttons and its left stick. For the menus and the pause ('menus') with OPTIONS > MENU BUTTONS
+   on A B (the console's; the players' issue 46), his game controller's A is ATTACK, the menus' ACCEPT, and its B is
+   JUMP, their BACK, whatever its buttons for ATTACK and JUMP are in the game; his keys as CONTROLS binds them */
+static uint8_t player_pressed(int player, bool menus)
 {
 	SDL_GameController *pad = controllers[player];
+#ifdef SIMPSONS_CONSOLE
+	const bool menu_buttons = menus && pad && console_settings.menu_buttons_ab;
+#else
+	const bool menu_buttons = false;
+#endif
 	uint8_t pressed = 0;
 
+	(void)menus;
 	pressed |= controls_holds(player, pad, CONTROL_LEFT) || stick(pad, SDL_CONTROLLER_AXIS_LEFTX, -1) ? SIMPSONS_LEFT : 0;
 	pressed |= controls_holds(player, pad, CONTROL_RIGHT) || stick(pad, SDL_CONTROLLER_AXIS_LEFTX, 1) ? SIMPSONS_RIGHT : 0;
 	pressed |= controls_holds(player, pad, CONTROL_UP) || stick(pad, SDL_CONTROLLER_AXIS_LEFTY, -1) ? SIMPSONS_UP : 0;
 	pressed |= controls_holds(player, pad, CONTROL_DOWN) || stick(pad, SDL_CONTROLLER_AXIS_LEFTY, 1) ? SIMPSONS_DOWN : 0;
+	if (menu_buttons)
+	{
+		pressed |= controls_holds(player, NULL, CONTROL_ATTACK)
+			|| SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A) ? SIMPSONS_ATTACK : 0;
+		pressed |= controls_holds(player, NULL, CONTROL_JUMP)
+			|| SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B) ? SIMPSONS_JUMP : 0;
+		return pressed;
+	}
 	pressed |= controls_holds(player, pad, CONTROL_ATTACK) ? SIMPSONS_ATTACK : 0;
 	pressed |= controls_holds(player, pad, CONTROL_JUMP) ? SIMPSONS_JUMP : 0;
 	return pressed;
@@ -1723,9 +1761,9 @@ static void device_controls(int player, uint8_t *pressed, bool *start)
 }
 #endif
 
-/* Each player's controls as CONTROLS binds them, and their START newly pressed (while CONTROLS waits for a key or
-   button, none) */
-static void read_players(uint8_t players[PLAYERS], uint8_t *starts)
+/* Each player's controls as CONTROLS binds them, or as the menus and the pause take them ('menus': player_pressed),
+   and their START newly pressed (while CONTROLS waits for a key or button, none) */
+static void read_players(uint8_t players[PLAYERS], uint8_t *starts, bool menus)
 {
 	const bool waiting = console_controls_waiting() >= 0;
 #ifdef SIMPSONS_PAD_CHECK
@@ -1738,7 +1776,7 @@ static void read_players(uint8_t players[PLAYERS], uint8_t *starts)
 	for (int player = 0; player < PLAYERS; player++)
 	{
 		bool start = !unread && controls_holds(player, controllers[player], CONTROL_START);
-		uint8_t pressed = waiting || unread ? 0 : player_pressed(player);
+		uint8_t pressed = waiting || unread ? 0 : player_pressed(player, menus);
 
 #if defined(SIMPSONS_TOUCH) || defined(__ANDROID__)
 		if (!scripted)
@@ -1753,7 +1791,9 @@ static void read_players(uint8_t players[PLAYERS], uint8_t *starts)
 
 static void read_controls(void)
 {
+	static bool menus_before;
 	uint8_t players[PLAYERS], starts = 0;
+	const bool menus = console_menus_shown();
 
 #ifdef SIMPSONS_PAD_CHECK
 	const bool from_script = script && check_pads == 0;    /* (--pads: its controllers', read_players) */
@@ -1767,7 +1807,11 @@ static void read_controls(void)
 		for (int player = 0; player < PLAYERS; player++)
 			players[player] = (uint8_t)~simpsons_board.players[player];    /* (the script's, on the board) */
 	else
-		read_players(players, &starts);
+		read_players(players, &starts, menus);
+	if (menus != menus_before && !from_script && console_settings.menu_buttons_ab)
+		console_controls_held(players);    /* (from the game to the menus or back, MENU BUTTONS reads a game
+		                                      controller's A and B held through it as other controls: no new press) */
+	menus_before = menus;
 	scripted_actions(players, &starts);
 	for (int player = 0; player < PLAYERS; player++)
 		if ((starts & (1u << player)) && console_start_pauses(player))
@@ -1791,7 +1835,7 @@ static void lan_controls(void)
 {
 	uint8_t players[PLAYERS], starts = 0;
 
-	read_players(players, &starts);
+	read_players(players, &starts, false);
 	scripted_actions(players, &starts);
 	actions_pressed = 0;
 	while (!console_lan_frame(players[0], (starts & 1u) != 0))
@@ -1873,7 +1917,7 @@ static uint32_t players_pressed(uint8_t held[PLAYERS])
 	uint8_t players[PLAYERS], starts;
 	uint32_t pressed = 0;
 
-	read_players(players, &starts);
+	read_players(players, &starts, true);
 	for (int player = 0; player < PLAYERS; player++)
 	{
 		const uint8_t fresh = (uint8_t)(players[player] & ~held[player]);
@@ -1971,7 +2015,7 @@ static void run_pause(void)
 	pause_requested = false;
 	if (audio)
 		SDL_PauseAudioDevice(audio, 1);
-	read_players(held, &starts);    /* (what was held as the pause came, the START that paused too: no new press) */
+	read_players(held, &starts, true);    /* (what was held as the pause came, the START that paused too: no new press) */
 	memcpy(frozen_pixels, picture.pixels, sizeof(frozen_pixels));
 	for (;;)
 	{
@@ -2024,8 +2068,17 @@ static void run_pause(void)
 		if (!fast)
 			wait_for_frame();
 	}
-	read_players(players, &starts);
-	console_controls_held(players);
+	{
+		uint8_t menu_view[PLAYERS];
+
+		/* (held as the pause goes: as the game reads them and as the menus do, so neither sees a new press, the
+		   game on or the menus after QUIT) */
+		read_players(players, &starts, false);
+		read_players(menu_view, &starts, true);
+		for (int player = 0; player < PLAYERS; player++)
+			players[player] |= menu_view[player];
+		console_controls_held(players);
+	}
 	actions_pressed = 0;
 	if (audio)
 		SDL_PauseAudioDevice(audio, 0);
@@ -2053,7 +2106,7 @@ static void read_controls(void)
 	for (int player = 0; player < PLAYERS; player++)
 	{
 		SDL_GameController *pad = controllers[player];
-		uint8_t pressed = player_pressed(player);
+		uint8_t pressed = player_pressed(player, false);
 
 #ifndef SIMPSONS_HANDHELD
 		quitting = quitting || (button(pad, SDL_CONTROLLER_BUTTON_BACK) && button(pad, SDL_CONTROLLER_BUTTON_START));
@@ -2175,13 +2228,17 @@ static void save_settings(void)
 		"; bart_shirt: orange (Bart's shirt orange, as on the show, Barney's salmon) or arcade (the cabinet's)\n"
 		"bart_shirt=%s\n"
 		"; konami_code: 1 the Konami code has been entered on the menu (its KONAMI CODE line), 0 not yet\n"
-		"konami_code=%d\n",
+		"konami_code=%d\n"
+		"; menu_buttons: controls (the menus and the pause take the game's ATTACK and JUMP) or ab (a game\n"
+		"; controller's A accepts and its B goes back there, whatever ATTACK and JUMP are bound to)\n"
+		"menu_buttons=%s\n",
 		settings->window_scale, settings->full_screen && !launcher_full_screen, console_pixel_names[settings->pixels],
 		settings->integer_scale,
 		console_wide_names[settings->wide], settings->vsync, settings->volume, settings->fps,
 		console_difficulty_names[settings->game_difficulty], settings->game_lives, continues, settings->demo_sound,
 		settings->upside_down ? "upside down" : "normal",
-		settings->bart_shirt ? "orange" : "arcade", settings->konami_code);
+		settings->bart_shirt ? "orange" : "arcade", settings->konami_code,
+		settings->menu_buttons_ab ? "ab" : "controls");
 	if (settings->name[0])
 		fprintf(output, "; name: this device's in MULTIPLAYER's rooms\nname=%s\n", settings->name);
 	fclose(output);
@@ -2247,6 +2304,8 @@ static void load_settings(void)
 			settings->bart_shirt = strcmp(line + 11, "arcade") != 0;    /* (Bart's shirt: orange, or the arcade's) */
 		else if (sscanf(line, "konami_code=%d", &number) == 1)
 			settings->konami_code = number != 0;    /* (the menu's KONAMI CODE line) */
+		else if (strncmp(line, "menu_buttons=", 13) == 0)
+			settings->menu_buttons_ab = strncmp(line + 13, "ab", 2) == 0;    /* (OPTIONS > MENU BUTTONS) */
 		else if (strncmp(line, "difficulty=", 11) == 0)
 		{
 			for (int kind = 0; kind < CONSOLE_DIFFICULTIES; kind++)
@@ -2942,24 +3001,22 @@ static const char *load_apk_pack(void)
 }
 
 #ifdef SIMPSONS_CONSOLE
-/* The console's letters (font.bmp, Kenney Mini) out of the APK's assets into a folder of the app's own, which it
-   returns (the caller frees it, SDL_free; NULL when it cannot): the console reads them with the C library's files,
+/* The console's pictures out of the APK's assets into a folder of the app's own, which it returns (the caller frees
+   it, SDL_free; NULL when it cannot): its letters (font.bmp, Kenney Mini) and the presentation's splash
+   (chevimanports.bmp; not there, the console leaves it black). The console reads them with the C library's files,
    which do not reach the APK's assets. Their own folder, letters/ in the app's: SDL's files look at the app's folder
    before the APK's assets, so a font.bmp there would stand for the APK's */
-static char *android_letters(void)
+static bool android_copy(const char *saves, const char *name)
 {
-	char *saves = saves_folder(), *folder = NULL;
 	char path[1200];
-	SDL_RWops *from = SDL_RWFromFile("font.bmp", "rb"), *to = NULL;
+	SDL_RWops *from = SDL_RWFromFile(name, "rb"), *to = NULL;
 	uint8_t chunk[16384];
 	size_t count;
 	bool whole = from != NULL;
 
-	if (saves && from)
+	if (from)
 	{
-		snprintf(path, sizeof(path), "%sletters", saves);
-		mkdir(path, 0700);
-		snprintf(path, sizeof(path), "%sletters/font.bmp", saves);
+		snprintf(path, sizeof(path), "%sletters/%s", saves, name);
 		to = SDL_RWFromFile(path, "wb");
 	}
 	while (to && (count = SDL_RWread(from, chunk, 1, sizeof(chunk))) > 0)
@@ -2968,10 +3025,24 @@ static char *android_letters(void)
 		whole = SDL_RWclose(to) == 0 && whole;
 	if (from)
 		SDL_RWclose(from);
-	if (to && whole)
+	return to && whole;
+}
+
+static char *android_letters(void)
+{
+	char *saves = saves_folder(), *folder = NULL;
+	char path[1200];
+
+	if (saves)
 	{
-		snprintf(path, sizeof(path), "%sletters/", saves);
-		folder = SDL_strdup(path);
+		snprintf(path, sizeof(path), "%sletters", saves);
+		mkdir(path, 0700);
+		if (android_copy(saves, "font.bmp"))
+		{
+			snprintf(path, sizeof(path), "%sletters/", saves);
+			folder = SDL_strdup(path);
+		}
+		android_copy(saves, "chevimanports.bmp");    /* (the splash: none, the console leaves it black) */
 	}
 	SDL_free(saves);
 	return folder;
@@ -3613,6 +3684,9 @@ int main(int argc, char **argv)
 		char *base = SDL_GetBasePath();
 #endif
 
+#ifdef SIMPSONS_SPLASH_EMBEDDED
+		splash_from_executable();    /* (before console_attach, which says so when there is no splash at all) */
+#endif
 		if (!console_attach(base))
 			fprintf(stderr, "%sfont.bmp cannot be read\n", base ? base : "");
 		if (arcade_start)

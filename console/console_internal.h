@@ -357,6 +357,13 @@ int draw_centred_x(const console_picture *frame, int width);
 /* Kenney Mini (font.bmp): loaded from 'folder'; a line of it at x, y (its top), 'scale' times, in 0x00RRGGBB with a
    shadow under it; its width */
 bool draw_load_font(const char *folder);
+
+/* The ChevimanPorts splash (chevimanports.bmp, Sebas's own, beside font.bmp): loaded from 'folder' (false when it is
+   not there: the splash left black); drawn at half its size, centred on black, at 'brightness' (0-256) */
+bool draw_load_splash(const char *folder);    /* (false: no splash, neither the file nor the port's) */
+void draw_set_splash(const uint32_t *pixels, int width, int height, int pitch);    /* (copied; no larger than the
+                                                                                      board's picture) */
+void draw_splash(console_picture *picture, int brightness);
 void draw_text(console_picture *frame, int x, int y, int scale, uint32_t colour, const char *text);
 int draw_text_width(const char *text, int scale);
 

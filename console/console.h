@@ -34,8 +34,15 @@ extern "C" {
 
 /* Sets the console up, after game_reset and before the program runs: OPTIONS' cabinet settings into the board's
    EEPROM (console_settings: the boot reads them), and the overlay's letters (Kenney Mini, font.bmp in 'folder', with
-   its separator; NULL: the current folder; the menus write with the game's own). false when font.bmp is not there */
+   its separator; NULL: the current folder; the menus write with the game's own) and the presentation's splash
+   (chevimanports.bmp there too; not there, its picture is left black and the log says so). false when font.bmp is
+   not there */
 bool console_attach(const char *folder);
+
+/* The presentation's splash from the port, where there is no file beside the game (the Switch's, built into the
+   executable), before console_attach (a chevimanports.bmp beside the game takes its place): its pixels as
+   0x00RRGGBB, 'pitch' pixels a row (copied) */
+void console_set_splash(const uint32_t *pixels, int width, int height, int pitch);
 
 /* The menus' actions, from any player's keys and game controller: the port hands those newly pressed at each
    frame, and the menus take them on the game's next frame */
@@ -60,6 +67,10 @@ void console_actions(uint32_t pressed);
    slot's coin and attack (the board's inputs for the next frame). Out of a game, what a player newly presses is also
    a menu action (the stick's directions, attack ACCEPT, jump BACK) */
 void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts);
+
+/* Whether the players' controls are the menus' actions now (out of a game: console_controls), for the port to read
+   them as OPTIONS > MENU BUTTONS says (console_settings.menu_buttons_ab) */
+bool console_menus_shown(void);
 
 /* The picture the console draws over: the frame the video drew, with columns more at its sides ('left' and 'right':
    WIDE's, 0 without it), its rows 'stride' pixels apart, the board's column 0 of each at 'pixels' + 'left'. The
@@ -241,6 +252,9 @@ typedef struct
 	bool upside_down;      /* the screen flipped (68 + 7) */
 	bool bart_shirt;       /* Bart's shirt in the show's orange (bart_shirt.c); false: the cabinet's light blue */
 	bool konami_code;      /* the Konami code entered once on the menu: its KONAMI CODE line from then on (menu.c) */
+	bool menu_buttons_ab;  /* OPTIONS > MENU BUTTONS: A B, a game controller's A the menus' and the pause's ACCEPT and
+	                          its B their BACK, whatever ATTACK and JUMP are bound to in the game (the players' issue
+	                          46); false, CONTROLS: the game's ATTACK and JUMP, as tmnt-port's */
 	char name[CONSOLE_NAME_LENGTH + 1];    /* MULTIPLAYER > NAME (A-Z, 0-9, '.', '-' and spaces; none yet: asked for) */
 	bool changed;
 } console_settings_t;

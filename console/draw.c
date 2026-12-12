@@ -1,10 +1,11 @@
 /**
  *    Name:        draw.c
  *    Description: the console's own picture over the frame the video drew: the game's own letters from the fixed
- *                 layer's character set at any size, small letters of its own, Kenney Mini, shades and fills
+ *                 layer's character set at any size, small letters of its own, Kenney Mini, shades and fills, the
+ *                 ChevimanPorts splash
  *    Version:     0.1.0
  *    Created:     13-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    12-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -16,6 +17,8 @@
  *    the console's own. Kenney Mini (Kenney, CC0: font.bmp beside the executable) loads too, for what the game's font
  *    has not. The letters come from the player's assets as the board has them (game/data.h's tile memory), the way
  *    runtime/src/video.c draws its tiles: nothing of the game's is in the console. As tmnt-port's console/draw.c.
+ *    The splash is chevimanports.bmp beside the executable (console/art, Sebas's own), drawn at half its size centred
+ *    on the board's 320 x 224 over black, as sunset-port's console/draw.c.
  */
 #include "console_internal.h"
 
@@ -26,6 +29,8 @@
 #include <string.h>
 
 #define FONT_FILE      "font.bmp"
+#define SPLASH_FILE    "chevimanports.bmp"
+#define BITMAP_HEADER   54          /* BITMAPFILEHEADER and BITMAPINFOHEADER */
 #define FONT_FIRST      0x20
 #define FONT_LAST       0x7E
 #define FONT_CELL       16          /* pixels: a character's cell, 16 a row in the picture */
@@ -446,4 +451,122 @@ void draw_small_letters_centred(console_picture *frame, int y, uint32_t colour, 
 						put(frame, x + column + (pass ? 0 : 1), y + row + (pass ? 0 : 1), pass ? colour : SHADOW);
 		x += width + 1;
 	}
+}
+
+/* ---- chevimanports.bmp ---- */
+
+static struct
+{
+	uint32_t *pixels;
+	int width, height;
+} splash;
+
+/* folder's 'name', an uncompressed 24 or 32-bit BMP no larger than most_width x most_height, as 0x00RRGGBB, its top
+   row first; NULL when it is not there or is something else */
+static uint32_t *read_bmp(const char *folder, const char *name, int most_width, int most_height, int *width,
+	int *height)
+{
+	char path[1100];
+	uint8_t header[BITMAP_HEADER];
+	uint8_t *row = NULL;
+	uint32_t *pixels = NULL;
+	uint32_t offset;
+	int bytes, stride;
+	bool bottom_up, whole = false;
+	FILE *input;
+
+	snprintf(path, sizeof(path), "%s%s", folder ? folder : "", name);
+	if ((input = fopen(path, "rb")) == NULL)
+		return NULL;
+	if (fread(header, 1, sizeof(header), input) != sizeof(header) || header[0] != 'B' || header[1] != 'M')
+		goto done;
+	offset = read_le(&header[10], 4);
+	*width = (int)read_le(&header[18], 4);
+	*height = (int)(int32_t)read_le(&header[22], 4);
+	bytes = (int)read_le(&header[28], 2) / 8;
+	bottom_up = *height > 0;
+	*height = abs(*height);
+	if ((bytes != 3 && bytes != 4) || read_le(&header[30], 4) != 0u || *width <= 0 || *width > most_width
+		|| *height <= 0 || *height > most_height || fseek(input, (long)offset, SEEK_SET) != 0)
+		goto done;
+	stride = (*width * bytes + 3) & ~3;
+	row = malloc((size_t)stride);
+	pixels = malloc((size_t)*width * (size_t)*height * sizeof(*pixels));
+	if (!row || !pixels)
+		goto done;
+	for (int line = 0; line < *height; line++)
+	{
+		const int y = bottom_up ? *height - 1 - line : line;
+
+		if (fread(row, 1, (size_t)stride, input) != (size_t)stride)
+			goto done;
+		for (int x = 0; x < *width; x++)
+			pixels[y * *width + x] = read_le(&row[x * bytes], 3);
+	}
+	whole = true;
+done:
+	fclose(input);
+	free(row);
+	if (!whole)
+	{
+		free(pixels);
+		return NULL;
+	}
+	return pixels;
+}
+
+bool draw_load_splash(const char *folder)
+{
+	int width, height;
+	uint32_t *pixels = read_bmp(folder, SPLASH_FILE, WIDTH, HEIGHT, &width, &height);
+
+	if (!pixels)
+		return splash.pixels != NULL;    /* (none beside the game: the port's, draw_set_splash, if it gave one) */
+	free(splash.pixels);
+	splash.pixels = pixels;
+	splash.width = width;
+	splash.height = height;
+	return true;
+}
+
+void draw_set_splash(const uint32_t *pixels, int width, int height, int pitch)
+{
+	free(splash.pixels);
+	splash.pixels = NULL;
+	if (!pixels || width <= 0 || height <= 0 || width > WIDTH || height > HEIGHT || pitch < width
+		|| (splash.pixels = malloc((size_t)width * (size_t)height * sizeof(*splash.pixels))) == NULL)
+		return;
+	for (int y = 0; y < height; y++)
+		for (int x = 0; x < width; x++)
+			splash.pixels[y * width + x] = pixels[y * pitch + x] & 0xFFFFFFu;
+	splash.width = width;
+	splash.height = height;
+}
+
+/* The splash at half its size (Sebas, on sunset-port's, 10-12-2026: whole, it took the screen), each of its pixels the
+   four under it averaged and dimmed to 'brightness' (0-256), centred on the board's 320 x 224 over black (WIDE's
+   sides black too) */
+void draw_splash(console_picture *picture, int brightness)
+{
+	const int width = splash.width / 2, height = splash.height / 2;
+
+	draw_fill(picture, PICTURE_FIRST(picture), 0, PICTURE_END(picture) - PICTURE_FIRST(picture), HEIGHT, 0x000000u);
+	if (!splash.pixels)
+		return;
+	for (int y = 0; y < height; y++)
+		for (int x = 0; x < width; x++)
+		{
+			const uint32_t *from = &splash.pixels[2 * y * splash.width + 2 * x];
+			const uint32_t four[4] = { from[0], from[1], from[splash.width], from[splash.width + 1] };
+			uint32_t red = 0, green = 0, blue = 0;
+
+			for (int pixel = 0; pixel < 4; pixel++)
+			{
+				red += (four[pixel] >> 16) & 0xFFu;
+				green += (four[pixel] >> 8) & 0xFFu;
+				blue += four[pixel] & 0xFFu;
+			}
+			put(picture, (WIDTH - width) / 2 + x, (HEIGHT - height) / 2 + y,
+				darkened((red / 4u) << 16 | (green / 4u) << 8 | blue / 4u, brightness));
+		}
 }

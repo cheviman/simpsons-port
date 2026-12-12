@@ -111,7 +111,8 @@ What a tool makes has the game in it: it is yours alone, never share it.
 - **Keyboard**: player 1's arrows move, Z or left Ctrl attacks, X jumps, Enter or 1 is START; player 2 is R F D G,
   A, S and 2; player 3 I K J L, right Ctrl, right Shift and 3; player 4 the keypad's 8 2 4 6, 0, its point and 4.
   Escape pauses (and goes back in the menus). F11 or Alt+Enter is the full screen, F3 the next kind of pixels.
-  OPTIONS > CONTROLS changes each player's keys and buttons (`controls.ini`).
+  OPTIONS > CONTROLS changes each player's keys and buttons (`controls.ini`); OPTIONS > MENU BUTTONS A B has a
+  controller's A accept and its B go back in the menus, whatever ATTACK and JUMP are bound to.
 - **Game controller**: the pad or the left stick moves, A attacks, B jumps, Start is START; Back or Start pauses.
   Each controller is a player, in the order they are plugged in (a TV's remote after them). One the game does not
   know, or knows wrong, takes its line of [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)'s
