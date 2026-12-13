@@ -2239,6 +2239,8 @@ static void save_settings(void)
 		settings->upside_down ? "upside down" : "normal",
 		settings->bart_shirt ? "orange" : "arcade", settings->konami_code,
 		settings->menu_buttons_ab ? "ab" : "controls");
+	fprintf(output, "; lan_free_play: 1 MULTIPLAYER > CREDITS FREE PLAY (the games this device hosts: a START a continue\n"
+		"; as long as one likes), 0 ON (OPTIONS' continues)\nlan_free_play=%d\n", settings->lan_free_play);
 	if (settings->name[0])
 		fprintf(output, "; name: this device's in MULTIPLAYER's rooms\nname=%s\n", settings->name);
 	fclose(output);
@@ -2302,6 +2304,8 @@ static void load_settings(void)
 			snprintf(settings->name, sizeof(settings->name), "%s", line + 5);    /* (MULTIPLAYER > NAME) */
 		else if (strncmp(line, "bart_shirt=", 11) == 0)
 			settings->bart_shirt = strcmp(line + 11, "arcade") != 0;    /* (Bart's shirt: orange, or the arcade's) */
+		else if (sscanf(line, "lan_free_play=%d", &number) == 1)
+			settings->lan_free_play = number != 0;    /* (MULTIPLAYER > CREDITS) */
 		else if (sscanf(line, "konami_code=%d", &number) == 1)
 			settings->konami_code = number != 0;    /* (the menu's KONAMI CODE line) */
 		else if (strncmp(line, "menu_buttons=", 13) == 0)

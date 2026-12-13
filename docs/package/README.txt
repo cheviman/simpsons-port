@@ -75,7 +75,8 @@ Playing The Simpsons Mr. Plow Edition
 The menu: ARCADE (the arcade game at home: each player picks a character on the game's portraits),
 MR. PLOW MODE (FREE PLAY with as many continues as you like, BOSS RUSH, BONUS GAMES, FRANK GRIMES
 LIFE), MULTIPLAYER (up to four devices of your local network in one game: one HOSTs a room, the
-others JOIN it, the host's START begins it), INTRO (the story before stage 1; it plays by itself
+others JOIN it, the host's START begins it; the host's CREDITS: ON, OPTIONS' continues, or FREE
+PLAY, as many continues as you like), INTRO (the story before stage 1; it plays by itself
 when the menu is left alone half a minute, START skips its scenes), OPTIONS (each player's
 CONTROLS; MENU BUTTONS, A B for a controller's A and B in the menus whatever CONTROLS binds; the cabinet's DIFFICULTY, LIVES, DEMO SOUND and SCREEN, and ARCADE's CONTINUES; VIDEO:
 the window's size, full screen, the pixels, INTEGER SCALE, WIDE, VSYNC, FPS; the VOLUME; SOUND MONO

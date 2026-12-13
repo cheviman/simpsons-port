@@ -419,11 +419,14 @@ static void video_page(uint32_t pressed)
 
 /* ---- MULTIPLAYER (lan.c) ---- */
 
-/* MULTIPLAYER: HOST, JOIN, NAME, BACK; what went wrong last under them. NAME: UP and DOWN change the letter, LEFT and
-   RIGHT go to the one beside it, ACCEPT keeps the name, BACK leaves it as it was. JOIN: the rooms found, one picked;
-   the room: its devices, the host's START (two devices or more) and LEAVE. As tmnt-port's */
-enum { LAN_HOST, LAN_JOIN, LAN_NAME, LAN_BACK, LAN_ITEMS };
-static const char *const lan_items[LAN_ITEMS] = { "HOST", "JOIN", "NAME", "BACK" };
+/* MULTIPLAYER: HOST, JOIN, NAME, CREDITS, BACK; what went wrong last under them. NAME: UP and DOWN change the letter,
+   LEFT and RIGHT go to the one beside it, ACCEPT keeps the name, BACK leaves it as it was. CREDITS (Sebas: "en el
+   multiplayer del sunset agregamos la posibildiad de ponerle credito o sin creditos para jugar. agregalo"; tmnt-port's
+   CONTINUES): ON, OPTIONS' CONTINUES, or FREE PLAY, a START a continue as long as one likes, in the games this device
+   hosts (its START gives it to every device: lan.c). JOIN: the rooms found, one picked; the room: its devices, the
+   host's START (two devices or more) and LEAVE. As tmnt-port's */
+enum { LAN_HOST, LAN_JOIN, LAN_NAME, LAN_CREDITS, LAN_BACK, LAN_ITEMS };
+static const char *const lan_items[LAN_ITEMS] = { "HOST", "JOIN", "NAME", "CREDITS", "BACK" };
 static const char name_letters[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-";
 static char name_edit[CONSOLE_NAME_LENGTH + 1];    /* NAME: the name being written */
 static int name_at;
@@ -466,6 +469,12 @@ static void lan_page(uint32_t pressed)
 	{
 		console_lan_leave();
 		open_page(PAGE_MENU, MENU_LAN);
+		return;
+	}
+	if (console.choice == LAN_CREDITS && (change(pressed) || chosen_now(pressed)))
+	{
+		console_settings.lan_free_play = !console_settings.lan_free_play;
+		console_settings.changed = true;    /* (the port keeps it: simpsons.ini's lan_free_play) */
 		return;
 	}
 	if (!chosen_now(pressed))
@@ -1007,6 +1016,7 @@ static void lan_overlay(void)
 	option_line(lan_items, LAN_HOST, NULL);
 	option_line(lan_items, LAN_JOIN, NULL);
 	option_line(lan_items, LAN_NAME, own_name());
+	option_line(lan_items, LAN_CREDITS, console_settings.lan_free_play ? "FREE PLAY" : "ON");
 	option_line(lan_items, LAN_BACK, NULL);
 	if (problem)
 		draw_game_letters_centred(target, LINE_Y + (LAN_ITEMS + 1) * LINE_STEP, 1, CHOSEN_COLOUR, problem);

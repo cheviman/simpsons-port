@@ -7,3 +7,9 @@ ROM set, 4 Players World) beside the game, and it makes its assets out of it the
 **The menu after the attract mode's demo** (issue 50): skipping the gameplay the attract mode shows (any button
 while it plays) left its top line (the players' boxes, PRESS START) over the menu, and with WIDE the menu's sides
 black, until a new game started. The menu comes back clean now, as it does from the attract mode's other screens.
+
+**MULTIPLAYER > CREDITS**: the host picks how a LAN game is played. ON, as before: OPTIONS' CONTINUES (the host's);
+or FREE PLAY: every player continues with START as often as they like, whatever the host's CONTINUES say. The host's
+START gives it to every device with the rest of its settings, and the game keeps it in `simpsons.ini`
+(`lan_free_play=`). A device of an earlier version no longer finds the rooms of this one, nor this one theirs: update
+every device.

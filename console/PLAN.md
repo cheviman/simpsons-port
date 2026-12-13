@@ -1139,3 +1139,23 @@ keeps from 12 to 19. Every change the console makes is checked with the console'
     3600-5100; accept at 4000: before, the menu at 4400 with the boxes and, with --wide 16:9, black sides; now the
     menu at 4400 the same pixels as the menu reached by skipping the presentation (frame 400), at 4:3 and at 16:9.
     A game started after the skip (ARCADE, Marge) shows its boxes as before. Not tried on a device.
+- **13-12-2026, MULTIPLAYER > CREDITS** (Sebas: "en el multiplayer del sunset agregamos la posibildiad de ponerle
+  credito o sin creditos para jugar. agregalo"; sunset-port's LAN is free play always, with no line for it: the line
+  is tmnt-port's MULTIPLAYER > CONTINUES, its players' issue 29). MULTIPLAYER's lines are HOST, JOIN, NAME, CREDITS,
+  BACK: CREDITS ON (OPTIONS' CONTINUES, as before) or FREE PLAY (ACCEPT, LEFT or RIGHT change it; simpsons.ini's
+  `lan_free_play=`), the host's for the games it hosts. Not in the room's beacon as tmnt-port's (arcade-lan 0.4.0's
+  lan_set_free_play; lan/ is still ad5dfe7): the host's START sends it as one more of its settings, SET_FREE_PLAY,
+  the list's last, and console_lan_begin makes every device's CONTINUES UNLIMITED with it, so ARCADE's game brings a
+  character in at every START (console_credit_allowed), as MR. PLOW MODE's FREE PLAY; the device's own CONTINUES back
+  after the game as before. LAN_GAME_VERSION 2, so the devices of 1, which would keep to the host's CONTINUES, are
+  not heard. The log says "free play" by the game's start. README.md and the package's README say it.
+  - Checked: the 25 scenarios identical (state, picture, sound). The console headless (build/lan_credits/menu.txt):
+    MULTIPLAYER's CREDITS ON, FREE PLAY at ACCEPT, ON at RIGHT, FREE PLAY at LEFT. Two of The Simpsons Mr. Plow
+    Edition on this computer with SDL's dummy drivers (build/lan_credits/, make.py and run.sh), the host's LIVES 1 and
+    CONTINUES 0, the guest's own LIVES 3 and CONTINUES 5, both players left alone but for START every 120 frames:
+    with FREE PLAY, Homer (the guest) died, came in again with START and was on his next CONTINUE at frame 10000; the
+    10297 LAN frames they played together the same state hash on both, till the host left. With ON, both at CONTINUE
+    by frame 4000, their STARTs bringing nobody in, the game over at LAN frame 4139 on both and each back on
+    MULTIPLAYER; the 4138 frames played the same on both (the 4139th not: each device's own settings already back in
+    its EEPROM). The worker's review of the diff: no defects. Built with no warnings (MSVC). Not built: the devices'
+    (Android, Switch, Anbernic, iOS). Not tried on two devices of a network.

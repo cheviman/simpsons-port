@@ -2,9 +2,9 @@
  *    Name:        lan.c
  *    Description: MULTIPLAYER, the LAN game (console/PLAN.md, 11): the menu's MULTIPLAYER, its rooms through
  *                 arcade-lan, and its game played in lockstep, every device the same frames from the same start
- *    Version:     1.0.0
+ *    Version:     1.1.0
  *    Created:     13-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    13-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -21,6 +21,11 @@
  *    after each frame goes to the host, which compares them. The game over (the attract mode again), the host gone, a
  *    device out of step or its own Escape: the MULTIPLAYER page again, the device's own settings back. Without the
  *    library (SIMPSONS_LAN not built) the page says NO NETWORK.
+ *
+ *    MULTIPLAYER > CREDITS (Sebas: "en el multiplayer del sunset agregamos la posibildiad de ponerle credito o sin
+ *    creditos para jugar. agregalo"; tmnt-port's MULTIPLAYER > CONTINUES, players' issue 29): ON, the host's OPTIONS'
+ *    CONTINUES as above, or FREE PLAY, the host's choice its START sends with the rest (SET_FREE_PLAY): every device
+ *    of the game then brings a character in at a START whatever its continues, as MR. PLOW MODE's FREE PLAY.
  */
 #include "console_internal.h"
 
@@ -35,14 +40,16 @@
 
 #ifdef SIMPSONS_LAN
 
-#define LAN_GAME_VERSION    1          /* the game's datagrams and play: another version's devices are not heard */
+#define LAN_GAME_VERSION    2          /* the game's datagrams and play: another version's devices are not heard (2:
+                                          the host's CREDITS, which a device of 1 would not keep to) */
 #define LAN_BEACON_PORT     27780      /* (OutRunners' 27720, TMNT's 27740, SegaSonic's 27760) */
 #define LAN_DELAY           3          /* frames: a player's controls play 3 frames after they are given */
 #define LAN_BYTES           2          /* a player's input: his stick and buttons (SIMPSONS_* bits), and START */
 #define CONTINUES_ANY       0xFFu      /* (the settings' CONTINUES UNLIMITED) */
 
-/* The host's settings that change the play, as its START sends them */
-enum { SET_DIFFICULTY, SET_LIVES, SET_CONTINUES, SET_DEMO_SOUND, SET_SCREEN, SET_WIDE, SETTINGS_BYTES };
+/* The host's settings that change the play, as its START sends them: by number, the list growing at its end only (a
+   change of what they mean takes another LAN_GAME_VERSION) */
+enum { SET_DIFFICULTY, SET_LIVES, SET_CONTINUES, SET_DEMO_SOUND, SET_SCREEN, SET_WIDE, SET_FREE_PLAY, SETTINGS_BYTES };
 
 static struct
 {
@@ -205,6 +212,7 @@ void console_lan_start(void)
 	settings[SET_DEMO_SOUND] = console_settings.demo_sound ? 1u : 0u;
 	settings[SET_SCREEN] = console_settings.upside_down ? 1u : 0u;
 	settings[SET_WIDE] = (uint8_t)console_wide_in_effect();    /* (AUTO as the host's screen has it) */
+	settings[SET_FREE_PLAY] = console_settings.lan_free_play ? 1u : 0u;    /* (MULTIPLAYER > CREDITS) */
 	if (console_lan_can_start())
 		lan_start(lan.device, settings, sizeof(settings));
 }
@@ -262,10 +270,14 @@ void console_lan_begin(void)
 		settings->demo_sound = lan.settings[SET_DEMO_SOUND] != 0u;
 		settings->upside_down = lan.settings[SET_SCREEN] != 0u;
 		settings->wide = lan.settings[SET_WIDE] < WIDE_AUTO ? lan.settings[SET_WIDE] : WIDE_OFF;
+		if (lan.settings[SET_FREE_PLAY] != 0u)
+			settings->game_continues = CONSOLE_CONTINUES_UNLIMITED;    /* (CREDITS FREE PLAY: ARCADE's game with a
+			                                                              continue at every START) */
 	}
 	settings->changed = true;    /* (the window as WIDE has it: the port applies them, and saves none in the game) */
 	console_lan_power_on();
-	fprintf(stderr, "MULTIPLAYER: the game starts, player %d\n", lan.first_slot + 1);
+	fprintf(stderr, "MULTIPLAYER: the game starts, player %d%s\n", lan.first_slot + 1,
+		lan.settings_size >= SETTINGS_BYTES && lan.settings[SET_FREE_PLAY] != 0u ? ", free play" : "");
 }
 
 /* The game ended for this device: its own settings back, the MULTIPLAYER page as the attract mode comes */

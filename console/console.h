@@ -256,6 +256,8 @@ typedef struct
 	                          its B their BACK, whatever ATTACK and JUMP are bound to in the game (the players' issue
 	                          46); false, CONTROLS: the game's ATTACK and JUMP, as tmnt-port's */
 	char name[CONSOLE_NAME_LENGTH + 1];    /* MULTIPLAYER > NAME (A-Z, 0-9, '.', '-' and spaces; none yet: asked for) */
+	bool lan_free_play;    /* MULTIPLAYER > CREDITS: FREE PLAY, a START a continue as long as one likes in the games
+	                          this device hosts (its START gives it to every device); false, ON: OPTIONS' CONTINUES */
 	bool changed;
 } console_settings_t;
 
