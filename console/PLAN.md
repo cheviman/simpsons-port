@@ -1129,3 +1129,13 @@ keeps from 12 to 19. Every change the console makes is checked with the console'
     Edition's ELF, not in the arcade's), Android's (both ABIs; chevimanports.bmp in both base APKs' assets), the
     Anbernic's (chevimanports.bmp in its PORTS folder). Not built: iOS (the CI's). Not tried on a device. On the Switch
     the line says A B, but there SDL's A is the lower button (B) and its B the right one (A), as the default controls.
+- **13-12-2026, the players' issue 50** (Sebas: "nos mandaron el 50"; the reporter: skipping the attract mode's
+  gameplay, the UI and black bars stay on the menu until a new game). The cabinet's attract (original_attract) clears
+  gauges_shown at each frame and its demo sets it again; a button during the demo ended the attract
+  (attract_watch_frame) with the line on, and nothing cleared it till the next game: gauges_draw kept drawing the
+  players' boxes on the menu, and with WIDE the menu's sides went black (their columns not of one colour under the
+  boxes). attract_watch_frame clears gauges_shown with the rest.
+  - Checked: the 25 scenarios identical (state, picture, sound). The console headless untouched, the demo playing at
+    3600-5100; accept at 4000: before, the menu at 4400 with the boxes and, with --wide 16:9, black sides; now the
+    menu at 4400 the same pixels as the menu reached by skipping the presentation (frame 400), at 4:3 and at 16:9.
+    A game started after the skip (ARCADE, Marge) shows its boxes as before. Not tried on a device.

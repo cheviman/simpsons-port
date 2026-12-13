@@ -586,6 +586,9 @@ static bool attract_watch_frame(uint16_t u, uint32_t pressed)
 	step_phase = 0u;
 	step_subphase = 0u;
 	step_countdown = 0u;
+	gauges_shown = 0u;    /* (the demo's top line off: original_attract clears it at each frame, and with the demo
+	                         skipped it ran no more, so the menu kept the line and WIDE's sides went black under it,
+	                         till the next game; the players' issue 50) */
 	tv_forget();
 	console.page = PAGE_MENU;
 	console.choice = 0;
