@@ -60,8 +60,8 @@ void controls_open(const char *path);
 void controls_save(void);
 void controls_defaults(int player);    /* (and saved) */
 
-/* The key or button pressed for a player's control on the CONTROLS page: its first one now, and no longer any other
-   control's of the player's (and saved) */
+/* The key or button pressed for a player's control on the CONTROLS page: its only key, or its only button, now, and
+   no longer any other control's of the player's (and saved) */
 void controls_bind_key(int player, int control, SDL_Scancode key);
 void controls_bind_button(int player, int control, SDL_GameControllerButton button);
 

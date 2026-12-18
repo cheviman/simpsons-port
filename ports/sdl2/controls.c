@@ -267,50 +267,47 @@ void controls_defaults(int player)
 	controls_save();
 }
 
-/* The key or button the player pressed for 'control': its first one, the ones it had before moving on (one that was
-   already the control's moves to the front, the last falls off); the player's other controls let go of it */
+/* The key or button the player pressed for 'control': its only one of its kind now (a key replaces the control's
+   keys, a button its buttons; the other kind's stay), and the player's other controls let go of it. Adding it to the
+   ones it had left no way to take one off in the menu (more than one is controls.ini's) */
 void controls_bind_key(int player, int control, SDL_Scancode key)
 {
 	control_binding *binding = &control_bindings[player][control];
-	int slot;
 
 	for (int other = 0; other < CONTROLS; other++)
 	{
 		SDL_Scancode *keys = control_bindings[player][other].keys;
 
-		for (slot = CONTROL_KEYS - 1; other != control && slot >= 0; slot--)
+		for (int slot = CONTROL_KEYS - 1; other != control && slot >= 0; slot--)
 			if (keys[slot] == key)
 			{
 				memmove(&keys[slot], &keys[slot + 1], (size_t)(CONTROL_KEYS - 1 - slot) * sizeof(keys[0]));
 				keys[CONTROL_KEYS - 1] = NO_KEY;
 			}
 	}
-	for (slot = 0; slot < CONTROL_KEYS - 1 && binding->keys[slot] != key; slot++)
-		;
-	memmove(&binding->keys[1], &binding->keys[0], (size_t)slot * sizeof(binding->keys[0]));
 	binding->keys[0] = key;
+	for (int slot = 1; slot < CONTROL_KEYS; slot++)
+		binding->keys[slot] = NO_KEY;
 	controls_save();
 }
 
 void controls_bind_button(int player, int control, SDL_GameControllerButton button)
 {
 	control_binding *binding = &control_bindings[player][control];
-	int slot;
 
 	for (int other = 0; other < CONTROLS; other++)
 	{
 		SDL_GameControllerButton *buttons = control_bindings[player][other].buttons;
 
-		for (slot = CONTROL_BUTTONS - 1; other != control && slot >= 0; slot--)
+		for (int slot = CONTROL_BUTTONS - 1; other != control && slot >= 0; slot--)
 			if (buttons[slot] == button)
 			{
 				memmove(&buttons[slot], &buttons[slot + 1], (size_t)(CONTROL_BUTTONS - 1 - slot) * sizeof(buttons[0]));
 				buttons[CONTROL_BUTTONS - 1] = NO_BUTTON;
 			}
 	}
-	for (slot = 0; slot < CONTROL_BUTTONS - 1 && binding->buttons[slot] != button; slot++)
-		;
-	memmove(&binding->buttons[1], &binding->buttons[0], (size_t)slot * sizeof(binding->buttons[0]));
 	binding->buttons[0] = button;
+	for (int slot = 1; slot < CONTROL_BUTTONS; slot++)
+		binding->buttons[slot] = NO_BUTTON;
 	controls_save();
 }
