@@ -4,7 +4,7 @@
  *                 bonus stages in a row) and FRANK GRIMES LIFE (one player against what four would have)
  *    Version:     0.1.0
  *    Created:     13-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    22-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -298,7 +298,16 @@ static void enemies_off(void)
 			{
 				OBJECT(object)->points = NO_POINTS;    /* (no score for the crossing's: award_enemy_points passes
 				                                          the beaten ones with bit 6) */
+				/* (in the riders' bank, as run_enemies calls it: the piece it sheds is read through the window; another
+				   bank's bytes put in a part of stage 5's cage instead, which never goes away: six of them filled the
+				   list, and the HURRY UP, with no slot of its own, took the Krusty balloon's: the players' issue 51) */
+				const uint8_t bank = window_bank;
+
+				window_bank = enemy_banks[TEACUP_GOON_TYPE];
+				set_lines(window_bank);
 				teacup_goon_beaten(object);
+				window_bank = bank;
+				set_lines(window_bank);
 			}
 			continue;
 		}

@@ -1159,3 +1159,16 @@ keeps from 12 to 19. Every change the console makes is checked with the console'
     MULTIPLAYER; the 4138 frames played the same on both (the 4139th not: each device's own settings already back in
     its EEPROM). The worker's review of the diff: no defects. Built with no warnings (MSVC). Not built: the devices'
     (Android, Switch, Anbernic, iOS). Not tried on two devices of a network.
+- **22-12-2026, the players' issue 51** (Sebas: "revisate el ticket 51", "Aplicalo"; the reporter: BOSS RUSH with
+  Marge, the Krusty balloon never appears). Not Marge's alone: any character's, when the player does not move the
+  camera for 256 frames after the card. enemies_off (modes.c) called teacup_goon_beaten with another bank in the
+  window: the record of the piece a beaten rider sheds (list 2 type 0B, which blinks away) read as type 01, a part of
+  the bear's cage, which waits for ever in stage 2. The six riders' filled list 2; hurry_up_timer (the board's own
+  code) does not check that it found a slot, and past list 2's end is the enemies' first object, the balloon waiting
+  for the camera's stop. The call is made in the riders' bank now (enemy_banks), the window put back after it.
+  - Checked: the 25 scenarios identical (state, picture, sound; --native-only). The console headless in 16:9, the
+    enemies' list with SIMPSONS_MODES_DEBUG: BOSS RUSH from boss 2 (SIMPSONS_BOSS_RUSH_FROM=2), the player still till
+    frame 4200 and then right, the four characters at two starts each: before, no boss in 8 of 8; after, the boss in
+    8 of 8 (list 2 free but for the HURRY UP); walking on at once, the boss in 4 of 4 before and after. From stage 1
+    (Homer, Bart and Lisa; the wrestler's health poked to 1): before, no boss in 3 of 3; after, the boss in 3 of 3. Built with
+    no warnings (MSVC). Not built: the devices'. Not tried on a device.

@@ -13,3 +13,7 @@ or FREE PLAY: every player continues with START as often as they like, whatever 
 START gives it to every device with the rest of its settings, and the game keeps it in `simpsons.ini`
 (`lan_free_play=`). A device of an earlier version no longer finds the rooms of this one, nor this one theirs: update
 every device.
+
+**BOSS RUSH's Krusty balloon** (issue 51): the boss of stage 2 never came, whoever was playing, if the player stood
+still for some seconds as the stage came up: the HURRY UP took the balloon's place. He comes in now, however long one
+waits.
