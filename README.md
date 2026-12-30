@@ -119,6 +119,9 @@ What a tool makes has the game in it: it is yours alone, never share it.
   know, or knows wrong, takes its line of [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)'s
   format in `gamecontrollerdb.txt`, beside the game on Windows (in `~/.local/share/The Simpsons` on Linux,
   `~/Library/Application Support/The Simpsons` on macOS).
+- **Generic USB joystick** (the "Generic USB Joystick" of many arcade sticks): it joins in at its first button. Buttons
+  1 to 4 are A, B, X and Y, 5 and 6 the shoulders, 7 and 8 the triggers, 9 Back, 10 Start. The boards wire them each
+  its own way: OPTIONS > CONTROLS puts them in their place.
 - **The Simpsons Arcade Game**: 5 to 8 put a coin in each slot (a controller's Back, its player's), F2 is the test
   switch, and a coin and the attack bring a player in. Escape quits, or a controller's Back and Start held together two
   seconds.

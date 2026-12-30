@@ -17,3 +17,8 @@ every device.
 **BOSS RUSH's Krusty balloon** (issue 51): the boss of stage 2 never came, whoever was playing, if the player stood
 still for some seconds as the stage came up: the HURRY UP took the balloon's place. He comes in now, however long one
 waits.
+
+**Generic USB joysticks** (the "Generic USB Joystick" of many arcade sticks), which the game did not see: one joins in at
+its first button, as any other controller. Buttons 1 to 4 are A, B, X and Y, 5 and 6 the shoulders, 7 and 8 the
+triggers, 9 Back, 10 Start, and OPTIONS > CONTROLS changes them. Not tried yet with a real one: tell how yours does,
+with the game's log.

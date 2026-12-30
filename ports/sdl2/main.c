@@ -147,6 +147,7 @@
 #endif
 
 #include <SDL.h>
+#include "generic_joystick.h"   /* the joysticks SDL has no mapping for: game controllers too */
 
 #ifdef __SWITCH__
 #include <switch.h>        /* romfsInit: the game's own files, its .nsp's or .nro's; libnx's console (fail) */
@@ -1386,6 +1387,7 @@ static void read_events(void)
 	while (SDL_PollEvent(&event))
 	{
 		log_press(&event);
+		generic_joystick_event(&event);
 #ifdef SIMPSONS_TOUCH
 		touch_event(&event);
 #endif
@@ -1863,6 +1865,8 @@ static uint32_t pause_events(void)
 	uint32_t pressed = 0;
 
 	while (SDL_PollEvent(&event))
+	{
+		generic_joystick_event(&event);
 		switch (event.type)
 		{
 			case SDL_QUIT:
@@ -1907,6 +1911,7 @@ static uint32_t pause_events(void)
 			default:
 				break;
 		}
+	}
 	return pressed;
 }
 
