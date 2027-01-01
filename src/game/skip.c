@@ -3,52 +3,34 @@
  *    Description: whether a player's button skips what is on (a story)
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* After waiting A frames, whether a player in the game newly presses attack or jump (carry), which skips
+/* After waiting the frames given, whether a player in the game newly presses attack or jump, which skips
    a story. */
-void CONSOLE_ORIGINAL(check_skip)(uint16_t wait, uint16_t *p_presses_addresses, uint32_t *p_skipped)
+bool CONSOLE_ORIGINAL(check_skip)(uint8_t wait)
 {
-	uint16_t presses_addresses = (uint16_t)*p_presses_addresses;
-	uint32_t skipped = *p_skipped;
-	uint8_t player_bits = 0;
-
-	if (skip_wait <= wait >> 8)
+	if (game.skip_wait <= wait)
 	{
-		skip_wait++;
-		skipped = 0u;
+		game.skip_wait++;
+		return false;
 	}
-	else
+	uint8_t skip_player = 0;
+	uint8_t player_bits = game.players_playing;
+	for (;;)
 	{
-		skip_player = 0u;
-		player_bits = players_playing;
-		for (;;)
-		{
-			if (skip_player == 4u)
-			{
-				skipped = 0u;
-				break;
-			}
-			if ((player_bits & 1u) != 0u)
-			{
-				presses_addresses = player_presses_ADDRESS;
-				if ((mem_read8(player_presses[(int8_t)((uint8_t)((uint32_t)skip_player << 1)) / 2]) & 0x30u) != 0u)
-				{
-					skip_wait = 0u;
-					skipped = 1u;
-					break;
-				}
-			}
-			player_bits = player_bits >> 1;
-			skip_player++;
-		}
+		if (skip_player == 4)
+			return false;
+		if ((player_bits & 1) && (game.player_controls[skip_player].pressed & 0x30))
+			break;
+		player_bits >>= 1;
+		skip_player++;
 	}
-	*p_presses_addresses = presses_addresses;
-	*p_skipped = skipped;
+	game.skip_wait = 0;
+	return true;
 }

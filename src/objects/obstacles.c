@@ -3,179 +3,509 @@
  *    Description: the obstacles: raising the floor, picked up, thrown and broken
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    22-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Runs the cemetery obstacle's breaking by its substep. */
-void cemetery_obstacle_broken_steps(uint16_t object, uint16_t *p_step_handlers, uint32_t *p_left_caller)
+/* Runs the obstacle a fat goon carries and throws: carried, thrown, bouncing and breaking. */
+void CONSOLE_ORIGINAL(carried_obstacle_update)(struct object *object, uint8_t state)
 {
-	uint16_t step_handlers = 0;
-	uint8_t action_step = 0;
-
-	for (;;)
+	switch (state)
 	{
-		step_handlers = cemetery_obstacle_broken_step_handlers_ADDRESS;
-		action_step = OBJECT(object)->action_step;
-		switch ((int8_t)(uint8_t)((uint32_t)action_step << 1))
-		{
-		case 0:
-			step_handlers = cemetery_obstacle_break(object);
-			break;
-		case 2:
-			cemetery_obstacle_vanish(object);
-			break;
-		case 4:
-			cemetery_obstacle_food_fall(object);
-			break;
-		case -12:
-		case -10:
-			continue;
-		case -8:
-			step_handlers = cemetery_obstacle_start(object);
-			break;
-		case -6:
-			cemetery_obstacle_raise_floor(object, &step_handlers, p_left_caller);
-			break;
-		case -4:
-			step_handlers = cemetery_obstacle_wait_boss(object, step_handlers);
-			break;
-		case -2:
-			cemetery_obstacle_idle();
-			break;
-		}
+	case CARRIED_OBSTACLE_START:
+		carried_obstacle_start(object);
+		break;
+	case CARRIED_OBSTACLE_HELD:
+		carried_obstacle_held(object);
+		break;
+	case CARRIED_OBSTACLE_THROWN:
+		carried_obstacle_thrown(object);
+		break;
+	case CARRIED_OBSTACLE_FLY:
+		carried_obstacle_fly(object);
+		break;
+	case CARRIED_OBSTACLE_BOUNCE:
+		carried_obstacle_bounce(object);
+		break;
+	case CARRIED_OBSTACLE_LAND:
+		carried_obstacle_land(object);
+		break;
+	case CARRIED_OBSTACLE_SLIDE:
+		carried_obstacle_slide(object);
+		break;
+	case CARRIED_OBSTACLE_BREAK_STEPS:
+		if (game_rules.hidden_items)
+			tossed_obstacle_drop_and_open(object);
+		else
+			carried_obstacle_break_steps(object);
+		break;
+	case OBJECT_BEATEN:
+		carried_obstacle_break_steps(object);
+		break;
+	case CARRIED_OBSTACLE_DROP_STEPS:
+	case OBJECT_HURT:
+		carried_obstacle_drop_steps(object);
 		break;
 	}
-	*p_step_handlers = step_handlers;
+	object_take_flinching_hit(object);
+	carried_obstacle_check_floor(object);
+	if (object->flags != OBJECT_FREE)
+	{
+		uint16_t screen_offset = object->x - PAST_LEFT(48);
+
+		if (screen_offset >= SCREEN_SPAN(48, 48))
+			object->flags = OBJECT_FREE;
+	}
 }
 
-/* Breaks the obstacle (sound 6C00), gives the floor back, and either jumps out as food or vanishes. */
-uint16_t cemetery_obstacle_break(uint16_t object)
+/* Runs an obstacle that raises the floor under it and can be picked up, thrown and broken. */
+void obstacle_update(struct object *object, bool on_screen)
 {
-	uint32_t carry = 0;
-	uint8_t parameter = 0;
-	uint16_t child_object = 0, command = 0, floor_place = 0, ignored16 = 0;
-	uint8_t holds_food = 0, action_step = 0, parameter_2 = 0;
-
-	leftover_y = cemetery_obstacle_break_child_ADDRESS;
-	child_object = cemetery_obstacle_break_child_ADDRESS;
-	spawn_list_2_child(object, child_object, &ignored16, &carry);
-	command = 0x6C00u;
-	vector_queue_sound(command);
-	floor_place = obstacle_restore_floor(object);
-	holds_food = OBJECT(object)->cemetery_obstacle.holds_food;
-	if (holds_food == 0u)
+	if (remove_off_screen(object, on_screen))
 	{
-		OBJECT(object)->timer = 0x10u;
-		action_step = OBJECT(object)->action_step;
-		OBJECT(object)->action_step = action_step + 1u;
-		return floor_place;
+		switch (object->state)
+		{
+		case OBSTACLE_START:
+			obstacle_start(object);
+			break;
+		case OBSTACLE_SETTLE:
+			obstacle_settle(object);
+			break;
+		case OBSTACLE_LIE:
+			obstacle_lie();
+			break;
+		case OBSTACLE_PICK_UP:
+			obstacle_pick_up(object);
+			break;
+		case OBSTACLE_THROW:
+			obstacle_throw(object);
+			break;
+		case OBSTACLE_FLY:
+			obstacle_fly(object);
+			break;
+		case OBSTACLE_REBOUND:
+			obstacle_rebound(object);
+			break;
+		case OBSTACLE_REBOUND_RISE:
+			obstacle_rebound_rise(object);
+			break;
+		case OBSTACLE_REBOUND_FALL:
+			obstacle_rebound_fall(object);
+			break;
+		case OBJECT_BEATEN:
+			obstacle_smashed_steps(object);
+			break;
+		case OBJECT_HURT:
+			obstacle_knocked_steps(object);
+			break;
+		}
+		uint8_t state = object->state;
+		if (!(state & 0x80) && state < OBSTACLE_THROW)
+		{
+			object_take_flinching_hit(object);
+			if (object->state & 0x80)
+				object->shadow_player = (object->shadow_player & ~OF_PLAYER) | (object->points & POINTS_PLAYER);
+		}
+		throwable_follow_floor(object);
 	}
-	OBJECT(object)->z_speed = 0x800;
-	OBJECT(object)->kind = 9u;
-	parameter_2 = OBJECT(object)->parameter;
-	parameter = (parameter_2 & 1u) << 1;
-	OBJECT(object)->parameter = parameter;
-	OBJECT(object)->animation = parameter | 0x80u;
-	OBJECT(object)->action_step = 2u;
-	return floor_place;
+}
+
+/* Runs a small object lying in the stage that a player can pick up and throw at the enemies. */
+void throwable_update(struct object *object, bool on_screen)
+{
+	if (!remove_off_screen(object, on_screen))
+		return;
+	switch (object->state)
+	{
+	case THROWABLE_START:
+		throwable_start(object);
+		break;
+	case THROWABLE_LIE:
+	case THROWABLE_LIE_2:
+		throwable_lie();
+		break;
+	case THROWABLE_PICK_UP:
+		throwable_pick_up(object);
+		break;
+	case THROWABLE_THROW:
+		throwable_throw(object);
+		break;
+	case THROWABLE_HURT_ENEMIES:
+		check_hits_with_enemies(object);
+		break;
+	case THROWABLE_REBOUND:
+		throwable_rebound(object);
+		break;
+	case THROWABLE_FALL:
+		throwable_fall(object);
+		break;
+	case OBJECT_BEATEN:
+	case OBJECT_HURT:
+		throwable_stop_steps(object);
+		break;
+	}
+	if (!(object->state & 0x80) && object->state > THROWABLE_LIE_2)
+	{
+		object_take_flinching_hit(object);
+		throwable_check_hit(object);
+	}
+	throwable_follow_floor(object);
+}
+
+/* Runs an obstacle that raises the floor by 4 steps; nothing puts one in. */
+void heavy_obstacle_update(struct object *object, bool on_screen)
+{
+	if (remove_off_screen(object, on_screen))
+	{
+		switch (object->state)
+		{
+		case HEAVY_OBSTACLE_START:
+			heavy_obstacle_start(object);
+			break;
+		case HEAVY_OBSTACLE_IDLE:
+			heavy_obstacle_idle();
+			break;
+		case HEAVY_OBSTACLE_HIT_STEPS:
+		case HEAVY_OBSTACLE_HIT_STEPS_2:
+			heavy_obstacle_hit_steps(object);
+			break;
+		case OBJECT_BEATEN:
+			obstacle_smashed_steps(object);
+			break;
+		case OBJECT_HURT:
+			obstacle_knocked_steps(object);
+			break;
+		}
+		object_take_flinching_hit(object);
+		uint8_t state = object->state;
+		if (state & 0x80)
+		{
+			if (state == OBJECT_HURT && !(game.frame_count & 0x1F))
+				queue_sound(SOUND_CRASH);
+			object->shadow_player = (object->shadow_player & ~OF_PLAYER) | (object->points & POINTS_PLAYER);
+		}
+		throwable_follow_floor(object);
+	}
+}
+
+/* Runs a throwable that smashes when it lands. */
+void timed_throwable_update(struct object *object, uint8_t state)
+{
+	if (game_rules.hidden_items && object->x >= PAST_RIGHT(128))
+	{
+		object->flags = OBJECT_FREE;
+		return;
+	}
+	switch (state)
+	{
+	case THROWABLE_START:
+		throwable_start(object);
+		break;
+	case TIMED_THROWABLE_WAIT:
+		timed_throwable_wait(object);
+		break;
+	case TIMED_THROWABLE_IDLE:
+		timed_throwable_idle();
+		break;
+	case THROWABLE_PICK_UP:
+		throwable_pick_up(object);
+		break;
+	case TIMED_THROWABLE_THROW:
+		timed_throwable_throw(object);
+		break;
+	case THROWABLE_HURT_ENEMIES:
+		check_hits_with_enemies(object);
+		break;
+	case THROWABLE_REBOUND:
+		throwable_rebound(object);
+		break;
+	case TIMED_THROWABLE_FALL:
+		timed_throwable_fall(object);
+		break;
+	case TIMED_THROWABLE_SMASH_END:
+		timed_throwable_smash_end(object);
+		break;
+	case OBJECT_BEATEN:
+	case OBJECT_HURT:
+		heavy_obstacle_hit_steps(object);
+		break;
+	}
+	if (!(object->state & 0x80) && object->state > TIMED_THROWABLE_IDLE)
+	{
+		object_take_flinching_hit(object);
+		throwable_check_hit(object);
+	}
+	throwable_follow_floor(object);
+}
+
+/* Runs a cemetery obstacle that raises the floor and breaks when hit, some into food. */
+void cemetery_obstacle_update(struct object *object, uint8_t state)
+{
+	switch (state)
+	{
+	case CEMETERY_OBSTACLE_START:
+		cemetery_obstacle_start(object);
+		break;
+	case CEMETERY_OBSTACLE_RAISE_FLOOR:
+		cemetery_obstacle_raise_floor(object);
+		break;
+	case CEMETERY_OBSTACLE_WAIT_BOSS:
+		cemetery_obstacle_wait_boss(object);
+		break;
+	case CEMETERY_OBSTACLE_IDLE:
+		cemetery_obstacle_idle();
+		break;
+	case OBJECT_BEATEN:
+	case OBJECT_HURT:
+		cemetery_obstacle_broken_steps(object);
+		break;
+	}
+	object_take_flinching_hit(object);
+	check_hits_with_enemies(object);
+	object_take_flinching_hit(object);
+}
+
+/* Runs an obstacle held by another object, dropped when the holder is hit or tossed after a moment. */
+void tossed_obstacle_update(struct object *object, uint8_t state)
+{
+	switch (state)
+	{
+	case CARRIED_OBSTACLE_START:
+		carried_obstacle_start(object);
+		break;
+	case TOSSED_OBSTACLE_HELD:
+		tossed_obstacle_held(object);
+		break;
+	case TOSSED_OBSTACLE_TOSS:
+		tossed_obstacle_toss(object);
+		break;
+	case CARRIED_OBSTACLE_FLY:
+		carried_obstacle_fly(object);
+		break;
+	case CARRIED_OBSTACLE_BOUNCE:
+		carried_obstacle_bounce(object);
+		break;
+	case CARRIED_OBSTACLE_LAND:
+		carried_obstacle_land(object);
+		break;
+	case CARRIED_OBSTACLE_SLIDE:
+		carried_obstacle_slide(object);
+		break;
+	case OBJECT_BEATEN:
+		carried_obstacle_break_steps(object);
+		break;
+	case OBJECT_HURT:
+		carried_obstacle_drop_steps(object);
+		break;
+	case 0xFD:
+		tossed_obstacle_drop_and_open(object);
+		break;
+	}
+	object_take_flinching_hit(object);
+	carried_obstacle_check_floor(object);
+	remove_off_screen(object, false);
+}
+
+/* Runs a throwable that bounces once when it lands. */
+void bouncing_throwable_update(struct object *object, uint8_t state)
+{
+	switch (state)
+	{
+	case BOUNCING_THROWABLE_START:
+		bouncing_throwable_start(object);
+		break;
+	case BOUNCING_THROWABLE_LIE:
+	case BOUNCING_THROWABLE_LIE_2:
+		bouncing_throwable_lie();
+		break;
+	case BOUNCING_THROWABLE_PICK_UP:
+		bouncing_throwable_pick_up(object);
+		break;
+	case BOUNCING_THROWABLE_THROW:
+		bouncing_throwable_throw(object);
+		break;
+	case BOUNCING_THROWABLE_FLY:
+		bouncing_throwable_fly(object);
+		break;
+	case THROWABLE_REBOUND:
+		throwable_rebound(object);
+		break;
+	case THROWABLE_FALL:
+		throwable_fall(object);
+		break;
+	case OBJECT_BEATEN:
+	case OBJECT_HURT:
+		throwable_stop_steps(object);
+		break;
+	}
+	throwable_follow_floor(object);
+	remove_off_screen(object, false);
+}
+
+/* Runs an obstacle thrown into Dreamland that then lies as an obstacle to pick up. */
+void dreamland_obstacle_update(struct object *object, uint8_t state)
+{
+	switch (state)
+	{
+	case DREAMLAND_OBSTACLE_START:
+		dreamland_obstacle_start(object);
+		break;
+	case DREAMLAND_OBSTACLE_DROP_STEPS:
+		dreamland_obstacle_drop_steps(object);
+		break;
+	case DREAMLAND_OBSTACLE_IDLE:
+		dreamland_obstacle_idle();
+		break;
+	case DREAMLAND_OBSTACLE_PICK_UP:
+		dreamland_obstacle_pick_up(object);
+		break;
+	case OBSTACLE_THROW:
+		obstacle_throw(object);
+		break;
+	case OBSTACLE_FLY:
+		obstacle_fly(object);
+		break;
+	case OBSTACLE_REBOUND:
+		obstacle_rebound(object);
+		break;
+	case OBSTACLE_REBOUND_RISE:
+		obstacle_rebound_rise(object);
+		break;
+	case OBSTACLE_REBOUND_FALL:
+		obstacle_rebound_fall(object);
+		break;
+	case OBJECT_BEATEN:
+		obstacle_smashed_steps(object);
+		break;
+	case OBJECT_HURT:
+		obstacle_knocked_steps(object);
+		break;
+	}
+	throwable_follow_floor(object);
+	if (object->flags != OBJECT_FREE)
+	{
+		uint16_t screen_offset = object->x - PAST_LEFT(0);
+
+		if (screen_offset >= SCREEN_SPAN(0, 128))
+			object->flags = OBJECT_FREE;
+	}
+}
+
+/* Runs the cemetery obstacle's breaking by its substep. */
+void cemetery_obstacle_broken_steps(struct object *object)
+{
+	switch (object->action_step)
+	{
+	case CEMETERY_OBSTACLE_BREAK:
+		cemetery_obstacle_break(object);
+		return;
+	case CEMETERY_OBSTACLE_VANISH:
+		cemetery_obstacle_vanish(object);
+		return;
+	case CEMETERY_OBSTACLE_FOOD_FALL:
+		cemetery_obstacle_food_fall(object);
+		return;
+	}
+	unreachable();
+}
+
+/* Breaks the obstacle with its sound, gives the floor back, and either jumps out as food or vanishes. */
+void cemetery_obstacle_break(struct object *object)
+{
+	spawn_list_2_child(object, cemetery_obstacle_break_child);
+	queue_sound(SOUND_BURST);
+	obstacle_restore_floor(object);
+	if (!object->cemetery_obstacle.holds_food)
+	{
+		object->timer = 16;
+		object->action_step++;
+		return;
+	}
+	if (game_rules.hidden_items && !(object->cemetery_obstacle.holds_food & 1))
+	{
+		object->parameter = ANIMATION_RESTART | 38;
+		object->type = OBJECT_TYPE_TIMED_THROWABLE;
+		object->state = 0;
+		object->action = 0;
+		object->action_step = 0;
+		return;
+	}
+	object->z_speed = PIXELS(8);
+	object->kind = KIND_FOOD;
+	object->parameter = (object->parameter & 1) * 2;
+	object->animation = object->parameter | ANIMATION_RESTART;
+	object->action_step = CEMETERY_OBSTACLE_FOOD_FALL;
 }
 
 /* Takes the broken obstacle away after 16 frames. */
-void cemetery_obstacle_vanish(uint16_t object)
+void cemetery_obstacle_vanish(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
-		OBJECT(object)->flags = 0u;
+	if (--object->timer == 0)
+		object->flags = OBJECT_FREE;
 }
 
 /* Lets the food fall and, on landing, turns the object into food lying on the floor. */
-void cemetery_obstacle_food_fall(uint16_t object)
+void cemetery_obstacle_food_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed)
+	if (apply_gravity(object))
 	{
-		OBJECT(object)->type = 0x27;
-		OBJECT(object)->state = 0u;
+		object->type = OBJECT_TYPE_FOOD;
+		object->state = 0;
+		if (game_rules.hidden_items)
+		{
+			object->action = 0;
+			object->action_step = 0;
+		}
 	}
 }
 
 /* Sets a cemetery obstacle up at the x its spawn's state picks, deciding by the players' scores whether
    it holds food. */
-uint16_t cemetery_obstacle_start(uint16_t object)
+void cemetery_obstacle_start(struct object *object)
 {
-	uint16_t setup = 0, x_table = 0;
-	uint8_t parameter = 0, parameter_2 = 0, state = 0;
-	uint16_t old_y = 0, new_y = 0, entry_x = 0;
-
-	setup = cemetery_obstacle_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	old_y = OBJECT(object)->y;
-	new_y = old_y - 2u;
-	OBJECT(object)->y = new_y;
-	OBJECT(object)->attributes = 0x10u;
-	parameter = OBJECT(object)->parameter;
-	OBJECT(object)->cemetery_obstacle.holds_food = TABLE8(cemetery_obstacle_food, (uint16_t)((uint8_t)((((((uint8_t)marge_score + (uint8_t)homer_score + (uint8_t)bart_score + (uint8_t)lisa_score) & 7u) << 1) << 1) << 1) + (int8_t)parameter));
-	x_table = cemetery_obstacle_xs_ADDRESS;
-	parameter_2 = OBJECT(object)->parameter;
-	entry_x = cemetery_obstacle_xs[(int8_t)((uint8_t)((uint32_t)parameter_2 << 1)) / 2];
-	OBJECT(object)->x = entry_x;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return x_table;
+	start_object_from_setup(object, cemetery_obstacle_setup);
+	object->y -= 2;
+	object->attributes = OBJECT_PRIORITY_1;
+	if (game_rules.hidden_items && object->parameter & 0x80)
+	{
+		object->cemetery_obstacle.holds_food = 1;
+		object->state++;
+		return;
+	}
+	object->cemetery_obstacle.holds_food = cemetery_obstacle_food[((game.player_variables[0].score % 10 + game.player_variables[1].score % 10 + game.player_variables[2].score % 10 + game.player_variables[3].score % 10) & 7) * 8 + object->parameter];
+	object->x = cemetery_obstacle_xs[object->parameter];
+	object->state++;
 }
 
 /* Once on screen, raises the floor under it by 2 steps. */
-void CONSOLE_ORIGINAL(cemetery_obstacle_raise_floor)(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller)
+void CONSOLE_ORIGINAL(cemetery_obstacle_raise_floor)(struct object *object)
 {
-	uint16_t floor_place = (uint16_t)*p_floor_place;
-	uint16_t raise_steps = 0, screen_x = 0;
-	uint8_t state = 0;
-	uint16_t current_x = 0;
-
-	current_x = OBJECT(object)->x;
-	screen_x = current_x;
-	if (X_BETWEEN(screen_x, PAST_LEFT(0x40), PAST_RIGHT(-0x20)))
+	if (X_BETWEEN(object->x, PAST_LEFT(64), PAST_RIGHT(-32)))
 	{
-		raise_steps = (screen_x & 0xFFu) | 0x200u;
-		obstacle_raise_floor(object, raise_steps, &floor_place, p_left_caller);
-		if (*p_left_caller != 0u)
-			*p_left_caller = 0u;
-		else
-		{
-			state = OBJECT(object)->state;
-			OBJECT(object)->state = state + 1u;
-		}
+		if (!obstacle_raise_floor(object, 2))
+			object->state++;
 	}
-	*p_floor_place = floor_place;
 }
 
 /* Gives the floor back once the stage's boss is beaten. */
-uint16_t cemetery_obstacle_wait_boss(uint16_t object, uint16_t u)
+void cemetery_obstacle_wait_boss(struct object *object)
 {
-	uint16_t floor_place = 0;
-	uint8_t state = 0;
-
-	if (boss_beaten == 0u)
+	if (game_rules.hidden_items && game.scene != 4)
 	{
-		cemetery_obstacle_idle();
-		return u;
+		if (object->x < PAST_LEFT(0))
+			object->flags = OBJECT_FREE;
+		return;
 	}
-	floor_place = obstacle_restore_floor(object);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	if (game.boss_beaten)
+	{
+		obstacle_restore_floor(object);
+		object->state++;
+	}
 	cemetery_obstacle_idle();
-	return floor_place;
 }
 
 /* Does nothing. */
@@ -185,35 +515,18 @@ void cemetery_obstacle_idle(void)
 
 /* Unused: sets up the obstacle (animation by its spawn's state) and raises the floor under it by 4
    steps. */
-void heavy_obstacle_start(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller)
+void heavy_obstacle_start(struct object *object)
 {
-	uint8_t animation = 0, new_y = 0;
-	uint16_t floor_place = 0, raise_steps = 0, setup = 0;
-	uint8_t parameter = 0, state = 0;
-	uint16_t old_y = 0, moved_y = 0;
-
-	setup = heavy_obstacle_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->attack = 0u;
-	parameter = OBJECT(object)->parameter;
-	animation = parameter | 0x80u;
-	OBJECT(object)->animation = animation;
-	OBJECT(object)->parameter = animation + 1u;
-	old_y = OBJECT(object)->y;
-	moved_y = old_y - 2u;
-	new_y = (uint8_t)moved_y;
-	OBJECT(object)->y = ((uint32_t)(moved_y >> 8) << 8) | (new_y & 0xFFu);
-	raise_steps = (new_y & 0xFFu) | 0x400u;
-	obstacle_raise_floor(object, raise_steps, &floor_place, p_left_caller);
-	if (*p_left_caller != 0u)
-		*p_left_caller = 0u;
-	else
+	start_object_from_setup(object, obstacle_setup);
+	object->attack = HIT_NONE;
+	object->animation = object->parameter | ANIMATION_RESTART;
+	object->parameter = object->animation + 1;
+	object->y -= 2;
+	if (!obstacle_raise_floor(object, 4))
 	{
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->state++;
 		heavy_obstacle_idle();
 	}
-	*p_floor_place = floor_place;
 }
 
 /* Unused: does nothing while the obstacle stands. */
@@ -221,132 +534,58 @@ void heavy_obstacle_idle(void)
 {
 }
 
-/* Unused: runs the obstacle's smashing by field 28. */
-void heavy_obstacle_hit_steps(uint16_t object, uint16_t *p_action_handlers, uint32_t *p_left_caller)
+/* Runs a timed throwable's smashing (or the unused heavy obstacle's), then its end. */
+void heavy_obstacle_hit_steps(struct object *object)
 {
-	uint16_t action_handlers = 0;
-	uint8_t action = 0;
-
-	for (;;)
+	switch (object->action)
 	{
-		action_handlers = heavy_obstacle_hit_actions_ADDRESS;
-		action = OBJECT(object)->action;
-		switch ((int8_t)(uint8_t)((uint32_t)action << 1))
-		{
-		case 0:
-			obstacle_smash(object);
-			break;
-		case 2:
+	case OBSTACLE_SMASH:
+		obstacle_smash(object);
+		return;
+	case OBSTACLE_SMASH_END:
+		if (game_rules.knock_far)
+			obstacle_smash_hit(object);
+		else
 			obstacle_smash_end(object);
-			break;
-		case 4:
-			action_handlers = moes_street_scenery_riser_start(object);
-			break;
-		case 6:
-			moes_street_scenery_riser_wait_boss(object);
-			break;
-		case 8:
-			moes_street_scenery_riser_rise_slowly(object);
-			break;
-		case 10:
-			moes_street_scenery_riser_rise_faster(object);
-			break;
-		case 12:
-			moes_street_scenery_riser_stop(object);
-			break;
-		case 14:
-			moes_street_scenery_riser_idle();
-			break;
-		case -30:
-			action_handlers = obstacle_smashed_steps(object);
-			break;
-		case -28:
-			action_handlers = obstacle_knocked_steps(object);
-			break;
-		case -26:
-			heavy_obstacle_start(object, &action_handlers, p_left_caller);
-			break;
-		case -24:
-			heavy_obstacle_idle();
-			break;
-		case -22:
-		case -20:
-			continue;
-		case -18:
-			action_handlers = throwable_start(object);
-			break;
-		case -16:
-			timed_throwable_wait(object);
-			break;
-		case -14:
-			timed_throwable_idle();
-			break;
-		case -12:
-			throwable_pick_up(object);
-			break;
-		case -10:
-			timed_throwable_throw(object);
-			break;
-		case -8:
-			throwable_hurt_enemies(object);
-			break;
-		case -6:
-			action_handlers = throwable_rebound(object);
-			break;
-		case -4:
-			timed_throwable_fall(object);
-			break;
-		case -2:
-			timed_throwable_smash_end(object);
-			break;
-		}
-		break;
+		return;
+	case OBSTACLE_SMASH_END + 1:
+		obstacle_smash_end(object);
+		return;
 	}
-	*p_action_handlers = action_handlers;
+	unreachable();
 }
 
-/* Turns the object into a smash (kind 9C, animation A2) with sound 6C00, hurting the enemies it touches. */
-void obstacle_smash(uint16_t object)
+/* Turns the object into a smash with its sound, hurting the enemies it touches. */
+void obstacle_smash(struct object *object)
 {
-	uint16_t command = 0;
-	uint8_t action = 0;
-
-	command = 0x6C00u;
-	vector_queue_sound(command);
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->x_speed = 0;
-	leftover_y = obstacle_smash_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->kind = 0x9Cu;
-	OBJECT(object)->animation = 0xA2u;
-	action = OBJECT(object)->action;
-	OBJECT(object)->action = action + 1u;
+	queue_sound(SOUND_BURST);
+	object->flags = OBJECT_SHOWN;
+	object->x_speed = 0;
+	object->action++;
+	if (game_rules.knock_far)
+	{
+		object->kind = KIND_MOE;
+		object->animation = ANIMATION_RESTART | 7;
+		return;
+	}
+	take_hit_box(object, obstacle_smash_box);
+	object->kind = KIND_SMITHERS;
+	object->animation = ANIMATION_RESTART | 34;
 	check_hits_with_enemies(object);
 }
 
 /* When the smash's animation ends, takes the object away. */
-void obstacle_smash_end(uint16_t object)
+void obstacle_smash_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
-/* Waits out field 3B, then starts falling. */
-void timed_throwable_wait(uint16_t object)
+/* Counts its timer down, then starts falling. */
+void timed_throwable_wait(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
-	{
-		timed_throwable_idle();
-		return;
-	}
-	OBJECT(object)->state = 7u;
+	if (!(game_rules.hidden_items && object->parameter & 0x80) && --object->timer == 0)
+		object->state = TIMED_THROWABLE_FALL;
 	timed_throwable_idle();
 }
 
@@ -356,547 +595,281 @@ void timed_throwable_idle(void)
 }
 
 /* Thrown: shows its flying animation and hurts the enemies it touches. */
-void timed_throwable_throw(uint16_t object)
+void timed_throwable_throw(struct object *object)
 {
-	uint8_t animation = 0, state = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->carried = 0u;
-	animation = OBJECT(object)->animation;
-	OBJECT(object)->animation = (animation + 1u) | 0x80u;
-	leftover_y = timed_throwable_throw_box_ADDRESS;
-	vector_set_hit_box(object);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->flags = OBJECT_SHOWN;
+	object->carried = false;
+	object->animation = (object->animation + 1) | ANIMATION_RESTART;
+	take_hit_box(object, timed_throwable_throw_box);
+	object->state++;
 	check_hits_with_enemies(object);
 }
 
-/* Falls and, on landing, smashes (kind 9C, animation 8A) with sound 6C00. */
-void timed_throwable_fall(uint16_t object)
+/* Falls and, on landing, smashes with its sound. */
+void timed_throwable_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t command = 0, ignored16 = 0;
-	uint8_t state = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
+	if (!apply_gravity(object))
 		return;
-	command = 0x6C00u;
-	vector_queue_sound(command);
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->flags = 0xC0u;
-	leftover_y = obstacle_smash_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->kind = 0x9Cu;
-	OBJECT(object)->animation = 0x8Au;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	queue_sound(SOUND_BURST);
+	object->x_speed = 0;
+	object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+	take_hit_box(object, game_rules.knock_far ? timed_throwable_fall_box : obstacle_smash_box);
+	object->kind = KIND_SMITHERS;
+	object->animation = ANIMATION_RESTART | 10;
+	object->state++;
 }
 
 /* Takes the smash away when its animation ends. */
-void timed_throwable_smash_end(uint16_t object)
+void timed_throwable_smash_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	object->flags = OBJECT_SHOWN;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
-/* While carried, drops when the carrier is knocked down. */
-uint16_t carried_obstacle_held(uint16_t object)
+/* While carried, drops when the carrier is hit. */
+void carried_obstacle_held(struct object *object)
 {
-	uint16_t carrier = 0;
-	uint8_t state = 0;
-	uint16_t parent = 0;
-
-	parent = OBJECT(object)->parent;
-	carrier = parent;
-	state = OBJECT(carrier)->state;
-	if (state == 4u)
+	if (object->parent->state == ENEMY_REACT)
 	{
-		OBJECT(object)->state = 0xFFu;
-		OBJECT(object)->action = 0u;
+		object->state = OBJECT_HURT;
+		object->action = 0;
 	}
-	return carrier;
 }
 
 /* Starts the obstacle's flight when thrown. */
-void carried_obstacle_thrown(uint16_t object)
+void carried_obstacle_thrown(struct object *object)
 {
-	uint8_t state = 0;
-
-	OBJECT(object)->flags = 0xC8u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->flags = OBJECT_SHOWN | OBJECT_HITTABLE | OBJECT_IN_AIR;
+	object->state++;
 }
 
-/* Breaks the flying obstacle (sound 6500) at a wall or a missing floor, else gives it the floor's
-   priority. */
-void carried_obstacle_check_floor(uint16_t object)
+/* The obstacle is beaten where it hits, with a sound. */
+static void carried_obstacle_crash(struct object *object, uint8_t action)
 {
-	uint32_t negative = 0;
-	uint8_t flags = 0, floor_value = 0, value_ahead = 0;
-	uint16_t command = 0, floor_cell = 0;
-	uint8_t state = 0, attributes = 0;
-	uint16_t z = 0, floor_z = 0, height_ahead = 0, z_2 = 0;
+	object->x_speed = 0;
+	object->y_speed = 0;
+	object->state = OBJECT_BEATEN;
+	object->flags = OBJECT_SHOWN;
+	object->action = action;
+	queue_sound(SOUND_CRASH);
+}
 
-	if (OBJECT(object)->flags == 0u)
+/* Breaks the flying obstacle with its sound at a wall or a missing floor, else follows the floor's
+   height and priority. */
+void carried_obstacle_check_floor(struct object *object)
+{
+	if (object->flags == OBJECT_FREE || (object->state & 0x80))
 		return;
-	state = OBJECT(object)->state;
-	if ((int8_t)state < 0)
-		return;
-	floor_cell = 0u;
-	vector_floor_at_offset(object, &floor_cell, &negative);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	thrown_cell_here = floor_value;
-	if ((int8_t)floor_value < 0)
+	game.thrown_cell_here = floor_at_offset(object, 0);
+	if (game.thrown_cell_here & 0x80)
 	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->y_speed = 0;
-		OBJECT(object)->state = 0xFEu;
-		OBJECT(object)->flags = 0x80u;
-		OBJECT(object)->action = 0u;
-		command = 0x6500u;
-		vector_queue_sound(command);
+		carried_obstacle_crash(object, CARRIED_OBSTACLE_BREAK);
 		return;
 	}
-	OBJECT(object)->floor_z = (OBJECT(object)->floor_z & 0xFF00u) | ((((floor_value & 0xFu) << 1) << 1) << 1 & 0xFFu);
-	z = OBJECT(object)->z;
-	floor_z = OBJECT(object)->floor_z;
-	if (z != floor_z)
-		flags = OBJECT(object)->flags | 8u;
-	else
-		flags = OBJECT(object)->flags & ~8u;
-	OBJECT(object)->flags = flags;
-	vector_floor_ahead(object, &floor_cell, &negative);
-	value_ahead = (uint8_t)(floor_cell >> 8);
-	thrown_cell_ahead = value_ahead;
-	if (value_ahead == thrown_cell_here)
+	object->floor_z = FLOOR_HEIGHT(game.thrown_cell_here);
+	if (thrown_object_take_floor(object))
 		return;
-	if ((int8_t)value_ahead < 0)
+	if (game.thrown_cell_ahead & 0x80)
 	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->y_speed = 0;
-		OBJECT(object)->state = 0xFEu;
-		OBJECT(object)->flags = 0x80u;
-		OBJECT(object)->action = 0u;
-		command = 0x6500u;
-		vector_queue_sound(command);
+		carried_obstacle_crash(object, CARRIED_OBSTACLE_BREAK);
 		return;
 	}
-	height_ahead = (thrown_cell_ahead & 0xFu) << 3;
-	z_2 = OBJECT(object)->z;
-	if (height_ahead < z_2)
-	{
-		thrown_cell_priority = thrown_cell_ahead & 0x30u;
-		attributes = OBJECT(object)->attributes;
-		OBJECT(object)->attributes = (attributes & 0xCFu) | thrown_cell_priority;
+	if (thrown_object_over_next_floor(object))
 		return;
-	}
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->y_speed = 0;
-	OBJECT(object)->state = 0xFEu;
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->action = 0u;
-	command = 0x6500u;
-	vector_queue_sound(command);
+	carried_obstacle_crash(object, 0);
 }
 
 /* Sets up the obstacle with the animation its spawn's state gives, facing as its carrier. */
-uint16_t carried_obstacle_start(uint16_t object)
+void carried_obstacle_start(struct object *object)
 {
-	uint8_t animation = 0;
-	uint16_t carrier = 0, setup = 0;
-	uint8_t parameter = 0, attributes = 0, attributes_2 = 0, state = 0;
-	uint16_t parent = 0;
-
-	setup = carried_obstacle_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->flags = 0x80u;
-	parameter = OBJECT(object)->parameter;
-	animation = parameter | 0x80u;
-	OBJECT(object)->animation = animation;
-	OBJECT(object)->parameter = animation + 1u;
-	parent = OBJECT(object)->parent;
-	carrier = parent;
-	attributes = OBJECT(carrier)->attributes;
-	if ((attributes & 0x40u) != 0u)
-	{
-		attributes_2 = OBJECT(object)->attributes;
-		OBJECT(object)->attributes = attributes_2 | 0x40u;
-	}
-	OBJECT(object)->timer = 8u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return carrier;
+	start_object_from_setup(object, carried_obstacle_setup);
+	object->flags = OBJECT_SHOWN;
+	object->animation = object->parameter | ANIMATION_RESTART;
+	object->parameter = object->animation + 1;
+	if (object->parent->attributes & OBJECT_FACES_LEFT)
+		object->attributes |= OBJECT_FACES_LEFT;
+	object->timer = 8;
+	object->state++;
 }
 
-/* Runs the obstacle's breaking by field 28. */
-uint16_t carried_obstacle_break_steps(uint16_t object)
+/* Runs the obstacle's breaking, then its end. */
+void carried_obstacle_break_steps(struct object *object)
 {
-	uint16_t action_handlers = 0;
-	uint8_t action = 0;
-
-	action_handlers = carried_obstacle_break_actions_ADDRESS;
-	action = OBJECT(object)->action;
-	switch ((int8_t)(uint8_t)((uint32_t)action << 1))
+	switch (object->action)
 	{
-	case 0:
-	case 6:
+	case CARRIED_OBSTACLE_BREAK:
 		obstacle_break(object);
-		return action_handlers;
-	case 2:
-	case 8:
+		return;
+	case CARRIED_OBSTACLE_BREAK_END:
 		obstacle_break_end(object);
-		return action_handlers;
-	case 4:
-		obstacle_fall_and_break(object);
-		return action_handlers;
-	case 10:
-	case 12:
-		return throwable_stop_steps(object);
-	case 14:
-		return throwable_start(object);
-	case 16:
-	case 18:
-		throwable_lie();
-		return action_handlers;
-	case 20:
-		throwable_pick_up(object);
-		return action_handlers;
-	case 22:
-		throwable_throw(object);
-		return action_handlers;
-	case 24:
-		throwable_hurt_enemies(object);
-		return action_handlers;
-	case 26:
-		return throwable_rebound(object);
-	case 28:
-		throwable_fall(object);
-		return action_handlers;
-	case 30:
-		throwable_stop(object);
-		return action_handlers;
-	case 32:
-		throwable_stop_end(object);
-		return action_handlers;
+		return;
 	}
 	unreachable();
 }
 
 /* Stops the object and starts its breaking animation. */
-void obstacle_break(uint16_t object)
+void obstacle_break(struct object *object)
 {
-	uint8_t action = 0;
-
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->z_speed = 0;
-	OBJECT(object)->animation = 0x80u;
-	action = OBJECT(object)->action;
-	OBJECT(object)->action = action + 1u;
+	object->x_speed = 0;
+	object->z_speed = 0;
+	object->animation = ANIMATION_RESTART;
+	object->action++;
 }
 
 /* Takes the object away when its breaking animation ends. */
-void obstacle_break_end(uint16_t object)
+void obstacle_break_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
-/* Runs the dropped obstacle's fall and breaking by field 28. */
-uint16_t carried_obstacle_drop_steps(uint16_t object)
+/* Runs the dropped obstacle's fall and breaking, one step at a time. */
+void carried_obstacle_drop_steps(struct object *object)
 {
-	uint16_t action_handlers = 0;
-	uint8_t action = 0;
-
-	action_handlers = carried_obstacle_drop_actions_ADDRESS;
-	action = OBJECT(object)->action;
-	switch ((int8_t)(uint8_t)((uint32_t)action << 1))
+	switch (object->action)
 	{
-	case 0:
+	case OBSTACLE_FALL_AND_BREAK:
 		obstacle_fall_and_break(object);
-		return action_handlers;
-	case -4:
-	case 2:
+		return;
+	case CARRIED_OBSTACLE_DROP_OBSTACLE_BREAK:
 		obstacle_break(object);
-		return action_handlers;
-	case -2:
-	case 4:
+		return;
+	case CARRIED_OBSTACLE_DROP_OBSTACLE_BREAK_END:
 		obstacle_break_end(object);
-		return action_handlers;
-	case 6:
-	case 8:
-		return throwable_stop_steps(object);
-	case 10:
-		return throwable_start(object);
-	case 12:
-	case 14:
-		throwable_lie();
-		return action_handlers;
-	case 16:
-		throwable_pick_up(object);
-		return action_handlers;
-	case 18:
-		throwable_throw(object);
-		return action_handlers;
-	case 20:
-		throwable_hurt_enemies(object);
-		return action_handlers;
-	case 22:
-		return throwable_rebound(object);
-	case 24:
-		throwable_fall(object);
-		return action_handlers;
-	case 26:
-		throwable_stop(object);
-		return action_handlers;
-	case 28:
-		throwable_stop_end(object);
-		return action_handlers;
+		return;
 	}
 	unreachable();
 }
 
-/* Falls and, on landing, plays sound 6500 and goes on to break. */
-void obstacle_fall_and_break(uint16_t object)
+/* Falls and, on landing, plays its sound and goes on to break. */
+void obstacle_fall_and_break(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t command = 0, ignored16 = 0;
-	uint8_t action = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
+	if (!apply_gravity(object))
 		return;
-	command = 0x6500u;
-	vector_queue_sound(command);
-	action = OBJECT(object)->action;
-	OBJECT(object)->action = action + 1u;
+	queue_sound(SOUND_CRASH);
+	object->action++;
 }
 
 /* While held, drops when the holder is hit. */
-uint16_t tossed_obstacle_held(uint16_t object)
+void tossed_obstacle_held(struct object *object)
 {
-	uint16_t holder = 0;
-	uint8_t state = 0;
-	uint16_t parent = 0;
-
-	parent = OBJECT(object)->parent;
-	holder = parent;
-	state = OBJECT(holder)->state;
-	if ((int8_t)state < 0)
+	if (object->parent->state & 0x80)
 	{
-		OBJECT(object)->state = 0xFFu;
-		OBJECT(object)->action = 0u;
+		object->state = game_rules.hidden_items ? 0xFD : OBJECT_HURT;
+		object->action = 0;
 	}
-	return holder;
 }
 
 /* After 8 frames, is tossed to the left. */
-void tossed_obstacle_toss(uint16_t object)
+void tossed_obstacle_toss(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->flags = 0xC8u;
-		OBJECT(object)->x_speed = -0x300;
-		OBJECT(object)->z_speed = 0x300;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE | OBJECT_IN_AIR;
+		object->x_speed = -PIXELS(3);
+		object->z_speed = PIXELS(3);
+		object->state++;
 	}
 }
 
 /* Puts out the flying obstacle's hit box (stronger with 3 or more players) and its flying animation. */
-void carried_obstacle_fly(uint16_t object)
+void carried_obstacle_fly(struct object *object)
 {
-	uint8_t parameter = 0, state = 0;
-
-	leftover_y = carried_obstacle_fly_box_ADDRESS;
-	vector_set_hit_box(object);
-	if (player_count >= 3u)
-		OBJECT(object)->damage = 0x10u;
-	parameter = OBJECT(object)->parameter;
-	OBJECT(object)->animation = parameter | 0x80u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	take_hit_box(object, carried_obstacle_fly_box);
+	if (game.player_count >= 3)
+		object->damage = 16;
+	object->animation = object->parameter | ANIMATION_RESTART;
+	object->state++;
 	face_movement(object);
 }
 
-/* Falls and, on landing, bounces up again with sound 6500. */
-void carried_obstacle_bounce(uint16_t object)
+/* Falls and, on landing, bounces up again with its sound. */
+void carried_obstacle_bounce(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t command = 0, ignored16 = 0;
-	uint8_t state = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
+	if (!apply_gravity(object))
 		return;
-	OBJECT(object)->z_speed = 0x500;
-	OBJECT(object)->flags |= 8u;
-	command = 0x6500u;
-	vector_queue_sound(command);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->z_speed = PIXELS(5);
+	object->flags |= OBJECT_IN_AIR;
+	queue_sound(SOUND_CRASH);
+	object->state++;
 }
 
-/* Falls and lands again with sound 6500. */
-void carried_obstacle_land(uint16_t object)
+/* Falls and lands again with its sound. */
+void carried_obstacle_land(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t command = 0, ignored16 = 0;
-	uint8_t state = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
+	if (!apply_gravity(object))
 		return;
-	command = 0x6500u;
-	vector_queue_sound(command);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	queue_sound(SOUND_CRASH);
+	object->state++;
 }
 
 /* Slides along the floor, falling again off an edge, and breaks once it stops. */
-void carried_obstacle_slide(uint16_t object)
+void carried_obstacle_slide(struct object *object)
 {
-	uint8_t state = 0;
-	uint16_t z = 0, floor_z = 0, x_speed = 0;
-
-	z = OBJECT(object)->z;
-	floor_z = OBJECT(object)->floor_z;
-	if (z != floor_z)
+	if (object->z != object->floor_z)
 	{
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state - 1u;
-		OBJECT(object)->flags |= 8u;
+		object->state--;
+		object->flags |= OBJECT_IN_AIR;
 	}
-	x_speed = OBJECT(object)->x_speed;
-	if (x_speed == 0u)
+	if (object->x_speed == 0)
 	{
-		OBJECT(object)->state = 0xFEu;
-		OBJECT(object)->action = 0u;
-		OBJECT(object)->flags = 0x80u;
+		object->state = OBJECT_BEATEN;
+		object->action = 0;
+		object->flags = OBJECT_SHOWN;
 	}
 }
 
 /* Stops a thrown object in flight when something hits it. */
-void throwable_check_hit(uint16_t object)
+void throwable_check_hit(struct object *object)
 {
-	uint8_t state = 0;
-
-	state = OBJECT(object)->state;
-	if (state == 5u && (OBJECT(object)->flags & 0x20u) != 0u)
+	if (object->state == THROWABLE_HURT_ENEMIES && (object->flags & OBJECT_WAS_HIT))
 	{
-		OBJECT(object)->state = 0xFFu;
-		OBJECT(object)->action = 0u;
+		object->state = OBJECT_HURT;
+		object->action = 0;
 	}
 }
 
-/* Runs a throwable's end by field 28. */
-uint16_t throwable_stop_steps(uint16_t object)
+/* Runs a throwable's end: the stop, then its last step. */
+void throwable_stop_steps(struct object *object)
 {
-	uint16_t action_handlers = 0;
-	uint8_t action = 0;
-
-	for (;;)
+	switch (object->action)
 	{
-		action_handlers = throwable_stop_actions_ADDRESS;
-		action = OBJECT(object)->action;
-		switch ((int8_t)(uint8_t)((uint32_t)action << 1))
-		{
-		case 0:
-			throwable_stop(object);
-			return action_handlers;
-		case 2:
-			break;
-		case -30:
-		case -24:
-			obstacle_break(object);
-			return action_handlers;
-		case -28:
-		case -22:
-			obstacle_break_end(object);
-			return action_handlers;
-		case -26:
-			obstacle_fall_and_break(object);
-			return action_handlers;
-		case -20:
-		case -18:
-			continue;
-		case -16:
-			return throwable_start(object);
-		case -14:
-		case -12:
-			throwable_lie();
-			return action_handlers;
-		case -10:
-			throwable_pick_up(object);
-			return action_handlers;
-		case -8:
-			throwable_throw(object);
-			return action_handlers;
-		case -6:
-			throwable_hurt_enemies(object);
-			return action_handlers;
-		case -4:
-			return throwable_rebound(object);
-		case -2:
-			throwable_fall(object);
-			return action_handlers;
-		}
-		break;
+	case THROWABLE_STOP:
+		throwable_stop(object);
+		return;
+	case THROWABLE_STOP_END:
+		throwable_stop_end(object);
+		return;
 	}
-	throwable_stop_end(object);
-	return action_handlers;
+	unreachable();
 }
 
 /* Stops the throwable with a little hop and starts its end animation. */
-void throwable_stop(uint16_t object)
+void throwable_stop(struct object *object)
 {
-	uint8_t action = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->z_speed = 0x80;
-	OBJECT(object)->animation = 0x80u;
-	action = OBJECT(object)->action;
-	OBJECT(object)->action = action + 1u;
+	object->flags = OBJECT_SHOWN;
+	object->x_speed = 0;
+	object->z_speed = PIXELS(1) / 2;
+	object->animation = ANIMATION_RESTART;
+	object->action++;
 }
 
 /* Takes the throwable away when its end animation ends. */
-void throwable_stop_end(uint16_t object)
+void throwable_stop_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
 /* Sets up a throwable with the animation its spawn's state gives. */
-uint16_t throwable_start(uint16_t object)
+void throwable_start(struct object *object)
 {
-	uint16_t setup = 0;
-	uint8_t parameter = 0, blocked = 0, state = 0;
-
-	setup = throwable_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->shadow_player = 2u;
-	parameter = OBJECT(object)->parameter;
-	OBJECT(object)->animation = parameter | 0x80u;
-	blocked = OBJECT(object)->blocked;
-	OBJECT(object)->blocked = blocked + 1u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return setup;
+	start_object_from_setup(object, throwable_setup);
+	object->shadow_player = 2;
+	object->animation = object->parameter | ANIMATION_RESTART;
+	object->blocked++;
+	object->state++;
 }
 
 /* Does nothing while the throwable lies or is carried. */
@@ -905,526 +878,309 @@ void throwable_lie(void)
 }
 
 /* Picked up: marks it carried. */
-void throwable_pick_up(uint16_t object)
+void throwable_pick_up(struct object *object)
 {
-	uint8_t state = 0;
-
-	OBJECT(object)->blocked = 0u;
-	OBJECT(object)->carried = 1u;
-	OBJECT(object)->flags = 0x80u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state - 1u;
+	object->blocked = 0;
+	object->carried = true;
+	object->flags = OBJECT_SHOWN;
+	object->state--;
 }
 
 /* Thrown: shows its flying animation with its hit box, facing its way. */
-void throwable_throw(uint16_t object)
+void throwable_throw(struct object *object)
 {
-	uint8_t animation = 0, state = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->carried = 0u;
-	animation = OBJECT(object)->animation;
-	OBJECT(object)->animation = (animation + 1u) | 0x80u;
-	leftover_y = throwable_throw_box_ADDRESS;
-	vector_set_hit_box(object);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->flags = OBJECT_SHOWN;
+	object->carried = false;
+	object->animation = (object->animation + 1) | ANIMATION_RESTART;
+	take_hit_box(object, throwable_throw_box);
+	object->state++;
 	face_movement(object);
-	throwable_hurt_enemies(object);
-}
-
-/* Hurts the enemies the flying throwable touches. */
-void throwable_hurt_enemies(uint16_t object)
-{
 	check_hits_with_enemies(object);
 }
 
+/* Bounces a thrown thing up and back toward the one who threw it. */
+static void bounce_back_from_thrower(struct object *object)
+{
+	object->z_speed = PIXELS(6);
+	object->x_speed = PIXELS(1);
+	if (!(object->parent->attributes & OBJECT_FACES_LEFT))
+		object->x_speed = -object->x_speed;
+}
+
 /* Bounces the throwable up and back after it hits something. */
-uint16_t throwable_rebound(uint16_t object)
+void throwable_rebound(struct object *object)
 {
-	uint32_t negative = 0;
-	uint8_t floor_value = 0;
-	uint16_t floor_cell = 0, thrower = 0;
-	uint8_t attributes = 0, animation = 0, state = 0;
-	uint16_t parent = 0, x_speed = 0;
-
-	OBJECT(object)->flags = 0x88u;
-	leftover_y = throwable_rebound_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->z_speed = 0x600;
-	OBJECT(object)->x_speed = 0x100;
-	parent = OBJECT(object)->parent;
-	thrower = parent;
-	attributes = OBJECT(thrower)->attributes;
-	if ((attributes & 0x40u) == 0u)
-	{
-		x_speed = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed;
-	}
-	floor_cell = 0u;
-	vector_floor_at_offset(object, &floor_cell, &negative);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	OBJECT(object)->floor_z = (OBJECT(object)->floor_z & 0xFF00u) | ((((floor_value & 0xFu) << 1) << 1) << 1 & 0xFFu);
-	animation = OBJECT(object)->animation;
-	OBJECT(object)->animation = (animation + 1u) | 0x80u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return thrower;
+	object->flags = OBJECT_SHOWN | OBJECT_IN_AIR;
+	take_hit_box(object, throwable_rebound_box);
+	bounce_back_from_thrower(object);
+	uint8_t cell = floor_at_offset(object, 0);
+	object->floor_z = FLOOR_HEIGHT(cell);
+	object->animation = (object->animation + 1) | ANIMATION_RESTART;
+	object->state++;
 }
 
-/* Falls back to the floor, hurting enemies on the way up, then ends. */
-void throwable_fall(uint16_t object)
+/* Falls back to the floor, hurting enemies on the way down, then ends. */
+void throwable_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint16_t z_speed = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed)
+	if (apply_gravity(object))
 	{
-		OBJECT(object)->state = 0xFFu;
-		OBJECT(object)->action = 0u;
+		object->state = OBJECT_HURT;
+		object->action = 0;
 		return;
 	}
-	z_speed = OBJECT(object)->z_speed;
-	if ((int16_t)z_speed < 0)
-	{
+	if (object->z_speed < 0)
 		check_hits_with_enemies(object);
-		return;
-	}
 }
 
-/* Keeps a throwable on its floor (or its carrier's priority while carried), ending it when it goes off
-   an edge. */
-uint16_t throwable_follow_floor(uint16_t object, uint16_t states)
+/* While something is carried it has the priority of the one who carries it. True if it is so. */
+bool thrown_object_carried(struct object *object)
 {
-	uint32_t negative = 0;
-	uint8_t flags = 0, floor_value = 0, value_ahead = 0;
-	uint16_t carrier = 0, floor_cell = 0;
-	uint8_t blocked = 0, carried = 0, attributes = 0, attributes_2 = 0, attributes_3 = 0;
-	uint16_t parent = 0, z = 0, floor_z = 0, height_ahead = 0, z_2 = 0;
+	if (object->carried)
+	{
+		/* (while the player bends down for it, it is no one's yet) */
+		game.thrown_cell_here = object->parent != NULL ? object->parent->attributes & OBJECT_PRIORITY : 0;
+		object->attributes = (object->attributes & ~OBJECT_PRIORITY) | game.thrown_cell_here;
+		return true;
+	}
+	return false;
+}
 
-	if (OBJECT(object)->flags == 0u)
-		return states;
-	blocked = OBJECT(object)->blocked;
-	if (blocked != 0u)
-		return states;
-	carried = OBJECT(object)->carried;
-	if (carried != 0u)
-	{
-		parent = OBJECT(object)->parent;
-		carrier = parent;
-		attributes = OBJECT(carrier)->attributes;
-		thrown_cell_here = attributes & 0x30u;
-		attributes_2 = OBJECT(object)->attributes;
-		OBJECT(object)->attributes = (attributes_2 & 0xCFu) | thrown_cell_here;
-		return carrier;
-	}
-	floor_cell = 0u;
-	vector_floor_at_offset(object, &floor_cell, &negative);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	thrown_cell_here = floor_value;
-	if ((int8_t)floor_value < 0)
-	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->state = 0xFEu;
-		return states;
-	}
-	OBJECT(object)->floor_z = (OBJECT(object)->floor_z & 0xFF00u) | ((((floor_value & 0xFu) << 1) << 1) << 1 & 0xFFu);
-	z = OBJECT(object)->z;
-	floor_z = OBJECT(object)->floor_z;
-	if (z != floor_z)
-		flags = OBJECT(object)->flags | 8u;
+/* Marks whether a thrown object is in the air over its floor and keeps the floor cell ahead of it; true
+   when that cell is the one under it. */
+bool thrown_object_take_floor(struct object *object)
+{
+	if (object->z != object->floor_z)
+		object->flags |= OBJECT_IN_AIR;
 	else
-		flags = OBJECT(object)->flags & ~8u;
-	OBJECT(object)->flags = flags;
-	vector_floor_ahead(object, &floor_cell, &negative);
-	value_ahead = (uint8_t)(floor_cell >> 8);
-	thrown_cell_ahead = value_ahead;
-	if (value_ahead == thrown_cell_here)
-		return states;
-	if ((int8_t)value_ahead >= 0)
+		object->flags &= ~OBJECT_IN_AIR;
+	game.thrown_cell_ahead = floor_ahead(object);
+	if (game.thrown_cell_ahead == game.thrown_cell_here)
+		return true;
+	return false;
+}
+
+/* A thrown object that is higher than the floor ahead takes that floor's priority. True if it is so. */
+bool thrown_object_over_next_floor(struct object *object)
+{
+	uint16_t height_ahead = FLOOR_HEIGHT(game.thrown_cell_ahead);
+	uint16_t height = object->z;
+
+	if (height_ahead < height)
 	{
-		height_ahead = (thrown_cell_ahead & 0xFu) << 3;
-		z_2 = OBJECT(object)->z;
-		if (height_ahead < z_2)
+		object->attributes = (object->attributes & ~OBJECT_PRIORITY) | (game.thrown_cell_ahead & 0x30);
+		return true;
+	}
+	return false;
+}
+
+/* Keeps a thrown object on the floor under it, or with who carries it. False, with its x speed stopped,
+   where there is no floor under or ahead of it or the floor ahead is another cell that is not below it. */
+bool thrown_object_stays_on_floor(struct object *object)
+{
+	if (thrown_object_carried(object))
+		return true;
+	game.thrown_cell_here = floor_at_offset(object, 0);
+	if (!(game.thrown_cell_here & 0x80))
+	{
+		object->floor_z = FLOOR_HEIGHT(game.thrown_cell_here);
+		if (thrown_object_take_floor(object))
+			return true;
+		if (!(game.thrown_cell_ahead & 0x80))
 		{
-			thrown_cell_priority = thrown_cell_ahead & 0x30u;
-			attributes_3 = OBJECT(object)->attributes;
-			OBJECT(object)->attributes = (attributes_3 & 0xCFu) | thrown_cell_priority;
-			return states;
+			if (thrown_object_over_next_floor(object))
+				return true;
 		}
 	}
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->state = 0xFEu;
-	return states;
+	object->x_speed = 0;
+	return false;
+}
+
+/* Keeps a throwable on its floor (or its carrier's priority while carried), ending it where there is no
+   floor under or ahead of it, or the floor ahead is another cell that is not below it. */
+void throwable_follow_floor(struct object *object)
+{
+	if (object->flags == OBJECT_FREE || object->blocked != 0)
+		return;
+	if (thrown_object_stays_on_floor(object))
+		return;
+	object->state = 0xFE;
 }
 
 /* Sets an obstacle up by its spawn's state and, once on screen, raises the floor under it by its height. */
-void CONSOLE_ORIGINAL(obstacle_start)(uint16_t object, uint16_t *p_u, uint32_t *p_left_caller)
+void obstacle_start(struct object *object)
 {
-	uint16_t u = (uint16_t)*p_u;
-	uint8_t animation = 0, new_y = 0;
-	uint16_t raise_steps = 0, setup = 0;
-	uint8_t action = 0, height = 0, state = 0, parameter = 0, parameter_2 = 0, carried = 0, action_2 = 0, floor_raised = 0;
-	uint16_t screen_x = 0, old_y = 0, moved_y = 0;
-
-	action = OBJECT(object)->action;
-	if (action != 0u)
+	if (object->action != 0)
 	{
-		screen_x = OBJECT(object)->x;
-		if (X_BETWEEN(screen_x, PAST_LEFT(0x40), PAST_RIGHT(0)))
+		if (X_BETWEEN(object->x, PAST_LEFT(64), PAST_RIGHT(0)))
 		{
-			old_y = OBJECT(object)->y;
-			moved_y = old_y - 2u;
-			new_y = (uint8_t)moved_y;
-			OBJECT(object)->y = ((uint32_t)(moved_y >> 8) << 8) | (new_y & 0xFFu);
-			OBJECT(object)->animation_flags = 0x80u;
-			height = OBJECT(object)->obstacle.height;
-			raise_steps = (new_y & 0xFFu) | ((uint32_t)height << 8);
-			obstacle_raise_floor(object, raise_steps, &u, p_left_caller);
-			if (*p_left_caller != 0u)
-				*p_left_caller = 0u;
-			else
-			{
-				state = OBJECT(object)->state;
-				OBJECT(object)->state = state + 1u;
-			}
+			object->y -= 2;
+			object->animation_flags = ANIMATION_DRAW_NOW;
+			if (!obstacle_raise_floor(object, object->obstacle.height))
+				object->state++;
 		}
 	}
 	else
 	{
-		setup = heavy_obstacle_setup_ADDRESS;
-		vector_object_setup(object, setup);
-		u = obstacle_heights_ADDRESS;
-		parameter = OBJECT(object)->parameter;
-		OBJECT(object)->obstacle.height = obstacle_heights[parameter >> 1];
-		parameter_2 = OBJECT(object)->parameter;
-		animation = parameter_2 | 0x80u;
-		OBJECT(object)->animation = animation;
-		OBJECT(object)->parameter = animation + 1u;
-		carried = OBJECT(object)->carried;
-		if (carried != 0u)
+		start_object_from_setup(object, obstacle_setup);
+		object->obstacle.height = obstacle_heights[object->parameter / 2];
+		object->animation = object->parameter | ANIMATION_RESTART;
+		object->parameter = object->animation + 1;
+		if (object->carried)
 		{
-			state = OBJECT(object)->state;
-			OBJECT(object)->state = state + 1u;
+			object->state++;
+			return;
 		}
-		else
-		{
-			action_2 = OBJECT(object)->action;
-			OBJECT(object)->action = action_2 + 1u;
-			floor_raised = OBJECT(object)->obstacle.floor_raised;
-			OBJECT(object)->obstacle.floor_raised = floor_raised + 1u;
-		}
+		object->action++;
+		object->obstacle.floor_raised++;
 	}
-	*p_u = u;
 }
 
 /* Runs the obstacle's smashing by its substep. */
-uint16_t obstacle_smashed_steps(uint16_t object)
+void obstacle_smashed_steps(struct object *object)
 {
-	uint16_t step_handlers = 0;
-	uint8_t action_step = 0;
-
-	step_handlers = obstacle_smashed_step_handlers_ADDRESS;
-	action_step = OBJECT(object)->action_step;
-	switch ((int8_t)(uint8_t)((uint32_t)action_step << 1))
+	switch (object->action_step)
 	{
-	case 0:
-		return obstacle_smashed(object, step_handlers);
-	case 2:
+	case OBSTACLE_SMASHED:
+		obstacle_smashed(object);
+		return;
+	case OBSTACLE_SMASHED_END:
 		obstacle_smashed_end(object);
-		return step_handlers;
-	case 4:
-		return obstacle_knocked(object);
-	case 6:
-		obstacle_knocked_fall(object);
-		return step_handlers;
-	case 8:
-		return solid_scenery_start(object);
-	case 10:
-		solid_scenery_idle();
-		return step_handlers;
+		return;
 	}
 	unreachable();
 }
 
-/* Smashes the obstacle (sound 6C00), giving the floor back, and starts its breaking animation. */
-uint16_t obstacle_smashed(uint16_t object, uint16_t u)
+/* Smashes the obstacle with its sound, giving the floor back, and starts its breaking animation. */
+void obstacle_smashed(struct object *object)
 {
-	uint16_t command = 0;
-	uint8_t floor_raised = 0, action_step = 0;
-
-	command = 0x6C00u;
-	vector_queue_sound(command);
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->y_speed = 0;
-	OBJECT(object)->z_speed = 0;
-	floor_raised = OBJECT(object)->obstacle.floor_raised;
-	if (floor_raised != 0u)
-		u = obstacle_restore_floor(object);
-	OBJECT(object)->animation = 0x80u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-	return u;
+	queue_sound(SOUND_BURST);
+	object->x_speed = 0;
+	object->y_speed = 0;
+	object->z_speed = 0;
+	if (object->obstacle.floor_raised)
+		obstacle_restore_floor(object);
+	object->animation = ANIMATION_RESTART;
+	object->action_step++;
 }
 
 /* Takes the smashed obstacle away when its animation ends. */
-void obstacle_smashed_end(uint16_t object)
+void obstacle_smashed_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
-/* Runs the knocked obstacle by field 28, hurting the enemies it touches. */
-uint16_t obstacle_knocked_steps(uint16_t object)
+/* Runs the knocked obstacle's knock and fall, hurting the enemies it touches. */
+void obstacle_knocked_steps(struct object *object)
 {
-	uint16_t action_handlers = 0;
-	uint8_t action = 0;
-
-	action_handlers = obstacle_knocked_actions_ADDRESS;
-	action = OBJECT(object)->action;
-	switch ((int8_t)(uint8_t)((uint32_t)action << 1))
+	switch (object->action)
 	{
-	case 0:
-		action_handlers = obstacle_knocked(object);
+	case OBSTACLE_KNOCKED:
+		obstacle_knocked(object);
 		break;
-	case 2:
+	case OBSTACLE_KNOCKED_FALL:
 		obstacle_knocked_fall(object);
-		break;
-	case 4:
-		action_handlers = solid_scenery_start(object);
-		break;
-	case 6:
-		solid_scenery_idle();
-		break;
-	case -4:
-		action_handlers = obstacle_smashed(object, action_handlers);
-		break;
-	case -2:
-		obstacle_smashed_end(object);
 		break;
 	}
 	check_hits_with_enemies(object);
-	return action_handlers;
 }
 
 /* Sends the obstacle sliding away from what hit it, with its hit box. */
-uint16_t obstacle_knocked(uint16_t object)
+void obstacle_knocked(struct object *object)
 {
-	uint16_t hitter = 0;
-	uint8_t floor_raised = 0, parameter = 0, action = 0;
-	uint16_t hit_by = 0, hitter_x = 0, own_x = 0, x_speed = 0;
-
-	floor_raised = OBJECT(object)->obstacle.floor_raised;
-	if (floor_raised != 0u)
+	if (object->obstacle.floor_raised)
 		obstacle_restore_floor(object);
-	OBJECT(object)->flags = 0x80u;
-	leftover_y = obstacle_knocked_box_ADDRESS;
-	vector_set_hit_box(object);
-	parameter = OBJECT(object)->parameter;
-	OBJECT(object)->animation = parameter | 0x80u;
-	OBJECT(object)->x_speed = 0x400;
-	hit_by = OBJECT(object)->hit_by;
-	hitter = hit_by;
-	hitter_x = OBJECT(hitter)->x;
-	own_x = OBJECT(object)->x;
-	if (own_x <= hitter_x)
-	{
-		x_speed = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed;
-	}
-	OBJECT(object)->action_step = 0u;
-	action = OBJECT(object)->action;
-	OBJECT(object)->action = action + 1u;
-	return hitter;
+	object->flags = OBJECT_SHOWN;
+	take_hit_box(object, obstacle_knocked_box);
+	object->animation = object->parameter | ANIMATION_RESTART;
+	object->x_speed = PIXELS(4);
+	if (object->x <= object->hit_by->x)
+		object->x_speed = -object->x_speed;
+	object->action_step = 0;
+	object->action++;
 }
 
 /* Falls while sliding, hurting the enemies it touches. */
-void obstacle_knocked_fall(uint16_t object)
+void obstacle_knocked_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
+	apply_gravity(object);
 	check_hits_with_enemies(object);
 }
 
-/* Raises the 3 floor cells under the object by A steps; if they differ or would overflow, the object
+/* Raises the 3 floor cells under the object by raise_steps; if they differ or would overflow, the object
    breaks instead. */
-void obstacle_raise_floor(uint16_t object, uint16_t raise_steps, uint16_t *p_floor_place, uint32_t *p_left_caller)
+bool obstacle_raise_floor(struct object *object, uint8_t raise_steps)
 {
-	uint8_t column = 0, control = 0, floor_column = 0, old_cell = 0, raised_cell = 0;
-	uint16_t floor_cell = 0, floor_place = 0;
-	uint32_t left_caller = 0;
-	uint8_t cell_or_column = 0, floor_row_high = 0;
-	uint8_t floor_column_2 = 0, floor_cell_2 = 0, cell_below = 0, floor_cell_3 = 0, columns_to_check = 0, floor_cell_4 = 0, raise_height = 0, columns_to_raise = 0, floor_raised = 0;
-	uint16_t floor_row = 0, floor_row_2 = 0;
-
-	io_write8(floor_raise_height, raise_steps >> 8);
-	floor_cell_under(object, &floor_place, &floor_cell);
-	old_cell = (uint8_t)(floor_cell >> 8);
-	cell_or_column = old_cell;
-	control = board_control | 2u;
-	board_control = control;
-	io_write8(board_control_register, control);
-	OBJECT(object)->obstacle.floor_cell = cell_or_column;
-	floor_row_high = floor_place >> 8;
-	cell_or_column = (uint8_t)floor_place;
-	floor_column = cell_or_column;
-	OBJECT(object)->obstacle.floor_column = floor_column;
-	OBJECT(object)->obstacle.floor_row = ((uint32_t)floor_row_high << 8) | (floor_column & 0xC0u);
-	floor_columns_left = 3u;
-	floor_column_2 = OBJECT(object)->obstacle.floor_column;
-	column = floor_column_2 - 1u;
-	floor_raise_steps = column;
+	game.floor_raise_height = raise_steps;
+	uint8_t row = floor_cell_under(object);
+	object->obstacle.floor_cell = FLOOR_CELL_AT(game.floor_cell_column, row);
+	object->obstacle.floor_column = game.floor_cell_column;
+	object->obstacle.floor_row = row;
+	object->obstacle.floor_taken = true;
+	uint8_t floor_columns_left = 3;
+	uint8_t column = object->obstacle.floor_column - 1;
 	for (;;)
 	{
-		floor_row = OBJECT(object)->obstacle.floor_row;
-		column &= 0x3Fu;
-		floor_place = floor_row + column;
-		floor_cell_2 = OBJECT(object)->obstacle.floor_cell;
-		if (mem_read8(floor_place) != floor_cell_2)
+		if (FLOOR_CELL_AT(column, row) != object->obstacle.floor_cell || FLOOR_CELL_AT(column, row + 1) != object->obstacle.floor_cell)
 		{
-			OBJECT(object)->state = 0xFEu;
-			control = board_control & ~3u;
-			board_control = control;
-			io_write8(board_control_register, control);
-			left_caller = 1u;
-			break;
-		}
-		cell_below = mem_read8(floor_place + 0x40u);
-		floor_cell_3 = OBJECT(object)->obstacle.floor_cell;
-		if (cell_below != floor_cell_3)
-		{
-			OBJECT(object)->state = 0xFEu;
-			control = board_control & ~3u;
-			board_control = control;
-			io_write8(board_control_register, control);
-			left_caller = 1u;
-			break;
+			object->state = OBJECT_BEATEN;
+			return true;
 		}
 		column++;
-		columns_to_check = floor_columns_left;
-		floor_columns_left = columns_to_check - 1u;
-		if (columns_to_check != 1u)
+		floor_columns_left--;
+		if (floor_columns_left != 0)
 			continue;
-		floor_columns_left = 3u;
-		column = floor_raise_steps;
-		floor_cell_4 = OBJECT(object)->obstacle.floor_cell;
-		raise_height = io_read8(floor_raise_height);
-		raised_cell = (floor_cell_4 & 0xFu) + raise_height;
-		if (raised_cell >= 0x10u)
+		floor_columns_left = 3;
+		column = object->obstacle.floor_column - 1;
+		uint8_t raised_cell = (object->obstacle.floor_cell & 0xF) + game.floor_raise_height;
+		if (raised_cell >= 0x10)
 		{
-			OBJECT(object)->state = 0xFEu;
-			control = board_control & ~3u;
-			board_control = control;
-			io_write8(board_control_register, control);
-			left_caller = 1u;
-			break;
+			object->state = OBJECT_BEATEN;
+			return true;
 		}
 		do
 		{
-			floor_row_2 = OBJECT(object)->obstacle.floor_row;
-			column &= 0x3Fu;
-			floor_place = floor_row_2 + column;
-			mem_write8(floor_place, raised_cell);
+			FLOOR_CELL_AT(column, row) = raised_cell;
 			column++;
-			columns_to_raise = floor_columns_left;
-			floor_columns_left = columns_to_raise - 1u;
-		} while (columns_to_raise != 1u);
-		control = board_control & ~3u;
-		board_control = control;
-		io_write8(board_control_register, control);
-		floor_raised = OBJECT(object)->obstacle.floor_raised;
-		OBJECT(object)->obstacle.floor_raised = floor_raised + 1u;
-		left_caller = 0u;
-		break;
+			floor_columns_left--;
+		} while (floor_columns_left != 0);
+		object->obstacle.floor_raised++;
+		return false;
 	}
-	*p_floor_place = floor_place;
-	*p_left_caller = left_caller;
 }
 
-/* Gives the 3 floor cells under the object their old value back. */
-uint16_t obstacle_restore_floor(uint16_t object)
+/* Gives the 3 floor cells under the object their old value back, if it took them. */
+void obstacle_restore_floor(struct object *object)
 {
-	uint8_t column = 0, control = 0, old_cell = 0;
-	uint16_t floor_place = 0;
-	uint8_t floor_column = 0, floor_cell = 0, columns_to_restore = 0;
-	uint16_t floor_row = 0;
+	uint8_t column = object->obstacle.floor_column - 1;
+	uint8_t row = object->obstacle.floor_row;
+	uint8_t old_cell = object->obstacle.floor_cell;
 
-	control = board_control | 2u;
-	board_control = control;
-	io_write8(board_control_register, control);
-	floor_column = OBJECT(object)->obstacle.floor_column;
-	column = floor_column - 1u;
-	floor_columns_left = 3u;
-	floor_cell = OBJECT(object)->obstacle.floor_cell;
-	old_cell = floor_cell;
-	do
-	{
-		floor_row = OBJECT(object)->obstacle.floor_row;
-		column &= 0x3Fu;
-		floor_place = floor_row + column;
-		mem_write8(floor_place, old_cell);
-		column++;
-		columns_to_restore = floor_columns_left;
-		floor_columns_left = columns_to_restore - 1u;
-	} while (columns_to_restore != 1u);
-	OBJECT(object)->obstacle.floor_raised = 0u;
-	control = board_control & ~3u;
-	board_control = control;
-	io_write8(board_control_register, control);
-	return floor_place;
+	if (object->obstacle.floor_taken)
+		for (uint8_t floor_columns_left = 3; floor_columns_left != 0; floor_columns_left--)
+		{
+			FLOOR_CELL_AT(column, row) = old_cell;
+			column++;
+		}
+	object->obstacle.floor_raised = 0;
 }
 
 /* Gives the obstacle its standing hit box, raising the floor first if needed. */
-void obstacle_settle(uint16_t object, uint16_t *p_u, uint32_t *p_left_caller)
+void obstacle_settle(struct object *object)
 {
-	uint16_t u = (uint16_t)*p_u;
-	uint16_t raise_steps = 0;
-	uint8_t carried = 0, state = 0, action = 0;
-
-	carried = OBJECT(object)->carried;
-	if (carried != 0u)
+	if (object->carried || object->action != 0)
 	{
-		leftover_y = obstacle_settle_box_ADDRESS;
-		vector_set_hit_box(object);
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		take_hit_box(object, obstacle_settle_box);
+		object->state++;
+		obstacle_lie();
+		return;
+	}
+	if (!obstacle_raise_floor(object, 4))
+	{
+		take_hit_box(object, obstacle_settle_box);
+		object->state++;
 		obstacle_lie();
 	}
-	else
-	{
-		action = OBJECT(object)->action;
-		if (action != 0u)
-		{
-			leftover_y = obstacle_settle_box_ADDRESS;
-			vector_set_hit_box(object);
-			state = OBJECT(object)->state;
-			OBJECT(object)->state = state + 1u;
-			obstacle_lie();
-		}
-		else
-		{
-			raise_steps = 0x400u;
-			obstacle_raise_floor(object, raise_steps, &u, p_left_caller);
-			if (*p_left_caller != 0u)
-				*p_left_caller = 0u;
-			else
-			{
-				leftover_y = obstacle_settle_box_ADDRESS;
-				vector_set_hit_box(object);
-				state = OBJECT(object)->state;
-				OBJECT(object)->state = state + 1u;
-				obstacle_lie();
-			}
-		}
-	}
-	*p_u = u;
 }
 
 /* Does nothing while the obstacle stands. */
@@ -1433,203 +1189,118 @@ void obstacle_lie(void)
 }
 
 /* Picked up: gives the floor under it back. */
-uint16_t obstacle_pick_up(uint16_t object)
+void obstacle_pick_up(struct object *object)
 {
-	uint16_t floor_place = 0;
-	uint8_t state = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	floor_place = obstacle_restore_floor(object);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state - 1u;
-	return floor_place;
+	object->flags = OBJECT_SHOWN;
+	obstacle_restore_floor(object);
+	object->state--;
 }
 
 /* Thrown: puts out its hit box (or, already on the floor, smashes). */
-void obstacle_throw(uint16_t object)
+void obstacle_throw(struct object *object)
 {
-	uint32_t negative = 0;
-	uint8_t floor_value = 0;
-	uint16_t floor_cell = 0;
-	uint8_t z_low = 0, state = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	floor_cell = 0u;
-	vector_floor_at_offset(object, &floor_cell, &negative);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	z_low = (uint8_t)OBJECT(object)->z;
-	if (z_low <= (uint8_t)((((floor_value & 0xFu) << 1) << 1) << 1))
+	object->flags = OBJECT_SHOWN;
+	if (object->z <= FLOOR_HEIGHT(floor_at_offset(object, 0)))
 	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->state = 0xFEu;
+		object->x_speed = 0;
+		object->state = OBJECT_BEATEN;
 		return;
 	}
-	leftover_y = obstacle_knocked_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->carried = 0u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	take_hit_box(object, obstacle_knocked_box);
+	object->carried = false;
+	object->state++;
 	check_hits_with_enemies(object);
 }
 
 /* Flies until it lands, then bounces once more. */
-void obstacle_fly(uint16_t object)
+void obstacle_fly(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t parameter = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed)
+	if (apply_gravity(object))
 	{
-		OBJECT(object)->z_speed = 0x400;
-		parameter = OBJECT(object)->parameter;
-		OBJECT(object)->animation = parameter | 0x80u;
-		OBJECT(object)->state = 0xFFu;
-		OBJECT(object)->action = 1u;
+		object->z_speed = PIXELS(4);
+		object->animation = object->parameter | ANIMATION_RESTART;
+		object->state = OBJECT_HURT;
+		object->action = 1;
 	}
 	check_hits_with_enemies(object);
 }
 
 /* Bounces the thrown obstacle up and back after it hits something. */
-uint16_t obstacle_rebound(uint16_t object)
+void obstacle_rebound(struct object *object)
 {
-	uint16_t thrower = 0;
-	uint8_t attributes = 0, state = 0;
-	uint16_t parent = 0, x_speed = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->carried = 0u;
-	OBJECT(object)->z_speed = 0x600;
-	OBJECT(object)->x_speed = 0x100;
-	parent = OBJECT(object)->parent;
-	thrower = parent;
-	attributes = OBJECT(thrower)->attributes;
-	if ((attributes & 0x40u) == 0u)
-	{
-		x_speed = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed;
-	}
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return thrower;
+	object->flags = OBJECT_SHOWN;
+	object->carried = false;
+	bounce_back_from_thrower(object);
+	object->state++;
 }
 
 /* Rises after the rebound; when it starts falling, puts its hit box back out. */
-void obstacle_rebound_rise(uint16_t object)
+void obstacle_rebound_rise(struct object *object)
 {
-	uint32_t carry = 0;
-	uint16_t ignored16 = 0;
-	uint8_t state = 0;
-	uint16_t z_speed = 0;
-
-	vector_apply_gravity(object, &ignored16, &carry);
-	z_speed = OBJECT(object)->z_speed;
-	if ((int16_t)z_speed >= 0)
+	apply_gravity(object);
+	if (object->z_speed >= 0)
 		return;
-	leftover_y = obstacle_knocked_box_ADDRESS;
-	vector_set_hit_box(object);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	take_hit_box(object, obstacle_knocked_box);
+	object->state++;
 	check_hits_with_enemies(object);
 }
 
 /* Falls and, on landing, bounces on the way it was going. */
-void obstacle_rebound_fall(uint16_t object)
+void obstacle_rebound_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t x_speed = 0, parameter = 0;
-	uint16_t x_speed_2 = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
+	if (!apply_gravity(object))
 	{
 		check_hits_with_enemies(object);
 		return;
 	}
-	x_speed = (uint8_t)(OBJECT(object)->x_speed >> 8u);
-	rebound_x_speed_high = x_speed;
-	OBJECT(object)->x_speed = 0x400;
+	int8_t rebound_x_speed_high = object->x_speed >> 8;
+	object->x_speed = PIXELS(4);
 	if (rebound_x_speed_high < 0)
-	{
-		x_speed_2 = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed_2;
-	}
-	OBJECT(object)->z_speed = 0x400;
-	parameter = OBJECT(object)->parameter;
-	OBJECT(object)->animation = parameter | 0x80u;
-	OBJECT(object)->state = 0xFFu;
-	OBJECT(object)->action = 1u;
+		object->x_speed = -object->x_speed;
+	object->z_speed = PIXELS(4);
+	object->animation = object->parameter | ANIMATION_RESTART;
+	object->state = OBJECT_HURT;
+	object->action = 1;
 	check_hits_with_enemies(object);
 }
 
-/* Unused: clears field 3D and falls; the next state once it lands. */
-void unused_obstacle_fall(uint16_t object)
+/* Unused: marks the obstacle not carried and falls; goes to the next state once it lands. */
+void unused_obstacle_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t state = 0;
-
-	OBJECT(object)->carried = 0u;
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed)
-	{
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
-	}
+	object->carried = false;
+	if (apply_gravity(object))
+		object->state++;
 }
 
 /* Unused: falls; the next state once it lands. */
-void unused_obstacle_keep_falling(uint16_t object)
+void unused_obstacle_keep_falling(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t state = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed)
-	{
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
-	}
+	if (apply_gravity(object))
+		object->state++;
 }
 
-/* Unused: takes animation 80 and the next state. */
-void unused_obstacle_show_animation_80(uint16_t object)
+/* Unused: takes its first animation and goes to the next state. */
+void unused_obstacle_restart_animation(struct object *object)
 {
-	uint8_t state = 0;
-
-	OBJECT(object)->animation = 0x80u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->animation = ANIMATION_RESTART;
+	object->state++;
 }
 
 /* Unused: removes the object when its animation ends. */
-void unused_obstacle_vanish_at_animation_end(uint16_t object)
+void unused_obstacle_vanish_at_animation_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
 /* Sets up the throwable that bounces once. */
-uint16_t bouncing_throwable_start(uint16_t object)
+void bouncing_throwable_start(struct object *object)
 {
-	uint16_t setup = 0;
-	uint8_t blocked = 0, state = 0;
-
-	setup = bouncing_throwable_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->bouncing_throwable.flight_count = 1u;
-	blocked = OBJECT(object)->blocked;
-	OBJECT(object)->blocked = blocked + 1u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	start_object_from_setup(object, bouncing_throwable_setup);
+	object->bouncing_throwable.flight_count = 1;
+	object->blocked++;
+	object->state++;
 	bouncing_throwable_lie();
-	return setup;
 }
 
 /* Does nothing while it lies or is carried. */
@@ -1637,89 +1308,57 @@ void bouncing_throwable_lie(void)
 {
 }
 
-/* Picked up: marks it carried (hidden for field 58's 2). */
-void bouncing_throwable_pick_up(uint16_t object)
+/* Picked up: marks it carried (hidden for one kind of carrier). */
+void bouncing_throwable_pick_up(struct object *object)
 {
-	uint8_t carrier_kind = 0, state = 0;
-
-	OBJECT(object)->blocked = 0u;
-	OBJECT(object)->carried = 1u;
-	OBJECT(object)->flags = 0x80u;
-	carrier_kind = OBJECT(object)->bouncing_throwable.carrier_kind;
-	if (carrier_kind == 2u)
-		OBJECT(object)->flags = 4u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state - 1u;
+	object->blocked = 0;
+	object->carried = true;
+	object->flags = OBJECT_SHOWN;
+	if (object->bouncing_throwable.carrier_kind == 2)
+		object->flags = OBJECT_HIDDEN;
+	object->state--;
 }
 
 /* Thrown: shows its flying animation with its hit box. */
-void bouncing_throwable_throw(uint16_t object)
+void bouncing_throwable_throw(struct object *object)
 {
-	uint8_t animation = 0, state = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->carried = 0u;
-	animation = OBJECT(object)->animation;
-	OBJECT(object)->animation = (animation + 1u) | 0x80u;
-	leftover_y = bouncing_throwable_throw_box_ADDRESS;
-	vector_set_hit_box(object);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->flags = OBJECT_SHOWN;
+	object->carried = false;
+	object->animation = (object->animation + 1) | ANIMATION_RESTART;
+	take_hit_box(object, bouncing_throwable_throw_box);
+	object->state++;
 	face_movement(object);
 	check_hits_with_enemies(object);
 }
 
 /* Flies, bouncing once on landing, hurting the enemies it touches. */
-void bouncing_throwable_fly(uint16_t object)
+void bouncing_throwable_fly(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t flight_count = 0, flight_count_2 = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed)
+	if (apply_gravity(object) && object->bouncing_throwable.flight_count != 0)
 	{
-		flight_count = OBJECT(object)->bouncing_throwable.flight_count;
-		if (flight_count != 0u)
-		{
-			flight_count_2 = OBJECT(object)->bouncing_throwable.flight_count;
-			OBJECT(object)->bouncing_throwable.flight_count = flight_count_2 - 1u;
-			OBJECT(object)->z_speed = 0x200;
-			OBJECT(object)->flags = 0x88u;
-		}
+		object->bouncing_throwable.flight_count--;
+		object->z_speed = PIXELS(2);
+		object->flags = OBJECT_SHOWN | OBJECT_IN_AIR;
 	}
 	check_hits_with_enemies(object);
 }
 
 /* Sets up a hidden Dreamland obstacle: its animation, its wait and its x. */
-uint16_t dreamland_obstacle_start(uint16_t object)
+void dreamland_obstacle_start(struct object *object)
 {
-	uint8_t drop_animation = 0;
-	uint16_t obstacle_drop = 0, setup = 0;
-	uint8_t parameter = 0, blocked = 0, state = 0;
-	uint16_t animation = 0, entry_x = 0;
-
-	setup = dreamland_obstacle_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->flags = 4u;
-	OBJECT(object)->floor_z = 0u;
-	OBJECT(object)->attributes = 0x10u;
-	parameter = OBJECT(object)->parameter;
-	obstacle_drop = dreamland_obstacle_drops_ADDRESS + (int8_t)(((uint32_t)parameter << 1) << 1);
-	animation = (((uint32_t)OBSTACLE_DROP(obstacle_drop)->animation << 8u) | OBSTACLE_DROP(obstacle_drop)->wait);
-	drop_animation = (uint8_t)(animation >> 8);
-	OBJECT(object)->animation = drop_animation;
-	OBJECT(object)->dreamland_obstacle.drop_animation = drop_animation;
-	OBJECT(object)->parameter = drop_animation;
-	OBJECT(object)->timer = animation;
-	entry_x = OBSTACLE_DROP(obstacle_drop)->x;
-	OBJECT(object)->x = entry_x;
-	blocked = OBJECT(object)->blocked;
-	OBJECT(object)->blocked = blocked + 1u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	start_object_from_setup(object, dreamland_obstacle_setup);
+	object->flags = OBJECT_HIDDEN;
+	object->floor_z = 0;
+	object->attributes = OBJECT_PRIORITY_1;
+	const struct obstacle_drop *obstacle_drop = &dreamland_obstacle_drops[object->parameter];
+	object->dreamland_obstacle.drop_animation = obstacle_drop->animation;
+	object->animation = object->dreamland_obstacle.drop_animation;
+	object->parameter = object->dreamland_obstacle.drop_animation;
+	object->timer = obstacle_drop->wait;
+	object->x = obstacle_drop->x;
+	object->blocked++;
+	object->state++;
 	dreamland_obstacle_idle();
-	return obstacle_drop;
 }
 
 /* Does nothing while it lies. */
@@ -1728,93 +1367,97 @@ void dreamland_obstacle_idle(void)
 }
 
 /* Runs the obstacle's throw-in by its substep. */
-uint16_t dreamland_obstacle_drop_steps(uint16_t object)
+void dreamland_obstacle_drop_steps(struct object *object)
 {
-	uint16_t step_handlers = 0;
-	uint8_t action_step = 0;
-
-	step_handlers = dreamland_obstacle_drop_step_handlers_ADDRESS;
-	action_step = OBJECT(object)->action_step;
-	switch ((int8_t)(uint8_t)((uint32_t)action_step << 1))
+	switch (object->action_step)
 	{
-	case 0:
+	case DREAMLAND_OBSTACLE_THROW_IN:
 		dreamland_obstacle_throw_in(object);
-		return step_handlers;
-	case 2:
+		return;
+	case DREAMLAND_OBSTACLE_LAND:
 		dreamland_obstacle_land(object);
-		return step_handlers;
-	case 4:
+		return;
+	case DREAMLAND_OBSTACLE_SETTLE:
 		dreamland_obstacle_settle(object);
-		return step_handlers;
+		return;
 	}
 	unreachable();
 }
 
-/* After its wait, is thrown in with sound 0301. */
-void dreamland_obstacle_throw_in(uint16_t object)
+/* After its wait, is thrown in with its sound. */
+void dreamland_obstacle_throw_in(struct object *object)
 {
-	uint16_t command = 0;
-	uint8_t timer = 0, action_step = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer != 0)
 		return;
-	command = 0x301u;
-	vector_queue_sound(command);
-	OBJECT(object)->flags = 0xC8u;
-	OBJECT(object)->x_speed = 0x300;
-	OBJECT(object)->z_speed = -0x100;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	queue_sound(SOUND_FALL);
+	object->flags = OBJECT_SHOWN | OBJECT_HITTABLE | OBJECT_IN_AIR;
+	object->x_speed = PIXELS(3);
+	object->z_speed = -PIXELS(1);
+	object->action_step++;
 }
 
-/* Lands with sound 2000 and stops. */
-void dreamland_obstacle_land(uint16_t object)
+/* Lands with its sound and stops. */
+void dreamland_obstacle_land(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t command = 0, ignored16 = 0;
-	uint8_t drop_animation = 0, action_step = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
+	if (!apply_gravity(object))
 		return;
-	drop_animation = OBJECT(object)->dreamland_obstacle.drop_animation;
-	OBJECT(object)->animation = drop_animation + 1u;
-	command = 0x2000u;
-	vector_queue_sound(command);
-	OBJECT(object)->x_speed = 0;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	object->animation = object->dreamland_obstacle.drop_animation + 1;
+	queue_sound(SOUND_THUD);
+	object->x_speed = 0;
+	object->action_step++;
 }
 
 /* When its landing animation ends, stands as an obstacle to pick up. */
-void dreamland_obstacle_settle(uint16_t object)
+void dreamland_obstacle_settle(struct object *object)
 {
-	uint8_t animation_flags = 0, drop_animation = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) == 0u)
+	object->flags = OBJECT_SHOWN;
+	if (!(object->animation_flags & ANIMATION_ENDED))
 		return;
-	drop_animation = OBJECT(object)->dreamland_obstacle.drop_animation;
-	OBJECT(object)->animation = drop_animation + 2u;
-	OBJECT(object)->flags = 0xC0u;
-	leftover_y = obstacle_settle_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->action = 0u;
-	OBJECT(object)->action_step = 0u;
-	OBJECT(object)->state = 2u;
+	object->animation = object->dreamland_obstacle.drop_animation + 2;
+	object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+	take_hit_box(object, obstacle_settle_box);
+	object->action = 0;
+	object->action_step = 0;
+	object->state = DREAMLAND_OBSTACLE_IDLE;
 }
 
 /* Picked up: shows its first animation again. */
-void dreamland_obstacle_pick_up(uint16_t object)
+void dreamland_obstacle_pick_up(struct object *object)
 {
-	uint8_t drop_animation = 0, state = 0;
+	object->flags = OBJECT_SHOWN;
+	object->animation = object->dreamland_obstacle.drop_animation;
+	object->state--;
+}
 
-	OBJECT(object)->flags = 0x80u;
-	drop_animation = OBJECT(object)->dreamland_obstacle.drop_animation;
-	OBJECT(object)->animation = drop_animation;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state - 1u;
+/* An obstacle that was dropped: it falls, breaks open and lets a food out. */
+void tossed_obstacle_drop_and_open(struct object *object)
+{
+	switch (object->action)
+	{
+	case 0:
+		obstacle_fall_and_break(object);
+		return;
+	case 1:
+		object->x_speed = 0;
+		object->z_speed = 0;
+		object->animation = ANIMATION_RESTART;
+		spawn_child_object(object, tossed_obstacle_food_child_object);
+		object->action++;
+		return;
+	case 2:
+		obstacle_break_end(object);
+		return;
+	}
+}
+
+/* As the burst is at its widest it hits all the enemies around. */
+void obstacle_smash_hit(struct object *object)
+{
+	if (object->animation_flags & ANIMATION_MARK)
+	{
+		take_hit_box(object, obstacle_smash_box);
+		object->action++;
+		check_hits_with_enemies(object);
+	}
+	obstacle_smash_end(object);
 }

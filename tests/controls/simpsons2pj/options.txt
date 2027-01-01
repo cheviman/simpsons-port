@@ -1,0 +1,95 @@
+# The options, every page of them: each setting changed, the game started again with what was chosen and played a while, and
+# then the factory setting
+700 press service 10    # the options open
+760 press attack1 4    # 8-1, the coin setting: the premium start
+780 press down1 8
+800 press attack1 4    # OFF: the coins' page
+820 press down1 8
+840 press down1 8
+860 press down1 8
+880 press down1 8
+900 press down1 8
+920 press down1 8
+940 press down1 8
+960 press down1 8
+980 press attack1 4    # 2 coins 1 credit
+1000 press up1 8
+1020 press up1 8
+1040 press up1 8
+1060 press up1 8
+1080 press up1 8
+1100 press up1 8
+1120 press up1 8
+1140 press up1 8
+1160 press attack1 4    # EXIT: the premium start again
+1180 press down1 8
+1200 press down1 8
+1220 press attack1 4    # ON: its extra coins
+1240 press down1 8
+1260 press attack1 4    # 2 more for the first credit
+1280 press down1 8
+1300 press down1 8
+1320 press down1 8
+1340 press attack1 4    # 1 coin 3 credits
+1360 press up1 8
+1380 press up1 8
+1400 press up1 8
+1420 press attack1 4    # EXIT: the premium start again, with the coins chosen
+1440 press attack1 4    # EXIT: back to the options
+1460 press down1 8
+1480 press attack1 4    # 8-2, the number of players: 7
+1500 press up1 8
+1520 press attack1 4    # chosen
+1540 press down1 8
+1560 press attack1 4    # EXIT: back to the options
+1580 press down1 8
+1600 press attack1 4    # 8-3, the difficulty: difficult
+1620 press down1 8
+1640 press down1 8
+1660 press down1 8
+1680 press attack1 4    # chosen
+1700 press up1 8
+1720 press up1 8
+1740 press up1 8
+1760 press attack1 4    # EXIT: back to the options
+1780 press down1 8
+1800 press attack1 4    # 8-4, the sound in the attract mode: off
+1820 press down1 8
+1840 press attack1 4    # chosen
+1860 press up1 8
+1880 press attack1 4    # EXIT: back to the options
+1900 press down1 8
+1920 press attack1 4    # 8-5, the screen: upside down
+1940 press up1 8
+1960 press attack1 4    # chosen
+1980 press down1 8
+2000 press attack1 4    # EXIT: back to the options
+2020 press down1 8
+2040 press attack1 4    # 8-6, the sound output: monaural
+2060 press down1 8
+2080 press attack1 4    # chosen
+2100 press up1 8
+2120 press attack1 4    # EXIT: back to the options
+2140 press down1 8
+2160 press down1 8
+2220 press attack1 4    # EXIT: the game starts again, by what was chosen
+2540 press coin1 4
+2560 press coin1 4
+2580 press coin1 4    # the third coin gives 3 credits
+2600 press start1 4
+2680 press attack1 4    # the character of the first seat
+3100 press attack1 4    # the story skipped
+3520 press coin1 4    # a credit more
+3540 press start1 4
+4660 press service 10    # the options again, with the picture upside down
+4720 press down1 8
+4740 press down1 8
+4760 press down1 8
+4780 press down1 8
+4800 press down1 8
+4820 press down1 8
+4840 press attack1 4    # 8-7, the factory setting
+4900 press attack1 4    # EXIT: back to the options, the factory's again
+4920 press down1 8
+4980 press attack1 4    # EXIT: the game starts again
+5900 end

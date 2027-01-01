@@ -25,9 +25,9 @@
 # ======== the driver ========
 0000  file  main  # the reset and its self test, the commands from the 053248, the main loop
 0000  func  sound_reset
-comment sound_reset The reset: interrupt mode 1, the stack at the top of the RAM, no answer to the 053248 yet; the RAM test (55, then AA, written and read back in every byte: bit 0 of self_test_failures when one fails), then check_rom.
+comment sound_reset The reset: no answer to the game yet; the RAM test (0x55, then 0xAA, written and read back in every byte: bit 0 of self_test_failures when one fails), then check_rom.
 0038  func  sound_command
-comment sound_command The interrupt the 053248 raises: its command and argument from the K053260's ports (unless held_command holds one, which nothing sets). F0 answers 30, F1 to F7 hand back self_test_failures and the bytes of the three sums, FE adds the two sample ROMs up again, FF resets; while the RAM test has failed nothing else runs (self_test_failed); F8 counts in command_f8_count, FD fades the music out. 3F starts the PCM effect of effect_handlers_2 the argument picks on a K053260 record, 7F hands the argument to the record playing effect 7F; any other command goes to start_sound, and so do as many commands after it as the argument says.
+comment sound_command The interrupt the 053248 raises: its command and argument from the K053260's ports (unless held_command holds one, which nothing sets). F0 answers 0x30, F1 to F7 hand back self_test_failures and the bytes of the three sums, FE adds the two sample ROMs up again, FF resets; while the RAM test has failed nothing else runs (self_test_failed); F8 counts in command_f8_count, FD fades the music out. 3F starts the PCM effect of effect_handlers_2 the argument picks on a K053260 record, 7F hands the argument to the record playing effect 7F, or starts the effect with it when none plays it and it is not 0; any other command goes to start_sound, and so do as many commands after it as the argument says.
 0066  func  nmi_return
 comment nmi_return The NMI (the K053260's, armed by a write to the NMI's port): returns at once; it only ends pcm_key_on's wait.
 # Odd: the commands after the first one (008D-0096 "inc b; push af; push bc; call $0099; pop bc; pop af; inc a; djnz")
@@ -48,6 +48,8 @@ comment stop_channel_unless_kept stop_channel, unless the record's priority is C
 comment start_song A song, commands 80-AF: its bank (song_banks_by_sound) into the bank register, each record's track from the song's header (start_music_channel, FM_0 to PCM_3), the fade cleared.
 03CF  func  start_music_channel
 comment start_music_channel The record's track from the song header's next word (start_music_track); hands back the place of the word after it.
+0534  func  check_samples
+comment check_samples Command FE: adds the two sample ROMs up again through the K053260 (its data port, every voice off), the 1 MB of the first into sample_rom_1_sum, the 256 KB of the second into sample_rom_2_sum; a sum other than theirs sets bits 2 and 3 of self_test_failures; then the K053260 set up again, and the command handed back as the answer. The game's own takes its place (it has samples and no ROMs: it takes the time good chips take).
 095C  func  check_rom
 comment check_rom The ROM test: adds up the program's 32 KB and the banks 2 to 7 into program_rom_sum; a sum other than 072E sets bit 1 of self_test_failures; then sound_main. The game's sound board puts its own in its place (the game has no ROM to add up: it takes the time good chips take).
 09FB  func  sound_main
@@ -55,7 +57,7 @@ comment sound_main Clears the RAM, sets the K053260 up (its voices' registers cl
 0B28  func  self_test_failed
 comment self_test_failed The RAM test failed: forever a delay and a window with interrupts on, where the 053248's commands come in (and end here again).
 0B3D  loop  sound_main_loop
-comment sound_main_loop A pass of the main loop: waits for the YM2151's timer B and starts it again; runs the 8 YM2151 records (run_channel) and the 4 K053260 ones (run_pcm_channel); the fade between songs (every fade_period passes fade_attenuation one more: at 30 fade_next_song starts, at 7F the music stops; a fade other than 1 only counts fade_hold down); then a window of four instructions with interrupts on, where the 053248's command comes in, sound_command again if command_held says so (nothing sets it), and pass_count.
+comment sound_main_loop A pass of the main loop: waits for the YM2151's timer B and starts it again; runs the 8 YM2151 records (run_channel) and the 4 K053260 ones (run_pcm_channel); the fade between songs (every fade_period passes fade_attenuation one more: at 48 fade_next_song starts, at 127 the music stops; a fade other than 1 only counts fade_hold down); then a window of four instructions with interrupts on, where the 053248's command comes in, sound_command again if command_held says so (nothing sets it), and pass_count.
 0BF3  func  run_pcm_channel
 comment run_pcm_channel A K053260 record's pass: on one pass in 16 (its own, by its chip_channel), while its voice is not keyed, the decay one decay_step quieter (up to 7F) and update_volume; then run_channel.
 0C18  func  run_channel
@@ -71,22 +73,22 @@ comment channel_idle A free record's handler: nothing.
 comment write_fm_channel_register Writes a register of the record's YM2151 channel: the register given plus its chip_channel.
 0C3F  func  write_fm_register
 comment write_fm_register Writes a register of the YM2151, each byte once the chip's busy flag is clear.
-0C56  func  restart_frame_timer
-comment restart_frame_timer Starts the YM2151's timer B again (register 12 at F9: some 2 ms) and clears its flag: the main loop's pace.
+0C56  func  restart_pass_timer
+comment restart_pass_timer Starts the YM2151's timer B again (register 12 at F9: some 2 ms) and clears its flag: the main loop's pace.
 0C68  func  load_patch
 comment load_patch Loads a patch into the record's channel: on the YM2151 (keyed off and released at the fastest first) its 25 bytes into the operators' registers, the connection, the total levels and the release rates kept in the record, then update_volume; on the K053260, pcm_load_patch.
 # each chip routine's K053260 half, past its "ld a,(ix+$40); sub $08; jp nc" (or "cp $08"): a function of its own, so
 # that what it reads in the record reads as a K053260 voice's (scoped channel pcm)
 0D2E  func  pcm_load_patch
 comment pcm_load_patch A K053260 voice's patch: the voice keyed off, its sample's registers (samples) into the voice's, the voice's KADPCM bit as the sample's kadpcm says, the patch's level and decay_step into the record, then update_volume.
-0D72  func  set_volume
-comment set_volume The record's volume (an attenuation: 0 the loudest, 7F silent), then update_volume.
+0D72  func  set_attenuation
+comment set_attenuation How much is taken off the record: 0 the loudest, 127 silent; then update_volume.
 0D75  func  update_volume
-comment update_volume The record's volume to its chip: on the YM2151 the four operators' total levels, the volume added to the carriers' (carrier_masks, by the algorithm in connection); on the K053260, pcm_update_volume.
+comment update_volume The record's attenuation to its chip: on the YM2151 the four operators' total levels, the attenuation added to the carriers' (carrier_masks, by the algorithm in connection); on the K053260, pcm_update_volume.
 0DC0  func  pcm_update_volume
-comment pcm_update_volume A K053260 voice's volume register: 7F less the volume, the patch's level and the decay (each sum at most 7F), and 0 below 4.
+comment pcm_update_volume A K053260 voice's volume register: 127 less the attenuation, the patch's level and the decay (each sum at most 127), and 0 below 4.
 0DA7  func  write_operator_level
-comment write_operator_level One operator's total level: the volume added (at most 7F) when the carriers' mask says it is a carrier; hands the mask back shifted for the next operator.
+comment write_operator_level One operator's total level: the attenuation added (at most 127) when the carriers' mask says it is a carrier; hands the mask back shifted for the next operator.
 0DE8  func  set_pitch
 comment set_pitch The record's pitch to its chip: on the YM2151 the key fraction and the key code (note_codes; its high byte's octaves wrap past 8); on the K053260, pcm_set_pitch.
 0E70  func  pcm_set_pitch
@@ -123,8 +125,8 @@ comment set_pan The record's pan: a YM2151 channel's outputs (1 left, 2 right, 3
 comment noise_off On FM_7, the YM2151's noise off (register 0F).
 0FF2  func  noise_on
 comment noise_on Unused: on FM_7, the YM2151's noise on at the frequency given (register 0F).
-1000  func  pcm_voice_playing
-comment pcm_voice_playing Whether the record's K053260 voice still plays (its bit of the chip's status); a YM2151 record says it does.
+1000  func  pcm_voice_ended
+comment pcm_voice_ended Whether the record's K053260 voice has ended (its bit of the chip's status is off); a YM2151 record says it has not.
 100D  func  next_pointer_byte
 comment next_pointer_byte Unused: the byte at byte_pointer, which moves on by one within its page (sound_main points it at the program's bytes).
 
@@ -231,12 +233,17 @@ field pcm_patch 02 decay_step u8
 # bit of FC2A (MAME's k053260.cpp, register 2A: bits 0-3 the voices' loop, 4-7 their KADPCM); it is 1 for the samples
 # assets/sounds/samples.txt calls kadpcm, and no sample loops (no code sets a loop bit)
 struct sample 08 rom
-field sample 00 registers u8[7]
+field sample 00 pitch u16
+field sample 02 length u16
+field sample 04 start u16
+field sample 06 bank u8
 field sample 07 kadpcm u8
 # the music's instruments (46E0-4704, by the command that sets one): an FM channel's patch (46E2 "LD HL,$5E42"), a
 # PCM channel's (46FA "LD HL,$63F4") and its transposition (46ED "LD HL,$642C"), into the channel's 19 and 26
 5E42  data   music_fm_patches  u16[54]  fm_patch
 63F4  data   music_pcm_patches  u16[28]  pcm_patch
+5EAE  data   music_fm_instruments  fm_patch[54]
+6464  data   music_pcm_instruments  pcm_patch[28]
 642C  data   music_pcm_transpositions  s16[28]
 28E9  data   samples  sample[163]
 # the pitches by note and octave (42FE "LD HL,$448B" for an FM channel, 4309 "LD HL,$4533" for a PCM one; then the
@@ -249,11 +256,11 @@ field sample 07 kadpcm u8
 48FA  data   note_lengths  u16[14]
 # by an effect's level 1-7 (4198-41A5 "LD DE,$4166; ADD HL,DE" by twice the level: 41A5 reads 4168-4174; level 0
 # ends the effect first, 419A), two bytes: a pan (41A7 "CALL $0F7C", set_pan) and a volume (41AB "JP $0D72",
-# set_volume)
+# set_attenuation)
 4168  data   effect_levels  u16[7]
 struct effect_level 02 rom
 field effect_level 00 pan u8
-field effect_level 01 volume u8
+field effect_level 01 attenuation u8
 # the pitches FM effect 08 steps through, one every 24 passes (fm_effect_08_retrigger 1323-1330, from the record's word
 # at 00; kref --sound-rom-reads: 1329 reads 12E1-12EF); the PCM effects 40-42's lists of notes are below, with them
 12E1  data   fm_effect_08_pitches  u16[8]
@@ -264,11 +271,12 @@ field effect_level 01 volume u8
 089D  fill   6
 08D6  fill   77
 # routines nothing calls (Unused: no call, jump or table leads to them)
-358A  func   set_volume_stop_at_7f
+358A  func   set_attenuation_stop_at_7f
 # a group of 4 FM effects on channel 7 (the record F233) no command the game sends reaches: their handlers (2774:
 # commands 3C-3F, of which 3C-3E would reach them, 01E5) and their priorities after them (277C); each handler sets the
 # patch before it (2799 "LD HL,$2780; CALL $0C68")
-2774  data   unused_effect_group  u16[4]
+# (slot=43: start_sound keeps them in the record's handler by the table line of 26FC, so run_channel has to run them)
+2774  jumps  unused_effect_group  4  slot=43
 277C  data   unused_effect_priorities  u8[4]
 2799  func   unused_effect_3c
 280E  func   unused_effect_3d
@@ -294,7 +302,7 @@ F3C7  var  pcm_keyed  u8
 # where next_pointer_byte reads its next byte (the reset sets 0100: 0B14)
 F3C8  var  byte_pointer  u16
 # the fade between songs (start_sound's C0-EF, 0458-0466; command FD, 088F): on (1), the attenuation it adds to the
-# music's volume (set_music_volume 494B), every so many passes (F3CC, counted down in F3CD) one more; at 30 the next song
+# music's volume (set_music_attenuation 494B), every so many passes (F3CC, counted down in F3CD) one more; at 30 the next song
 # starts (0BCC-0BD5), at 7F the music stops (0BC7); F3CF counts down a fade of another kind (0BA7), which nothing starts
 F3CA  var  fade  u8
 F3CB  var  fade_attenuation  u8
@@ -352,8 +360,8 @@ field   channel 14 gate u8
 field   channel 15 octave u8
 # 4767 music_tick (command E6) "ld (ix+$16),a"; 4321 "ld l,(ix+$16); ld h,$00; add hl,de": added to the note's pitch
 field   channel 16 detune u8
-# 471E music_tick (command E3) "ld (ix+$17),a"; update_music_volume 4947 "ld a,(ix+$17)": the music's volume on the record
-field   channel 17 music_volume u8
+# 471E music_tick (command E3) "ld (ix+$17),a"; update_music_attenuation 4947 "ld a,(ix+$17)": the music's volume on the record
+field   channel 17 music_attenuation u8
 # 47DC music_tick (command EF) "ld (ix+$18),a"; 42EA, 4712 "ld a,(ix+$18); call $0F7C" (set_pan)
 field   channel 18 music_pan u8
 # 4701 music_tick (command E2) "ld (ix+$19),e; ld (ix+$1a),d" from music_fm_patches or music_pcm_patches; 42DB "ld
@@ -426,9 +434,9 @@ field   channel 42 priority u8
 # set_channel_handler 0C33 "ld (ix+$43),l; ld (ix+$44),h"; run_channel 0C1B "ld l,(ix+$43); ld h,(ix+$44); jp (hl)":
 # what runs the record each pass
 field   channel 43 handler u16
-# set_volume 0D72 "ld (ix+$45),a"; write_operator_level 0DAC "add a,(ix+$45)" (the carriers' total levels: 0 loudest,
+# set_attenuation 0D72 "ld (ix+$45),a"; write_operator_level 0DAC "add a,(ix+$45)" (the carriers' total levels: 0 loudest,
 # 7F silent), 0DC0 "ld a,(ix+$45)" (the K053260's volume is 7F less it)
-field   channel 45 volume u8
+field   channel 45 attenuation u8
 # What the YM2151's channel was loaded with (load_patch 0C76-0D23, its patch's bytes between the register writes): the
 # connection (register 20: 0C77 "ld (ix+$46),c"; update_volume 0D7D "and $07": the algorithm; set_pan 0F89-0F8F its
 # bits 6-7), the operators' total levels (0C88, 0CB3, 0CDE, 0D09; update_volume 0D8A-0DA2 writes them to registers 60,
@@ -561,19 +569,16 @@ result  next_pointer_byte a value
 28E9  table  samples  u8
 # what the code reads through a pointer it worked out, by the instruction that sets the pointer: an entry of
 # music_fm_patches or music_pcm_patches (music_tick 46FD, by the channel's kind: the patch's address), of
-# fm_pitches_by_note or pcm_pitches (431D), of music_commands (4660, the command's handler: read in the block the
-# other ways into the switch join), of song_headers_by_sound (start_song 0365, by the song the stack kept), a sample's
-# record (pcm_load_patch 0D44) and an effect's level (41A4)
+# fm_pitches_by_note or pcm_pitches (music_play_note 431D), of song_headers_by_sound (start_song 0365, by the song the
+# stack kept), a sample's record (pcm_load_patch 0D44) and an effect's level (41A4)
 elements patch_address u16
 elements pitch u16
-elements music_command_handler u16
 elements song_header_address u16
 local music_tick 46FD hl patch_entry patch_address
-local music_tick 431D hl pitch_entry pitch
-local music_tick 4660 hl command_entry music_command_handler
+local music_play_note 431D hl pitch_entry pitch
 local start_song 0365 hl header_entry song_header_address
 local pcm_load_patch 0D44 hl sample_entry sample
-local pcm_effect_7f_set_volume 41A4 hl level effect_level
+local pcm_effect_7f_set_attenuation 41A4 hl level effect_level
 
 # ======== the music's functions ========
 41AE  file  music  # the music: a song's tracks, their notes and commands, the pitch envelope, the gate, the fade's volume
@@ -584,13 +589,18 @@ comment stop_music_channel No more track on the record (song 0); a music sound p
 4284  func  music_channel_song
 comment music_channel_song Whether the record plays a track: its song.
 4289  func  music_tick
-comment music_tick The record's music, on one pass in 8 (by its chip_channel): the tempo added to time, and at its carry the track's next steps up to one that takes time: a note (its length; unless a sound of a higher priority has the record, the patch, volume and pan when the music did not have it, the gate, the pitch of fm_pitches_by_note or pcm_pitches by the note, octave, transposition and detune, key on but for a legato note, the pitch envelope and the LFO ramp from their start, the record's sound and priority the music's and music_pitch_envelope_1 its handler), a drum (the kit's routine for the note as the handler), a rest, an octave, or a command E0-FF (music_commands).
+comment music_tick The record's music, on one pass in 8 (by its chip_channel): the tempo added to time, and at its carry the track's next steps up to one that takes time: a note (its length, then music_play_note), a rest, an octave, or a command E0-FF (music_commands).
+# a note's two ways in: one of a single length (42C2 "call $48DC" runs into it) and one held through more lengths
+# (track_held_note 4763 "pop bc; jp $42C5"), the note in C
+42C5  func  music_play_note
+param music_play_note bc note
+comment music_play_note Sounds the track's note, unless a sound of a higher priority has the record: the patch, volume and pan when the music did not have it, the gate, the pitch of fm_pitches_by_note or pcm_pitches by the note, octave, transposition and detune; unless the note before was legato, key off and on again, with the LFO ramp and the pitch envelope from their start; the record's sound and priority the music's and music_pitch_envelope_1 its handler; with a drum kit, the kit's routine for the note as the handler.
 # music_tick's track commands E0-FF, where music_commands sends each (4659-4665 "ld l,c; ld h,$00; add hl,hl; ld
 # de,$44A6; add hl,de ... jp (hl)"; the table's words from E0 on): the switch's cases by name
 46A6  code  track_set_drum_kit          # E0: drum_kit, and drum_routines from it
 46D2  code  track_set_tempo             # E1: tempo
 46DB  code  track_set_instrument        # E2: patch (and transposition on the K053260), loaded at once if the music has the record
-471E  code  track_set_volume            # E3: music_volume
+471E  code  track_set_attenuation            # E3: music_attenuation
 472E  code  track_set_gate              # E4: gate
 4737  code  track_held_note             # E5: a note and the lengths after it
 4767  code  track_set_detune            # E6: detune
@@ -629,10 +639,10 @@ comment music_note_tick A music note's handler: the LFO ramp (every lfo_ramp pas
 comment add_note_length Adds a step's length (note_lengths, by its high nibble: negative, so it counts time down) to time; hands back the carry, set when the step ends before the time counted so far.
 4916  func  set_note_gate
 comment set_note_gate The note's gate_time: gate 256ths of what is left of time, at least 1; 0 when gate is 0 (the next note legato).
-4947  func  update_music_volume
-comment update_music_volume set_music_volume with the record's music_volume.
-494A  func  set_music_volume
-comment set_music_volume The music's volume on the record: the volume given plus fade_attenuation (at most 7F), then set_volume.
+4947  func  update_music_attenuation
+comment update_music_attenuation set_music_attenuation with the record's music_attenuation.
+494A  func  set_music_attenuation
+comment set_music_attenuation The music's attenuation on the record: the one given plus fade_attenuation (at most 127), then set_attenuation.
 4957  func  next_track_byte
 comment next_track_byte The track's next byte; track moves on.
 4966  func  drum_done
@@ -647,11 +657,11 @@ comment drum_done A drum routine's end: the record's handler channel_idle, the n
 # fm_drum_K_N (instrument_routines_low); the rest by the chain they belong to (the first that reaches them) and what
 # each does, found from the driver routines it reaches (directly or through the chain's own helpers):
 #   note        loads a patch (load_patch) and plays it;       retrigger  keys the channel off and on again (key_on)
-#   wait_sample waits for the PCM voice to end (pcm_voice_playing), then ends;  slide  moves the pitch a step at a time
+#   wait_sample waits for the PCM voice to end (pcm_voice_ended), then ends;  slide  moves the pitch a step at a time
 #   pitch       sets a pitch;  transpose  moves the kept pitch without setting it;  fade  changes the volume
 #   modulate    the pan or the LFO;  hold  counts down, then ends the sound;  end  ends the sound
 #   delay       counts down, then goes on;  setup  sets the record's counters and goes on to the next
-#   and for a helper the chain calls: move_pitch (adds DE to the pitch and sets it), set_pitch, set_volume, play,
+#   and for a helper the chain calls: move_pitch (adds DE to the pitch and sets it), set_pitch, set_attenuation, play,
 #   update. A second step of the same kind in one chain is NAME_2, and so on.
 10D7  file  fm_effects  # the FM effects (commands 01-38), each a chain of handlers its record runs one pass at a time
 10D7  func  fm_effect_02
@@ -844,7 +854,7 @@ comment drum_done A drum routine's end: the record's handler channel_idle, the n
 28BC  func  unused_effect_3f_step
 28D2  func  unused_effect_3f_end
 28D9  func  unused_effect_3f_update
-2EB8  file  pcm_effects  # the PCM effects (commands 40-7E, and 3F by its argument): samples of the K053260
+2EB8  file  pcm_effects  # the PCM effects (commands 40-7F, and 3F by its argument): samples of the K053260
 2EB8  func  pcm_effect_3f_00
 2ECC  func  pcm_effect_3f_00_wait_sample
 2ED6  func  pcm_effect_3f_01
@@ -967,10 +977,10 @@ comment drum_done A drum routine's end: the record's handler channel_idle, the n
 3719  func  pcm_effect_42
 372A  func  pcm_effect_41
 373B  func  pcm_effect_40
-3749  func  pcm_effect_42_setup
-375D  func  pcm_effect_42_next_note
-378F  func  pcm_effect_42_rest
-37B2  func  pcm_effect_42_update
+3749  func  pcm_jingle_start
+375D  func  pcm_jingle_next_note
+378F  func  pcm_jingle_rest
+37B2  func  pcm_jingle_count
 37C5  func  pcm_effect_43
 37D9  func  pcm_effect_43_wait_sample
 37E3  func  pcm_effect_44
@@ -1008,7 +1018,7 @@ comment drum_done A drum routine's end: the record's handler channel_idle, the n
 3A01  func  pcm_effect_53
 3A15  func  pcm_effect_53_wait_sample
 3A1F  func  pcm_effect_54
-3A3A  func  pcm_effect_54_modulate
+3A3A  func  pcm_effect_54_move_pan
 3A57  func  pcm_effect_54_wait_sample
 3A61  func  pcm_effect_55
 3A7B  func  pcm_effect_55_wait_sample
@@ -1111,8 +1121,8 @@ comment drum_done A drum routine's end: the record's handler channel_idle, the n
 415B  func  pcm_effect_7e_replay
 4176  func  pcm_effect_7f
 4188  func  pcm_effect_7f_retrigger
-4194  func  pcm_effect_7f_set_volume
-49C5  file  drums  # the drum routines: a music note's low nibble on a channel with a drum kit (+12) runs one
+4194  func  pcm_effect_7f_set_attenuation
+49C5  file  drums  # the drum routines: a music note's low nibble on a channel with a drum kit runs one
 49C5  func  fm_drum_1_1
 49E4  func  fm_drum_1_1_slide
 4A18  func  fm_drum_1_2
@@ -1321,7 +1331,7 @@ comment drum_done A drum routine's end: the record's handler channel_idle, the n
 5D79  func  pcm_drum_b_d
 5D8D  func  pcm_drum_b_e
 5DA1  func  pcm_drum_b_f
-2799  file  unused_effects  # a group of four FM effects no command reaches (unused_effect_group)
+2799  file  unused_effects  # a group of four FM effects that no command the game sends reaches
 
 # ======== the FM effects (fm_effects.c) and the unused group 3C-3F (unused_effects.c): the names, families, patches and comments ========
 # ======== the FM effects (fm_effects.c) and the unused group (unused_effects.c): proposed lines ========
@@ -1339,7 +1349,7 @@ comment drum_done A drum routine's end: the record's handler channel_idle, the n
 # ---- FM effect 01 (and 02: 01 after 48 passes) ----
 comment fm_effect_02 Effect 01's sound after 48 passes.
 comment fm_effect_02_delay Counts down the 48 passes, then starts effect 01 (fm_effect_01).
-comment fm_effect_01 Loads fm_effect_01_patch and keys on pitch 600, for 42 rounds of 32 passes that climb (fm_effect_01_retrigger) and then 42 that fall (fm_effect_01_pitch).
+comment fm_effect_01 Loads fm_effect_01_patch and keys on pitch 0x600, for 42 rounds of 32 passes that climb (fm_effect_01_retrigger) and then 42 that fall (fm_effect_01_pitch).
 comment fm_effect_01_retrigger The climbing half: the pitch an eighth of a semitone higher each pass; after each 32 passes it drops 3 1/4 semitones, so that each round starts 3/4 of a semitone above the last. After 42 rounds the note is keyed off and on again for the falling half (fm_effect_01_pitch).
 comment fm_effect_01_pitch The falling half, the mirror of the climbing one: an eighth of a semitone lower each pass and 3 1/4 semitones up after each 32, for 42 rounds; then stop_channel.
 comment fm_effect_01_move_pitch Adds the step to the pitch and sets it; counts the timer down and tells whether it ran out.
@@ -1365,23 +1375,23 @@ param fm_effect_03_move_pitch de step
 # fm_effect_05_note 120C "ld hl,$11D6; call $0C68" (connection FC: algorithm 4, feedback 7)
 11D6  table  fm_effect_05_patch  fm_patch
 # fm_effect_05 1208 "ld (ix+$04),$18", fm_effect_06 11EF-11F4 "ld a,$20; ld (ix+$04),a; call $0D72"; fm_effect_05_slide
-# 1251-1259 "ld a,(ix+$04); add a,$18; ld (ix+$04),a; call $0D72" (set_volume): the attenuation the notes step through
-scoped  channel fm_effect_05 04 attenuation u8
+# 1251-1259 "ld a,(ix+$04); add a,$18; ld (ix+$04),a; call $0D72" (set_attenuation): the attenuation the notes step through
+scoped  channel fm_effect_05 04 effect_attenuation u8
 # fm_effect_06 11EF-11F4 (above), then 1205 "jp $120C" into fm_effect_05_note: the same byte
-scoped  channel fm_effect_06 04 attenuation u8
-comment fm_effect_06 Effect 05's notes after 112 passes, from attenuation 20 (then 38, 50 and 68).
+scoped  channel fm_effect_06 04 effect_attenuation u8
+comment fm_effect_06 Effect 05's notes after 112 passes, from attenuation 32 (then 56, 80 and 104).
 comment fm_effect_06_delay Counts down the 112 passes, then effect 05's notes (fm_effect_05_note).
-comment fm_effect_05 Four notes, at the volume start_sound leaves (0) and then at attenuations 30, 48 and 60 (fm_effect_05_note, the attenuation set at 18).
+comment fm_effect_05 Four notes, at the attenuation start_sound leaves (0) and then at attenuations 48, 72 and 96 (fm_effect_05_note, the attenuation set at 24).
 comment fm_effect_05_note Loads fm_effect_05_patch, then the note four times (fm_effect_05_retrigger).
-comment fm_effect_05_retrigger Sets pitch 800 and keys on, for 128 passes of fm_effect_05_slide.
-comment fm_effect_05_slide The pitch a quarter semitone higher each pass, played 28 semitones higher in turn every 32 passes; after the 128 passes 24 quieter (set_volume) and the next time (fm_effect_05_retrigger), and stop_channel after the fourth.
+comment fm_effect_05_retrigger Sets pitch 0x800 and keys on, for 128 passes of fm_effect_05_slide.
+comment fm_effect_05_slide The pitch a quarter semitone higher each pass, played 28 semitones higher in turn every 32 passes; after the 128 passes 24 quieter (set_attenuation) and the next time (fm_effect_05_retrigger), and stop_channel after the fourth.
 
 # ---- FM effect 07 ----
 1265  table  fm_effect_07_patch  fm_patch
 # fm_effect_07 1293-1299 "ld hl,$0400; ld (ix+$00),l; ld (ix+$01),h"; fm_effect_07_slide 12B5-12C4 "ld l,(ix+$00); ld
 # h,(ix+$01); dec hl; ld (ix+$00),l; ld (ix+$01),h; ld a,l; or h; ret nz": the passes left, a word
 scoped  channel fm_effect_07 00 passes u16
-comment fm_effect_07 Loads fm_effect_07_patch and keys on pitch 1800, for 1024 passes of fm_effect_07_slide.
+comment fm_effect_07 Loads fm_effect_07_patch and keys on pitch 0x1800, for 1024 passes of fm_effect_07_slide.
 comment fm_effect_07_slide The pitch a 64th of a semitone lower each pass (16 semitones in the 1024 passes); then stop_channel.
 
 # ---- FM effect 08 (and 09: 08 after 12 passes) ----
@@ -1410,7 +1420,7 @@ local fm_effect_08_retrigger 132B d pitch_high
 1351  table  fm_effect_0c_patch  fm_patch
 comment fm_effect_0d Effect 0C's notes after 16 passes.
 comment fm_effect_0d_delay Counts down the 16 passes, then starts effect 0C (fm_effect_0c).
-comment fm_effect_0c Loads fm_effect_0c_patch and keys on pitch 1300: six notes of 24 passes, 8 semitones down and 2 up in turn (fm_effect_0c_retrigger), the last one held.
+comment fm_effect_0c Loads fm_effect_0c_patch and keys on pitch 0x1300: six notes of 24 passes, 8 semitones down and 2 up in turn (fm_effect_0c_retrigger), the last one held.
 comment fm_effect_0c_retrigger After the 24 passes, the note 8 semitones lower (fm_effect_0c_move_pitch); then fm_effect_0c_retrigger_2.
 comment fm_effect_0c_retrigger_2 After the 24 passes, the note 2 semitones higher and fm_effect_0c_retrigger again; the third time the note instead goes on 256 passes more (fm_effect_0c_hold).
 comment fm_effect_0c_hold Counts down the 256 passes, then stop_channel.
@@ -1422,7 +1432,7 @@ param fm_effect_0c_move_pitch de step
 13EC  table  fm_effect_0e_patch  fm_patch
 # 1440-1450 "ld de,$FA00 ... add hl,de ... call $0DE8; ld (ix+$01),$40": a jump 24 semitones down that starts each of the
 # rising sweeps (fm_effect_0e_pitch_3 1467 "jp nz,$1440"), no slide
-comment fm_effect_0e Loads fm_effect_0e_patch and keys on pitch 1400: a dive of 4 octaves, a climb, then 8 rising sweeps of 2 octaves (fm_effect_0e_pitch).
+comment fm_effect_0e Loads fm_effect_0e_patch and keys on pitch 0x1400: a dive of 4 octaves, a climb, then 8 rising sweeps of 2 octaves (fm_effect_0e_pitch).
 comment fm_effect_0e_pitch The dive: a semitone lower each pass for 48 passes; then 96 passes of fm_effect_0e_pitch_2.
 comment fm_effect_0e_pitch_2 The climb: 3/8 of a semitone higher each pass for the 96 passes, the first 33 played 28 semitones higher; then the first sweep (fm_effect_0e_round).
 comment fm_effect_0e_round Starts a sweep: the pitch 24 semitones lower, for 64 passes of fm_effect_0e_pitch_3.
@@ -1439,7 +1449,7 @@ comment fm_effect_0f_slide The pitch 3/8 of a semitone higher each pass, played 
 
 # ---- FM effect 10 ----
 1509  table  fm_effect_10_patch  fm_patch
-comment fm_effect_10 Loads fm_effect_10_patch and keys on pitch 1000, for 8 rounds of 64 passes (fm_effect_10_slide).
+comment fm_effect_10 Loads fm_effect_10_patch and keys on pitch 0x1000, for 8 rounds of 64 passes (fm_effect_10_slide).
 comment fm_effect_10_slide The pitch a semitone higher each pass, played 4 semitones higher in turn every 8 passes; after each 64 passes it drops 16 semitones; after 8 rounds stop_channel. It climbs past the top of the 8 octaves, where set_pitch starts again from the bottom.
 
 # ---- FM effect 11 ----
@@ -1449,7 +1459,7 @@ comment fm_effect_10_slide The pitch a semitone higher each pass, played 4 semit
 # low byte alone
 scoped  channel fm_effect_11 00 passes u16
 scoped  channel fm_effect_11 00 passes_low u8
-comment fm_effect_11 Loads fm_effect_11_patch and keys on pitch 1700, for 512 passes of fm_effect_11_pitch.
+comment fm_effect_11 Loads fm_effect_11_patch and keys on pitch 0x1700, for 512 passes of fm_effect_11_pitch.
 comment fm_effect_11_pitch A trill sliding down: the pitch an eighth of a semitone lower each pass (64 semitones in the 512 passes, fm_effect_11_move_pitch); then stop_channel.
 comment fm_effect_11_move_pitch Adds the step to the pitch and sets it, 4 semitones higher in turn every 2 passes (by the passes left).
 # 15C3 "ld de,$FFF8; call $15DC"; 15DC-15E2 "ld l,(ix+$02); ld h,(ix+$03); add hl,de"
@@ -1465,7 +1475,7 @@ scoped  channel fm_effect_12 00 pitch u16
 # 0,(ix+$02)", 166C-167B "dec hl ... ret nz": the passes left, a word, its low byte read alone
 scoped  channel fm_effect_12 02 passes u16
 scoped  channel fm_effect_12 02 passes_low u8
-comment fm_effect_12 Loads fm_effect_12_patch and keys on pitch 400, held 768 passes (fm_effect_12_delay).
+comment fm_effect_12 Loads fm_effect_12_patch and keys on pitch 0x400, held 768 passes (fm_effect_12_delay).
 comment fm_effect_12_delay Counts down the 768 passes, then 416 passes of fm_effect_12_slide.
 comment fm_effect_12_slide The pitch a 32nd of a semitone lower each pass (13 semitones in the 416 passes), played 3 semitones lower every other pass; then stop_channel.
 
@@ -1483,7 +1493,7 @@ scoped  channel fm_effect_13 03 passes u16
 scoped  channel fm_effect_13 03 passes_low u8
 # 1705-1733: it holds the trill without moving it (no add to the pitch) for 320 passes, then keys off: a hold, no slide;
 # 173C-1758: the trill falls after the key off
-comment fm_effect_13 Loads fm_effect_13_patch and keys on pitch 700, for 256 passes of fm_effect_13_slide.
+comment fm_effect_13 Loads fm_effect_13_patch and keys on pitch 0x700, for 256 passes of fm_effect_13_slide.
 comment fm_effect_13_slide A rising trill: the pitch with its fraction up 1E0 each pass (7 1/2 semitones in the 256 passes), played 8 semitones higher every other pass; then 320 passes of fm_effect_13_hold.
 comment fm_effect_13_hold The trill held for the 320 passes; then key off, and 192 passes of fm_effect_13_fall while the note dies away.
 comment fm_effect_13_fall The trill falls: the pitch 6 lower each pass (18 semitones in the 192 passes), 8 semitones higher every other pass; then stop_channel.
@@ -1498,7 +1508,7 @@ scoped  channel fm_effect_14 01 pitch u16
 scoped  channel fm_effect_14 03 passes u16
 scoped  channel fm_effect_14 03 passes_low u8
 # 17F4-1817: the trill without moving the pitch, after the key off (17E3): a hold, no slide
-comment fm_effect_14 Loads fm_effect_14_patch and keys on pitch 200, for 512 passes of fm_effect_14_slide.
+comment fm_effect_14 Loads fm_effect_14_patch and keys on pitch 0x200, for 512 passes of fm_effect_14_slide.
 comment fm_effect_14_slide A rising trill: the pitch with its fraction up C0 each pass (6 semitones in the 512 passes), played 2 semitones higher every other pass; then key off and 2560 passes of fm_effect_14_hold.
 comment fm_effect_14_hold The trill goes on without moving while the note dies away, for the 2560 passes; then stop_channel.
 
@@ -1516,8 +1526,8 @@ scoped  channel fm_effect_15 02 timer u8
 # l,(ix+$00); ld h,(ix+$01); ld de,$FFFC; add hl,de ... call $0DE8": the same word then holds the second note's pitch
 scoped  channel fm_effect_15_slide 00 pitch u16
 # (fm_effect_15_note writes the second note's pitch into the passes' word: the same two bytes are a count, then a pitch)
-comment fm_effect_15 Loads fm_effect_15_patch and keys on pitch 400 for 768 passes (fm_effect_15_note).
-comment fm_effect_15_note After the 768 passes, key off and a second note: fm_effect_15_patch_2 at pitch 300 (kept in the word that counted the passes), for 176 passes of fm_effect_15_slide.
+comment fm_effect_15 Loads fm_effect_15_patch and keys on pitch 0x400 for 768 passes (fm_effect_15_note).
+comment fm_effect_15_note After the 768 passes, key off and a second note: fm_effect_15_patch_2 at pitch 0x300 (kept in the word that counted the passes), for 176 passes of fm_effect_15_slide.
 comment fm_effect_15_slide The pitch a 16th of a semitone lower each pass, played 10 semitones higher every other pass; after the 176 passes stop_channel.
 
 # ---- FM effect 16 (and 17: 16 after 44 passes, at attenuation 0A) ----
@@ -1525,7 +1535,7 @@ comment fm_effect_15_slide The pitch a 16th of a semitone lower each pass, playe
 comment fm_effect_17 Effect 16's sound after 44 passes, at attenuation 0A.
 comment fm_effect_17_delay Counts down the 44 passes, then starts effect 16 (fm_effect_16).
 # 1908 "ld (ix+$04),$00": the rounds, which no handler of the chain reads (fm_effect_16_pitch counts in the count)
-comment fm_effect_16 Loads fm_effect_16_patch and keys on pitch 600, for 11 rounds of 48 passes (fm_effect_16_pitch).
+comment fm_effect_16 Loads fm_effect_16_patch and keys on pitch 0x600, for 11 rounds of 48 passes (fm_effect_16_pitch).
 comment fm_effect_16_pitch The pitch a quarter semitone higher each pass; after each 48 passes (an octave) it drops 8 semitones, so that each round starts 4 semitones above the last; after 11 rounds stop_channel.
 comment fm_effect_16_move_pitch Adds the step to the pitch and sets it.
 # 1912 "ld de,$0010; call $192D", 1920 "ld de,$FE00"; 192D-1933 "ld l,(ix+$02) ... add hl,de"
@@ -1536,27 +1546,27 @@ param fm_effect_16_move_pitch de step
 # fm_effect_18 195C-1965 "ld hl,$0800; ld (ix+$01),l; ld (ix+$02),h; call $0DE8"; fm_effect_18_slide 197B-1996 "ld
 # l,(ix+$01); ld h,(ix+$02); ld de,$0020; add hl,de; ld (ix+$01),l; ld (ix+$02),h ... jp $0DE8": the pitch at 01 here
 scoped  channel fm_effect_18 01 pitch u16
-comment fm_effect_18 Loads fm_effect_18_patch and keys on pitch 800, for 112 passes of fm_effect_18_slide.
+comment fm_effect_18 Loads fm_effect_18_patch and keys on pitch 0x800, for 112 passes of fm_effect_18_slide.
 comment fm_effect_18_slide The pitch half a semitone higher each pass, played an octave higher in turn every 16 passes; after the 112 passes stop_channel.
 
 # ---- FM effect 19 ----
 1999  table  fm_effect_19_patch  fm_patch
 # fm_effect_19 19BC "ld (ix+$04),$0B"; fm_effect_19_slide 19FB-1A03 "ld a,(ix+$04); add a,$0B; ld (ix+$04),a; call
-# $0D72" (set_volume): the attenuation
-scoped  channel fm_effect_19 04 attenuation u8
-comment fm_effect_19 Loads fm_effect_19_patch: a falling note four times (fm_effect_19_retrigger), at the volume start_sound leaves (0) and then at attenuations 16, 21 and 2C.
-comment fm_effect_19_retrigger Sets pitch 1300 and keys on, for 64 passes of fm_effect_19_slide.
-comment fm_effect_19_slide The pitch a quarter semitone lower each pass, played an octave higher in turn every 16 passes; after the 64 passes 11 quieter (set_volume) and the next time (fm_effect_19_retrigger), and stop_channel after the fourth.
+# $0D72" (set_attenuation): the attenuation
+scoped  channel fm_effect_19 04 effect_attenuation u8
+comment fm_effect_19 Loads fm_effect_19_patch: a falling note four times (fm_effect_19_retrigger), at the attenuation start_sound leaves (0) and then at attenuations 22, 33 and 44.
+comment fm_effect_19_retrigger Sets pitch 0x1300 and keys on, for 64 passes of fm_effect_19_slide.
+comment fm_effect_19_slide The pitch a quarter semitone lower each pass, played an octave higher in turn every 16 passes; after the 64 passes 11 quieter (set_attenuation) and the next time (fm_effect_19_retrigger), and stop_channel after the fourth.
 
 # ---- FM effect 1A ----
 1A0F  table  fm_effect_1a_patch  fm_patch
 comment fm_effect_1a Loads fm_effect_1a_patch: a falling note three times (fm_effect_1a_retrigger).
-comment fm_effect_1a_retrigger Sets pitch 1400 and keys on, for 256 passes of fm_effect_1a_slide.
+comment fm_effect_1a_retrigger Sets pitch 0x1400 and keys on, for 256 passes of fm_effect_1a_slide.
 comment fm_effect_1a_slide The pitch an eighth of a semitone lower each pass (32 semitones in the 256 passes), played an octave higher in turn every 32 passes; then the next time (fm_effect_1a_retrigger), and stop_channel after the third.
 
 # ---- FM effect 1B ----
 1A76  table  fm_effect_1b_patch  fm_patch
-comment fm_effect_1b Loads fm_effect_1b_patch and keys on pitch 1400, for 64 passes of fm_effect_1b_pitch.
+comment fm_effect_1b Loads fm_effect_1b_patch and keys on pitch 0x1400, for 64 passes of fm_effect_1b_pitch.
 comment fm_effect_1b_pitch A fast fall: the pitch 7/8 of a semitone lower each pass (56 semitones in the 64 passes); then 224 passes of fm_effect_1b_pitch_2.
 comment fm_effect_1b_pitch_2 A slow climb back to where it started: a quarter semitone higher each pass for the 224 passes; then stop_channel.
 comment fm_effect_1b_move_pitch Adds the step to the pitch and sets it, an octave higher in turn every 32 passes (while bit 5 of the timer is clear); counts the timer down and tells whether it ran out.
@@ -1567,7 +1577,7 @@ param fm_effect_1b_move_pitch de step
 1AE8  table  fm_effect_1c_patch  fm_patch
 # 1B3C-1B4C "ld de,$FE00 ... add hl,de ... call $0DE8; ld (ix+$01),$40": a jump 8 semitones down that starts each of
 # the short rises (fm_effect_1c_pitch_3 1B63 "jp nz,$1B3C"), no slide
-comment fm_effect_1c Loads fm_effect_1c_patch and keys on pitch 1500: a fall, a climb and 4 short rises (fm_effect_1c_pitch).
+comment fm_effect_1c Loads fm_effect_1c_patch and keys on pitch 0x1500: a fall, a climb and 4 short rises (fm_effect_1c_pitch).
 comment fm_effect_1c_pitch The fall: 1 1/4 semitones lower each pass for 48 passes; then 64 passes of fm_effect_1c_pitch_2.
 comment fm_effect_1c_pitch_2 The climb: half a semitone higher each pass for the 64 passes; then the first short rise (fm_effect_1c_round).
 comment fm_effect_1c_round Starts a short rise: the pitch 8 semitones lower, for 64 passes of fm_effect_1c_pitch_3.
@@ -1578,7 +1588,7 @@ param fm_effect_1c_move_pitch de step
 
 # ---- FM effect 1D ----
 1B88  table  fm_effect_1d_patch  fm_patch
-comment fm_effect_1d Loads fm_effect_1d_patch and keys on pitch 1500: a fall, then 10 short falls from pitch C00 (fm_effect_1d_pitch).
+comment fm_effect_1d Loads fm_effect_1d_patch and keys on pitch 0x1500: a fall, then 10 short falls from pitch 0xC00 (fm_effect_1d_pitch).
 comment fm_effect_1d_pitch The fall: 1 1/4 semitones lower each pass for 48 passes; then the first of 10 short falls (fm_effect_1d_pitch_2).
 comment fm_effect_1d_pitch_2 Starts a short fall: pitch C00, for 32 passes of fm_effect_1d_pitch_3.
 comment fm_effect_1d_pitch_3 A quarter semitone lower each pass for the 32 passes; after 10 falls (fm_effect_1d_pitch_2) stop_channel.
@@ -1592,7 +1602,7 @@ param fm_effect_1d_move_pitch de step
 # fm_effect_1e 1C2F-1C38 "ld hl,$1500; ld (ix+$01),l; ld (ix+$02),h; call $0DE8"; fm_effect_1e_slide 1C4E-1C69 "ld
 # l,(ix+$01); ld h,(ix+$02); ld de,$FFD8; add hl,de; ld (ix+$01),l; ld (ix+$02),h ... jp $0DE8": the pitch at 01
 scoped  channel fm_effect_1e 01 pitch u16
-comment fm_effect_1e Loads fm_effect_1e_patch (fm_effect_18_patch's bytes) and keys on pitch 1500, for 128 passes of fm_effect_1e_slide: effect 18's sound falling instead of rising.
+comment fm_effect_1e Loads fm_effect_1e_patch (fm_effect_18_patch's bytes) and keys on pitch 0x1500, for 128 passes of fm_effect_1e_slide: effect 18's sound falling instead of rising.
 comment fm_effect_1e_slide The pitch 5/8 of a semitone lower each pass, played an octave higher in turn every 16 passes; after the 128 passes stop_channel.
 
 # ---- FM effect 1F ----
@@ -1604,7 +1614,7 @@ comment fm_effect_1e_slide The pitch 5/8 of a semitone lower each pass, played a
 scoped  channel fm_effect_1f 00 passes u16
 scoped  channel fm_effect_1f 00 passes_low u8
 comment fm_effect_1f Loads fm_effect_1f_patch and keys on pitch D00 for 64 passes (fm_effect_1f_retrigger).
-comment fm_effect_1f_retrigger After the 64 passes, key off and pitch 1000 keyed on, for 512 passes of fm_effect_1f_end.
+comment fm_effect_1f_retrigger After the 64 passes, key off and pitch 0x1000 keyed on, for 512 passes of fm_effect_1f_end.
 comment fm_effect_1f_end Counts down the 512 passes, then stop_channel.
 
 # ---- FM effect 20 ----
@@ -1612,7 +1622,7 @@ comment fm_effect_1f_end Counts down the 512 passes, then stop_channel.
 # fm_effect_20 1CEF-1CF8 "ld hl,$1700; ld (ix+$01),l; ld (ix+$02),h; call $0DE8"; fm_effect_20_move_pitch 1D23-1D3B "ld
 # l,(ix+$01); ld h,(ix+$02); add hl,de; ld (ix+$01),l; ld (ix+$02),h ... call $0DE8": the pitch at 01
 scoped  channel fm_effect_20 01 pitch u16
-comment fm_effect_20 Loads fm_effect_20_patch and keys on pitch 1700, for 48 passes of fm_effect_20_pitch.
+comment fm_effect_20 Loads fm_effect_20_patch and keys on pitch 0x1700, for 48 passes of fm_effect_20_pitch.
 comment fm_effect_20_pitch The fall: 1 1/2 semitones lower each pass for the 48 passes; then 64 passes of fm_effect_20_pitch_2.
 comment fm_effect_20_pitch_2 The climb: a semitone higher each pass for the 64 passes; then stop_channel.
 comment fm_effect_20_move_pitch Adds the step to the pitch and sets it, 8 semitones higher in turn every 8 passes; counts the count down and tells whether it ran out.
@@ -1624,7 +1634,7 @@ param fm_effect_20_move_pitch de step
 # fm_effect_21 1D6A-1D70 "ld hl,$0180; ld (ix+$00),l; ld (ix+$01),h"; fm_effect_21_end 1D79-1D88 "ld l,(ix+$00); ld
 # h,(ix+$01); dec hl; ld (ix+$01),h; ld (ix+$00),l; ld a,l; or h; ret nz": the passes left, a word
 scoped  channel fm_effect_21 00 passes u16
-comment fm_effect_21 Loads fm_effect_21_patch and keys on pitch 600 for 384 passes (fm_effect_21_end).
+comment fm_effect_21 Loads fm_effect_21_patch and keys on pitch 0x600 for 384 passes (fm_effect_21_end).
 comment fm_effect_21_end Counts down the 384 passes, then stop_channel.
 
 # ---- FM effect 22 ----
@@ -1634,13 +1644,13 @@ comment fm_effect_21_end Counts down the 384 passes, then stop_channel.
 # the count and timer of most chains
 scoped  channel fm_effect_22 00 timer u8
 scoped  channel fm_effect_22 01 count u8
-comment fm_effect_22 Loads fm_effect_22_patch and keys on pitch 1500: 10 falls of 24 passes (fm_effect_22_slide).
-comment fm_effect_22_slide The pitch 4 3/4 semitones lower each pass; every 24 passes back to pitch 1500, 10 times; then stop_channel.
+comment fm_effect_22 Loads fm_effect_22_patch and keys on pitch 0x1500: 10 falls of 24 passes (fm_effect_22_slide).
+comment fm_effect_22_slide The pitch 4 3/4 semitones lower each pass; every 24 passes back to pitch 0x1500, 10 times; then stop_channel.
 
 # ---- FM effect 23 ----
 1DF3  table  fm_effect_23_patch  fm_patch
 comment fm_effect_23 Loads fm_effect_23_patch: a falling trill three times (fm_effect_23_retrigger).
-comment fm_effect_23_retrigger Sets pitch 1400 and keys on, for 128 passes of fm_effect_23_slide.
+comment fm_effect_23_retrigger Sets pitch 0x1400 and keys on, for 128 passes of fm_effect_23_slide.
 comment fm_effect_23_slide The pitch 5/16 of a semitone lower each pass (40 semitones in the 128 passes), played 4 semitones higher in turn every 2 passes; then the next time (fm_effect_23_retrigger), and stop_channel after the third.
 
 # ---- FM effect 24 (and 25: its copy, 8 passes later and an eighth of a semitone higher) ----
@@ -1665,7 +1675,7 @@ comment fm_effect_25_hold Counts down the 256 passes, then stop_channel.
 
 # ---- FM effect 26 ----
 1F50  table  fm_effect_26_patch  fm_patch
-comment fm_effect_26 Loads fm_effect_26_patch and keys on pitch 1200: 3 rounds of two rises (fm_effect_26_transpose).
+comment fm_effect_26 Loads fm_effect_26_patch and keys on pitch 0x1200: 3 rounds of two rises (fm_effect_26_transpose).
 comment fm_effect_26_transpose Starts a round: the pitch 44 semitones lower, for 48 passes of fm_effect_26_slide.
 comment fm_effect_26_slide A rise of 7/16 of a semitone a pass (fm_effect_26_move_pitch) for the 48 passes; then 4 semitones up and the second rise (fm_effect_26_pitch).
 comment fm_effect_26_pitch The second rise, 48 passes more; after 3 rounds, each 2 semitones above the last, stop_channel.
@@ -1679,12 +1689,12 @@ comment fm_effect_27_hold Counts down the 128 passes, then stop_channel.
 
 # ---- FM effect 28 ----
 2052  table  fm_effect_28_patch  fm_patch
-comment fm_effect_28 Loads fm_effect_28_patch and keys on pitch 600, for 16 rounds of 32 passes (fm_effect_28_slide).
+comment fm_effect_28 Loads fm_effect_28_patch and keys on pitch 0x600, for 16 rounds of 32 passes (fm_effect_28_slide).
 comment fm_effect_28_slide The pitch half a semitone higher each pass, played 8 semitones higher in turn every 16 passes; after each 32 passes it drops 15 5/8 semitones, so that each round starts 3/8 of a semitone above the last; after 16 rounds stop_channel.
 
 # ---- FM effect 29 ----
 20CB  table  fm_effect_29_patch  fm_patch
-comment fm_effect_29 Loads fm_effect_29_patch and keys on pitch 1400: a fall, then 3 rises (fm_effect_29_pitch).
+comment fm_effect_29 Loads fm_effect_29_patch and keys on pitch 0x1400: a fall, then 3 rises (fm_effect_29_pitch).
 comment fm_effect_29_pitch The fall: 1 1/8 semitones lower each pass for 48 passes; then the 3 rises (fm_effect_29_setup).
 comment fm_effect_29_setup Starts a rise of 64 passes (fm_effect_29_slide).
 comment fm_effect_29_slide Half a semitone higher each pass for the 64 passes; then 24 semitones lower and the next rise (fm_effect_29_setup), each 8 semitones above the last; after the third stop_channel.
@@ -1696,7 +1706,7 @@ param fm_effect_29_move_pitch de step
 214C  table  fm_effect_2a_patch  fm_patch
 comment fm_effect_2b Effect 2A's notes after 48 passes.
 comment fm_effect_2b_delay Counts down the 48 passes, then starts effect 2A (fm_effect_2a).
-comment fm_effect_2a Loads fm_effect_2a_patch and keys on pitch 1000: six notes of 24 passes, 6 semitones up and 2 down in turn (fm_effect_2a_retrigger), the last one held; effect 0C's figure, climbing.
+comment fm_effect_2a Loads fm_effect_2a_patch and keys on pitch 0x1000: six notes of 24 passes, 6 semitones up and 2 down in turn (fm_effect_2a_retrigger), the last one held; effect 0C's figure, climbing.
 comment fm_effect_2a_retrigger After the 24 passes, the note 6 semitones higher (fm_effect_2a_move_pitch); then fm_effect_2a_retrigger_2.
 comment fm_effect_2a_retrigger_2 After the 24 passes, the note 2 semitones lower and fm_effect_2a_retrigger again; the third time the note instead goes on 256 passes more (fm_effect_2a_hold).
 comment fm_effect_2a_hold Counts down the 256 passes, then stop_channel.
@@ -1757,11 +1767,11 @@ param fm_effect_2e_set_pitch hl pitch
 # ---- FM effect 2F ----
 23E6  table  fm_effect_2f_patch  fm_patch
 # fm_effect_2f 2409 "ld (ix+$04),$0B"; fm_effect_2f_slide 2448-2450 "ld a,(ix+$04); add a,$0B; ld (ix+$04),a; call
-# $0D72" (set_volume): the attenuation
-scoped  channel fm_effect_2f 04 attenuation u8
-comment fm_effect_2f Loads fm_effect_2f_patch: a falling note four times (fm_effect_2f_retrigger), at the volume start_sound leaves (0) and then at attenuations 16, 21 and 2C; effect 19's figure from pitch 1400, falling slower.
-comment fm_effect_2f_retrigger Sets pitch 1400 and keys on, for 64 passes of fm_effect_2f_slide.
-comment fm_effect_2f_slide The pitch 3/16 of a semitone lower each pass (an octave in the 64 passes), played an octave higher in turn every 16 passes; then 11 quieter (set_volume) and the next time (fm_effect_2f_retrigger), and stop_channel after the fourth.
+# $0D72" (set_attenuation): the attenuation
+scoped  channel fm_effect_2f 04 effect_attenuation u8
+comment fm_effect_2f Loads fm_effect_2f_patch: a falling note four times (fm_effect_2f_retrigger), at the attenuation start_sound leaves (0) and then at attenuations 22, 33 and 44; effect 19's figure from pitch 0x1400, falling slower.
+comment fm_effect_2f_retrigger Sets pitch 0x1400 and keys on, for 64 passes of fm_effect_2f_slide.
+comment fm_effect_2f_slide The pitch 3/16 of a semitone lower each pass (an octave in the 64 passes), played an octave higher in turn every 16 passes; then 11 quieter (set_attenuation) and the next time (fm_effect_2f_retrigger), and stop_channel after the fourth.
 
 # ---- FM effect 30 (and 31: 30 after 80 passes; 32: 31 after 32 more; 33: 30's copy an eighth of a semitone higher) ----
 245C  table  fm_effect_30_patch  fm_patch
@@ -1770,12 +1780,12 @@ comment fm_effect_32_delay Counts down the 32 passes, then starts effect 31 (fm_
 comment fm_effect_31 Effect 30's notes after 80 passes.
 comment fm_effect_31_delay Counts down the 80 passes, then starts effect 30 (fm_effect_30).
 comment fm_effect_30 Loads fm_effect_30_patch: 4 rounds of 8 notes, each a whole tone lower (fm_effect_30_retrigger).
-comment fm_effect_30_retrigger Starts a round: pitch 1200 keyed on, 8 notes of 48 passes (fm_effect_30_retrigger_2).
+comment fm_effect_30_retrigger Starts a round: pitch 0x1200 keyed on, 8 notes of 48 passes (fm_effect_30_retrigger_2).
 comment fm_effect_30_retrigger_2 Every 48 passes, key off and the next note 2 semitones lower, keyed on; after the eighth the next round (fm_effect_30_retrigger), and stop_channel after the fourth.
 # fm_effect_33 2501 "ld hl,$24E8; call $0C68": the same 25 bytes as fm_effect_30_patch
 24E8  table  fm_effect_33_patch  fm_patch
 comment fm_effect_33 Effect 30's notes an eighth of a semitone higher (its own copy of the chain, and of the patch).
-comment fm_effect_33_retrigger Starts a round: pitch 1208 keyed on, 8 notes of 48 passes (fm_effect_33_retrigger_2).
+comment fm_effect_33_retrigger Starts a round: pitch 0x1208 keyed on, 8 notes of 48 passes (fm_effect_33_retrigger_2).
 comment fm_effect_33_retrigger_2 Every 48 passes, key off and the next note 2 semitones lower, keyed on; after the eighth the next round (fm_effect_33_retrigger), and stop_channel after the fourth.
 
 # ---- FM effects 34 and 35: 35 its copy 32 passes later, on the left ----
@@ -1795,14 +1805,14 @@ comment fm_effect_35_slide The pitch a 32nd of a semitone higher each pass (6 se
 
 # ---- FM effect 36 ----
 2638  table  fm_effect_36_patch  fm_patch
-comment fm_effect_36 Loads fm_effect_36_patch: 24 slow rises from pitch 600 (fm_effect_36_retrigger).
-comment fm_effect_36_retrigger Sets pitch 600 and keys on, for 128 passes of fm_effect_36_slide.
+comment fm_effect_36 Loads fm_effect_36_patch: 24 slow rises from pitch 0x600 (fm_effect_36_retrigger).
+comment fm_effect_36_retrigger Sets pitch 0x600 and keys on, for 128 passes of fm_effect_36_slide.
 comment fm_effect_36_slide The pitch a 32nd of a semitone higher each pass (4 semitones in the 128 passes); then the next rise (fm_effect_36_retrigger), and stop_channel after the 24th.
 
 # ---- FM effect 37 ----
 2694  table  fm_effect_37_patch  fm_patch
 comment fm_effect_37 Loads fm_effect_37_patch: 5 rounds of a rising chromatic scale (fm_effect_37_retrigger).
-comment fm_effect_37_retrigger Starts a round: pitch 1500 keyed on, 12 notes of 64 passes (fm_effect_37_slide).
+comment fm_effect_37_retrigger Starts a round: pitch 0x1500 keyed on, 12 notes of 64 passes (fm_effect_37_slide).
 comment fm_effect_37_slide Every 64 passes the pitch a semitone higher, not keyed again; after the twelfth note the next round (fm_effect_37_retrigger), and stop_channel after the fifth.
 
 # ---- FM effect 38 ----
@@ -1810,11 +1820,11 @@ comment fm_effect_37_slide Every 64 passes the pitch a semitone higher, not keye
 # word of unused_effect_handlers_by_sound (26FC), whose elements before 2774 nothing reads
 26FE  table  fm_effect_38_patch  fm_patch
 # fm_effect_38 2721 "ld (ix+$04),$08"; fm_effect_38_slide 2760-2768 "ld a,(ix+$04); add a,$08; ld (ix+$04),a; call
-# $0D72" (set_volume): the attenuation
-scoped  channel fm_effect_38 04 attenuation u8
-comment fm_effect_38 Loads fm_effect_38_patch (fm_effect_19_patch's bytes): a falling note four times (fm_effect_38_retrigger), at the volume start_sound leaves (0) and then at attenuations 10, 18 and 20; effect 19's figure from pitch 1000, fading slower.
-comment fm_effect_38_retrigger Sets pitch 1000 and keys on, for 64 passes of fm_effect_38_slide.
-comment fm_effect_38_slide The pitch a quarter semitone lower each pass, played an octave higher in turn every 16 passes; after the 64 passes 8 quieter (set_volume) and the next time (fm_effect_38_retrigger), and stop_channel after the fourth.
+# $0D72" (set_attenuation): the attenuation
+scoped  channel fm_effect_38 04 effect_attenuation u8
+comment fm_effect_38 Loads fm_effect_38_patch (fm_effect_19_patch's bytes): a falling note four times (fm_effect_38_retrigger), at the attenuation start_sound leaves (0) and then at attenuations 16, 24 and 32; effect 19's figure from pitch 0x1000, fading slower.
+comment fm_effect_38_retrigger Sets pitch 0x1000 and keys on, for 64 passes of fm_effect_38_slide.
+comment fm_effect_38_slide The pitch a quarter semitone lower each pass, played an octave higher in turn every 16 passes; after the 64 passes 8 quieter (set_attenuation) and the next time (fm_effect_38_retrigger), and stop_channel after the fourth.
 
 # ======== the unused group (unused_effects.c): commands 3C-3F on FM channel 7, with the YM2151's noise ========
 # start_sound 01E5-0225 takes the commands 3C-3E on the record F233 (FM_7, the only channel the YM2151's noise plays
@@ -1845,13 +1855,13 @@ scoped  channel unused_effect_3e 00 passes u16
 # hl ... or h": the passes left, a word
 scoped  channel unused_effect_3f 00 passes u16
 # 2829-283A: every 16 passes the noise's frequency one lower (noise_on), stop_channel at 0: no hold
-comment unused_effect_3c Unused: command 3C's handler (unused_effect_group). Loads unused_effect_3c_patch on FM channel 7, the noise on at frequency 0, and keys on pitch 800: 32 steps of 16 passes (unused_effect_3c_slide).
+comment unused_effect_3c Unused: command 3C's handler. Loads unused_effect_3c_patch on FM channel 7, the noise on at frequency 0, and keys on pitch 0x800: 32 steps of 16 passes (unused_effect_3c_slide).
 comment unused_effect_3c_slide The pitch a 16th of a semitone higher each pass, 2 semitones higher while the noise's frequency is odd; every 16 passes the noise's frequency one higher (noise_on), and stop_channel when it reaches 32.
-comment unused_effect_3d Unused: command 3D's handler (unused_effect_group). Loads unused_effect_3d_patch on FM channel 7, the noise on at frequency 0A, and keys on at the pitch the channel has: unused_effect_3d_lower_noise.
+comment unused_effect_3d Unused: command 3D's handler. Loads unused_effect_3d_patch on FM channel 7, the noise on at frequency 10, and keys on at the pitch the channel has: unused_effect_3d_lower_noise.
 comment unused_effect_3d_lower_noise Every 16 passes the noise's frequency one lower (noise_on); stop_channel when it reaches 0.
-comment unused_effect_3e Unused: command 3E's handler (unused_effect_group). Loads unused_effect_3e_patch on FM channel 7, the noise on at frequency 12, and keys on at the pitch the channel has, for 1024 passes (unused_effect_3e_end).
+comment unused_effect_3e Unused: command 3E's handler. Loads unused_effect_3e_patch on FM channel 7, the noise on at frequency 18, and keys on at the pitch the channel has, for 1024 passes (unused_effect_3e_end).
 comment unused_effect_3e_end Counts down the 1024 passes, then stop_channel.
-comment unused_effect_3f Unused: command 3F's handler in unused_effect_group, which no command reaches. Loads unused_effect_3f_patch on FM channel 7, the noise on at frequency 1F, and keys on at the pitch the channel has, for 5632 passes (unused_effect_3f_step).
+comment unused_effect_3f Unused: the handler start_sound has for 3F; a command 3F is a sampled effect instead (sound_command), and only the argument of a lower command could get here. Loads unused_effect_3f_patch on FM channel 7, the noise on at frequency 31, and keys on at the pitch the channel has, for 5632 passes (unused_effect_3f_step).
 comment unused_effect_3f_step After the 5632 passes (unused_effect_3f_update), key off and 512 passes of unused_effect_3f_end.
 comment unused_effect_3f_end Counts down the 512 passes (unused_effect_3f_update), then stop_channel.
 comment unused_effect_3f_update Counts the passes down and tells whether they ran out.
@@ -1871,7 +1881,7 @@ local unused_effect_3f_update 28DF h passes_high
 
 # ======== pitches the C would print as places ========
 # A pitch an effect sets with "ld hl,$NNNN" is an address to the C when a function or a table's record holds that place:
-# 1000 is pcm_voice_playing's entry, 1208 fm_effect_05's, 1400 the column 14 of fm_effect_0e_patch's record (13EC-1404),
+# 1000 is pcm_voice_ended's entry, 1208 fm_effect_05's, 1400 the column 14 of fm_effect_0e_patch's record (13EC-1404),
 # and the C read "pitch = pcm_voice_playing_ADDRESS" (fm_effect_10 1528, fm_effect_1f_retrigger 1CA5, fm_effect_2a
 # 2179, fm_effect_38_retrigger 2725), "pitch = fm_effect_05_ADDRESS" (fm_effect_33_retrigger 250B) and, with the patches
 # named, "pitch = fm_effect_0e_patch_ADDRESS + 0x14u" (fm_effect_0e 140B, fm_effect_1a_retrigger 1A32, fm_effect_1b 1A95,
@@ -1887,7 +1897,7 @@ local unused_effect_3f_update 28DF h passes_high
 # pcm_effect_42_retrigger 375D-378C: no key off before its key on; it reads the list's next note (pitch, length) and keys it on
 # pcm_effect_42_setup_2 378F-37AF: no setup; it reads the rest's length and keys the note off
 # pcm_effect_7a/7c/7e: the heuristic called every handler retrigger because each calls the helper that keys the sample off and on when it has ended (4024, 40D5, 415B); the handlers themselves fade in (3FBE "dec (ix+$00); call $0D72"), hold (3FE6 "dec hl" on the u16 at 00), fade out (4007 "inc (ix+$00); call $0D72; cp $7F")
-# effect_steps_36b9 (36B9 data u16[48]) is three lists of notes, 32 bytes each: pcm_effect_40 3746 "ld hl,$36B9", pcm_effect_41 3735 "ld hl,$36D9", pcm_effect_42 3724 "ld hl,$36F9"; each five notes of three words (pitch, the passes keyed on, the passes of the rest: pcm_effect_42_next_note 3767-3779, pcm_effect_42_rest 3799-379C) and a pitch 0 (376B "ld a,e; or d; jp z,$0C22")
+# effect_steps_36b9 (36B9 data u16[48]) is three lists of notes, 32 bytes each: pcm_effect_40 3746 "ld hl,$36B9", pcm_effect_41 3735 "ld hl,$36D9", pcm_effect_42 3724 "ld hl,$36F9"; each five notes of three words (pitch, the passes keyed on, the passes of the rest: pcm_jingle_next_note 3767-3779, pcm_jingle_rest 3799-379C) and a pitch 0 (376B "ld a,e; or d; jp z,$0C22")
 36B9  data   pcm_effect_40_notes  u16[16]
 36D9  data   pcm_effect_41_notes  u16[16]
 36F9  data   pcm_effect_42_notes  u16[16]
@@ -2142,21 +2152,21 @@ local unused_effect_3f_update 28DF h passes_high
 4165  table  pcm_effect_7f_patch  pcm_patch
 
 # ======== families: the chains whose record bytes +00-+03 differ from count, timer, pitch ========
-# effects 40, 41 and 42 (pcm_effect_40 and 41 jump into pcm_effect_42_setup with their list in HL): 3749-374C
-# pcm_effect_42_setup "ld (ix+$00),l; ld (ix+$01),h"; pcm_effect_42_next_note 3761-3769 "ld l,(ix+$00); ld h,(ix+$01);
+# effects 40, 41 and 42 (pcm_effect_40 and 41 jump into pcm_jingle_start with their list in HL): 3749-374C
+# pcm_jingle_start "ld (ix+$00),l; ld (ix+$01),h"; pcm_jingle_next_note 3761-3769 "ld l,(ix+$00); ld h,(ix+$01);
 # ld e,(hl); inc hl; ld d,(hl)", 3780-3783 "ld (ix+$00),l; ld (ix+$01),h": the place of the list's next word
-scoped  channel pcm_effect_42 00 notes u16
-# 374F-3753 pcm_effect_42_setup "ld (ix+$02),$01; ld (ix+$03),$00"; 377A-377D, 379D-37A0 "ld (ix+$02),e; ld (ix+$03),d"
-# (a note's length, a rest's); pcm_effect_42_update 37B2-37C0 "ld e,(ix+$02); ld d,(ix+$03); dec de; ...; ld a,e; or d":
+scoped  channel pcm_jingle 00 notes u16
+# 374F-3753 pcm_jingle_start "ld (ix+$02),$01; ld (ix+$03),$00"; 377A-377D, 379D-37A0 "ld (ix+$02),e; ld (ix+$03),d"
+# (a note's length, a rest's); pcm_jingle_count 37B2-37C0 "ld e,(ix+$02); ld d,(ix+$03); dec de; ...; ld a,e; or d":
 # the passes left of the note or the rest
-scoped  channel pcm_effect_42 02 passes u16
+scoped  channel pcm_jingle 02 passes u16
 # 3969-396B pcm_effect_50 "ld a,$7F; ld (ix+$00),a; call $0D72"; pcm_effect_50_fade 3986-398C "dec (ix+$00); ld
-# a,(ix+$00); call $0D72": the volume it fades in (set_volume's)
-scoped  channel pcm_effect_50 00 attenuation u8
-# 3A30 pcm_effect_54 "ld (ix+$00),$90"; pcm_effect_54_modulate 3A3A-3A3E "dec (ix+$00); ret nz; ld (ix+$00),$90": the
+# a,(ix+$00); call $0D72": the volume it fades in (set_attenuation's)
+scoped  channel pcm_effect_50 00 effect_attenuation u8
+# 3A30 pcm_effect_54 "ld (ix+$00),$90"; pcm_effect_54_move_pan 3A3A-3A3E "dec (ix+$00); ret nz; ld (ix+$00),$90": the
 # passes left of a step of the pan
 scoped  channel pcm_effect_54 00 timer u8
-# 3A25-3A2A pcm_effect_54 "ld a,$06; ld (ix+$01),a; call $0F7C"; pcm_effect_54_modulate 3A42-3A4E "dec (ix+$01); ld
+# 3A25-3A2A pcm_effect_54 "ld a,$06; ld (ix+$01),a; call $0F7C"; pcm_effect_54_move_pan 3A42-3A4E "dec (ix+$01); ld
 # a,(ix+$01); call $0F7C; ld a,(ix+$01); cp $02": the pan it moves
 scoped  channel pcm_effect_54 01 pan u8
 # 3AF9-3AFF pcm_effect_57 "ld hl,$0200; ld (ix+$00),l; ld (ix+$01),h", 3B1B-3B21 "ld hl,$0280"; pcm_effect_57_update
@@ -2180,16 +2190,16 @@ scoped  channel pcm_effect_7e 00 passes u16
 # a,(ix+$00); call $0D72"; pcm_effect_7a_delay 3FF9 "ld (ix+$00),$00"; pcm_effect_7a_fade_out 4012-401E "inc (ix+$00);
 # ld a,(ix+$00); call $0D72; ld a,(ix+$00); cp $7F" (7C: 405A-405F "ld a,$40", 407A-4080, 40AA, 40C3-40CF; 7E: 4130,
 # 4149-4155): the volume of the fades
-scoped  channel pcm_effect_7a 00 attenuation u8
-scoped  channel pcm_effect_7c 00 attenuation u8
-scoped  channel pcm_effect_7e 00 attenuation u8
+scoped  channel pcm_effect_7a 00 effect_attenuation u8
+scoped  channel pcm_effect_7c 00 effect_attenuation u8
+scoped  channel pcm_effect_7e 00 effect_attenuation u8
 # (the word's stores are byte stores of constants, 3FDA-3FDD "ld (ix+$00),l; ld (ix+$01),h" after "ld hl,$0A00": the C
 # writes them as attenuation = 0 and timer = 0x0A; z80/pairs.py joined_stores only joins the two bytes of one value, as
-# it does for pcm_effect_42_setup's notes. The same makes pcm_effect_57's and pcm_effect_42's stores of passes
+# it does for pcm_jingle_start's notes. The same makes pcm_effect_57's and pcm_jingle_start's stores of passes
 # AS8/AT8: of constants, 3AF9-3AFF, 3B1B-3B21, 374F-3753, or of the bytes of DE and HL whose zero test reads them
 # again, 37B9-37C0, 3B56-3B5D)
 # sound_command 0347-034A "ld a,($FC01); ld (ix+$00),a" (command 7F: its argument, into the record playing effect 7F or
-# the one it takes); pcm_effect_7f_set_volume 4194-41A4 "ld a,(ix+$00); and $07; or a; jp z,$0C22; ld l,a; ld h,$00;
+# the one it takes); pcm_effect_7f_set_attenuation 4194-41A4 "ld a,(ix+$00); and $07; or a; jp z,$0C22; ld l,a; ld h,$00;
 # add hl,hl; ld de,$4166; add hl,de": the position 1-7 (effect_levels: pan 7 to 1, the volume 30 at the sides, 0 at 4),
 # 0 the end
 scoped  channel pcm_effect_7f 00 position u8
@@ -2197,256 +2207,256 @@ scoped  channel pcm_effect_7f 00 position u8
 # ======== the functions ========
 # command 3F keeps its argument as the record's sound (sound_command 026A "ld (ix+$41),c"): 3F 00's is 00, a free record's, so the walk for the record already playing it (022D-0239 "cp (ix+$41)") stops at the first PCM record whose sound is 00, free or playing 3F 00: a second 3F 00 may start on another voice where any other effect starts again on its own
 comment pcm_effect_3f_00 Command 3F 00: sample 16 (pcm_effect_3f_00_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_00_wait_sample.
-comment pcm_effect_3f_00_wait_sample When sample 16 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_00_wait_sample When sample 16 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_01 Command 3F 01: sample 17 (pcm_effect_3f_01_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_01_wait_sample.
-comment pcm_effect_3f_01_wait_sample When sample 17 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_01_wait_sample When sample 17 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_02 Command 3F 02: sample 18 (pcm_effect_3f_02_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_02_wait_sample.
-comment pcm_effect_3f_02_wait_sample When sample 18 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_02_wait_sample When sample 18 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_03 Command 3F 03: sample 19 (pcm_effect_3f_03_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_03_wait_sample.
-comment pcm_effect_3f_03_wait_sample When sample 19 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_03_wait_sample When sample 19 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_04 Command 3F 04: sample 20 (pcm_effect_3f_04_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_04_wait_sample.
-comment pcm_effect_3f_04_wait_sample When sample 20 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_04_wait_sample When sample 20 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_05 Command 3F 05: sample 21 (pcm_effect_3f_05_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_05_wait_sample.
-comment pcm_effect_3f_05_wait_sample When sample 21 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_05_wait_sample When sample 21 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_06 Command 3F 06: sample 22 (pcm_effect_3f_06_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_06_wait_sample.
-comment pcm_effect_3f_06_wait_sample When sample 22 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_06_wait_sample When sample 22 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_07 Command 3F 07: sample 23 (pcm_effect_3f_07_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_07_wait_sample.
-comment pcm_effect_3f_07_wait_sample When sample 23 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_07_wait_sample When sample 23 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_08 Command 3F 08: sample 24 (pcm_effect_3f_08_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_08_wait_sample.
-comment pcm_effect_3f_08_wait_sample When sample 24 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_08_wait_sample When sample 24 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_09 Command 3F 09: sample 25 (pcm_effect_3f_09_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_09_wait_sample.
-comment pcm_effect_3f_09_wait_sample When sample 25 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_09_wait_sample When sample 25 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_0a Command 3F 0A: sample 26 (pcm_effect_3f_0a_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_0a_wait_sample.
-comment pcm_effect_3f_0a_wait_sample When sample 26 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_0a_wait_sample When sample 26 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_0b Command 3F 0B: sample 27 (pcm_effect_3f_0b_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_0b_wait_sample.
-comment pcm_effect_3f_0b_wait_sample When sample 27 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_0b_wait_sample When sample 27 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_0c Command 3F 0C: sample 28 (pcm_effect_3f_0c_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_0c_wait_sample.
-comment pcm_effect_3f_0c_wait_sample When sample 28 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_0c_wait_sample When sample 28 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_0d Command 3F 0D: sample 29 (pcm_effect_3f_0d_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_0d_wait_sample.
-comment pcm_effect_3f_0d_wait_sample When sample 29 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_0d_wait_sample When sample 29 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_0e Command 3F 0E: sample 30 (pcm_effect_3f_0e_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_0e_wait_sample.
-comment pcm_effect_3f_0e_wait_sample When sample 30 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_0e_wait_sample When sample 30 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_0f Command 3F 0F: sample 31 (pcm_effect_3f_0f_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_0f_wait_sample.
-comment pcm_effect_3f_0f_wait_sample When sample 31 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_0f_wait_sample When sample 31 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_10 Command 3F 10: sample 32 (pcm_effect_3f_10_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_10_wait_sample.
-comment pcm_effect_3f_10_wait_sample When sample 32 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_10_wait_sample When sample 32 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_11 Command 3F 11: sample 33 (pcm_effect_3f_11_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_11_wait_sample.
-comment pcm_effect_3f_11_wait_sample When sample 33 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_11_wait_sample When sample 33 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_12 Command 3F 12: sample 34 (pcm_effect_3f_12_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_12_wait_sample.
-comment pcm_effect_3f_12_wait_sample When sample 34 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_12_wait_sample When sample 34 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_13 Command 3F 13: sample 35 (pcm_effect_3f_13_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_13_wait_sample.
-comment pcm_effect_3f_13_wait_sample When sample 35 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_13_wait_sample When sample 35 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_14 Command 3F 14: sample 36 (pcm_effect_3f_14_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_14_wait_sample.
-comment pcm_effect_3f_14_wait_sample When sample 36 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_14_wait_sample When sample 36 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_15 Command 3F 15: sample 37 (pcm_effect_3f_15_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_15_wait_sample.
-comment pcm_effect_3f_15_wait_sample When sample 37 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_15_wait_sample When sample 37 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_16 Command 3F 16: sample 38 (pcm_effect_3f_16_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_16_wait_sample.
-comment pcm_effect_3f_16_wait_sample When sample 38 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_16_wait_sample When sample 38 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_17 Command 3F 17: sample 39 (pcm_effect_3f_17_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_17_wait_sample.
-comment pcm_effect_3f_17_wait_sample When sample 39 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_17_wait_sample When sample 39 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_18 Command 3F 18: sample 0 (pcm_effect_3f_18_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_18_wait_sample.
-comment pcm_effect_3f_18_wait_sample When sample 0 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_18_wait_sample When sample 0 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_19 Command 3F 19: sample 1 (pcm_effect_3f_19_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_19_wait_sample.
-comment pcm_effect_3f_19_wait_sample When sample 1 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_19_wait_sample When sample 1 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_1a Command 3F 1A: sample 2 (pcm_effect_3f_1a_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_1a_wait_sample.
-comment pcm_effect_3f_1a_wait_sample When sample 2 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_1a_wait_sample When sample 2 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_1b Command 3F 1B: sample 3 (pcm_effect_3f_1b_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_1b_wait_sample.
-comment pcm_effect_3f_1b_wait_sample When sample 3 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_1b_wait_sample When sample 3 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_1c Command 3F 1C: sample 40 (pcm_effect_3f_1c_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_1c_wait_sample.
-comment pcm_effect_3f_1c_wait_sample When sample 40 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_1c_wait_sample When sample 40 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_1d Command 3F 1D: sample 41 (pcm_effect_3f_1d_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_1d_wait_sample.
-comment pcm_effect_3f_1d_wait_sample When sample 41 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_1d_wait_sample When sample 41 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_1e Command 3F 1E: sample 42 (pcm_effect_3f_1e_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_1e_wait_sample.
-comment pcm_effect_3f_1e_wait_sample When sample 42 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_1e_wait_sample When sample 42 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_1f Command 3F 1F: sample 43 (pcm_effect_3f_1f_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_1f_wait_sample.
-comment pcm_effect_3f_1f_wait_sample When sample 43 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_20 Command 3F 20: sample 4 (pcm_effect_3f_20_patch, level 50) at its own pitch, pan 2 (to the left), keyed on; then pcm_effect_3f_20_wait_sample.
-comment pcm_effect_3f_20_wait_sample When sample 4 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_21 Command 3F 21: sample 5 (pcm_effect_3f_21_patch, level 38) at its own pitch, pan 3 (a little to the left), keyed on; then pcm_effect_3f_21_wait_sample.
-comment pcm_effect_3f_21_wait_sample When sample 5 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_22 Command 3F 22: sample 6 (pcm_effect_3f_22_patch, level 50) at its own pitch, pan 5 (a little to the right), keyed on; then pcm_effect_3f_22_wait_sample.
-comment pcm_effect_3f_22_wait_sample When sample 6 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_23 Command 3F 23: sample 7 (pcm_effect_3f_23_patch, level 58) at its own pitch, pan 6 (to the right), keyed on; then pcm_effect_3f_23_wait_sample.
-comment pcm_effect_3f_23_wait_sample When sample 7 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_1f_wait_sample When sample 43 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_20 Command 3F 20: sample 4 (pcm_effect_3f_20_patch, level 80) at its own pitch, pan 2 (to the left), keyed on; then pcm_effect_3f_20_wait_sample.
+comment pcm_effect_3f_20_wait_sample When sample 4 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_21 Command 3F 21: sample 5 (pcm_effect_3f_21_patch, level 56) at its own pitch, pan 3 (a little to the left), keyed on; then pcm_effect_3f_21_wait_sample.
+comment pcm_effect_3f_21_wait_sample When sample 5 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_22 Command 3F 22: sample 6 (pcm_effect_3f_22_patch, level 80) at its own pitch, pan 5 (a little to the right), keyed on; then pcm_effect_3f_22_wait_sample.
+comment pcm_effect_3f_22_wait_sample When sample 6 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_23 Command 3F 23: sample 7 (pcm_effect_3f_23_patch, level 88) at its own pitch, pan 6 (to the right), keyed on; then pcm_effect_3f_23_wait_sample.
+comment pcm_effect_3f_23_wait_sample When sample 7 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_24 Command 3F 24: sample 8 (pcm_effect_3f_24_patch, level 0) at its own pitch, pan 2 (to the left), keyed on; then pcm_effect_3f_24_wait_sample.
-comment pcm_effect_3f_24_wait_sample When sample 8 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_25 Command 3F 25: sample 9 (pcm_effect_3f_25_patch, level 30) at its own pitch, pan 3 (a little to the left), keyed on; then pcm_effect_3f_25_wait_sample.
-comment pcm_effect_3f_25_wait_sample When sample 9 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_26 Command 3F 26: sample 10 (pcm_effect_3f_26_patch, level 10) at its own pitch, pan 5 (a little to the right), keyed on; then pcm_effect_3f_26_wait_sample.
-comment pcm_effect_3f_26_wait_sample When sample 10 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_27 Command 3F 27: sample 11 (pcm_effect_3f_27_patch, level 10) at its own pitch, pan 6 (to the right), keyed on; then pcm_effect_3f_27_wait_sample.
-comment pcm_effect_3f_27_wait_sample When sample 11 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_24_wait_sample When sample 8 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_25 Command 3F 25: sample 9 (pcm_effect_3f_25_patch, level 48) at its own pitch, pan 3 (a little to the left), keyed on; then pcm_effect_3f_25_wait_sample.
+comment pcm_effect_3f_25_wait_sample When sample 9 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_26 Command 3F 26: sample 10 (pcm_effect_3f_26_patch, level 16) at its own pitch, pan 5 (a little to the right), keyed on; then pcm_effect_3f_26_wait_sample.
+comment pcm_effect_3f_26_wait_sample When sample 10 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_27 Command 3F 27: sample 11 (pcm_effect_3f_27_patch, level 16) at its own pitch, pan 6 (to the right), keyed on; then pcm_effect_3f_27_wait_sample.
+comment pcm_effect_3f_27_wait_sample When sample 11 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_28 Command 3F 28: sample 12 (pcm_effect_3f_28_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_28_wait_sample.
-comment pcm_effect_3f_28_wait_sample When sample 12 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_29 Command 3F 29: sample 13 (pcm_effect_3f_29_patch, level 20) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_29_wait_sample.
-comment pcm_effect_3f_29_wait_sample When sample 13 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_2a Command 3F 2A: sample 14 (pcm_effect_3f_2a_patch, level 20) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_2a_wait_sample.
-comment pcm_effect_3f_2a_wait_sample When sample 14 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_2b Command 3F 2B: sample 15 (pcm_effect_3f_2b_patch, level 20) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_2b_wait_sample.
-comment pcm_effect_3f_2b_wait_sample When sample 15 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_28_wait_sample When sample 12 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_29 Command 3F 29: sample 13 (pcm_effect_3f_29_patch, level 32) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_29_wait_sample.
+comment pcm_effect_3f_29_wait_sample When sample 13 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_2a Command 3F 2A: sample 14 (pcm_effect_3f_2a_patch, level 32) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_2a_wait_sample.
+comment pcm_effect_3f_2a_wait_sample When sample 14 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_2b Command 3F 2B: sample 15 (pcm_effect_3f_2b_patch, level 32) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_2b_wait_sample.
+comment pcm_effect_3f_2b_wait_sample When sample 15 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_2c Command 3F 2C: sample 100 (pcm_effect_3f_2c_patch, level 0) at pitch EA0, pan 4 (centred), keyed on; then pcm_effect_3f_2c_wait_sample.
-comment pcm_effect_3f_2c_wait_sample When sample 100 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_2c_wait_sample When sample 100 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_2d Command 3F 2D: sample 101 (pcm_effect_3f_2d_patch, level 0) at pitch E40, pan 4 (centred), keyed on; then pcm_effect_3f_2d_wait_sample.
-comment pcm_effect_3f_2d_wait_sample When sample 101 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_2d_wait_sample When sample 101 has ended (pcm_voice_ended), stop_channel.
 # 3F 2D and 3F 2E differ by the pitch only (E40, EE0: the same sample 101, level 0, pan 4)
 comment pcm_effect_3f_2e Command 3F 2E: sample 101 (pcm_effect_3f_2e_patch, level 0) at pitch EE0, pan 4 (centred), keyed on; then pcm_effect_3f_2e_wait_sample.
-comment pcm_effect_3f_2e_wait_sample When sample 101 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_2e_wait_sample When sample 101 has ended (pcm_voice_ended), stop_channel.
 # effect_priorities_2[2F] is 00; sound_test_effects (the 053248's 05E739) lists 3F 00-3B but 3F 2F, and no scenario starts it (kref --sound-rom-reads: 0278 never reads effect_handlers_2's entry 2F)
 comment pcm_effect_3f_2f Command 3F 2F: stop_channel at once. Its priority is 0 (effect_priorities_2), so it only takes a free record: an empty slot, which the sound test leaves out (sound_test_effects).
 comment pcm_effect_3f_30 Command 3F 30: sample 45 (pcm_effect_3f_30_patch, level 0) at pitch EE0, pan 4 (centred), keyed on; then pcm_effect_3f_30_wait_sample.
-comment pcm_effect_3f_30_wait_sample When sample 45 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_30_wait_sample When sample 45 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_31 Command 3F 31: sample 46 (pcm_effect_3f_31_patch, level 0) at pitch EE0, pan 4 (centred), keyed on; then pcm_effect_3f_31_wait_sample.
-comment pcm_effect_3f_31_wait_sample When sample 46 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_31_wait_sample When sample 46 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_32 Command 3F 32: sample 47 (pcm_effect_3f_32_patch, level 0) at pitch EE0, pan 4 (centred), keyed on; then pcm_effect_3f_32_wait_sample.
-comment pcm_effect_3f_32_wait_sample When sample 47 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_32_wait_sample When sample 47 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_33 Command 3F 33: sample 48 (pcm_effect_3f_33_patch, level 0) at pitch EE0, pan 4 (centred), keyed on; then pcm_effect_3f_33_wait_sample.
-comment pcm_effect_3f_33_wait_sample When sample 48 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_33_wait_sample When sample 48 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_34 Command 3F 34: sample 50 (pcm_effect_3f_34_patch, level 0) at pitch EF0, pan 4 (centred), keyed on; then pcm_effect_3f_34_wait_sample.
-comment pcm_effect_3f_34_wait_sample When sample 50 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_34_wait_sample When sample 50 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_35 Command 3F 35: sample 51 (pcm_effect_3f_35_patch, level 0) at pitch EF0, pan 4 (centred), keyed on; then pcm_effect_3f_35_wait_sample.
-comment pcm_effect_3f_35_wait_sample When sample 51 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_35_wait_sample When sample 51 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_36 Command 3F 36: sample 52 (pcm_effect_3f_36_patch, level 0) at pitch EF0, pan 4 (centred), keyed on; then pcm_effect_3f_36_wait_sample.
-comment pcm_effect_3f_36_wait_sample When sample 52 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_37 Command 3F 37: sample 49 (pcm_effect_3f_37_patch, level 40) at pitch EF0, pan 4 (centred), keyed on; then pcm_effect_3f_37_wait_sample.
-comment pcm_effect_3f_37_wait_sample When sample 49 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_36_wait_sample When sample 52 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_37 Command 3F 37: sample 49 (pcm_effect_3f_37_patch, level 64) at pitch 0xEF0, pan 4 (centred), keyed on; then pcm_effect_3f_37_wait_sample.
+comment pcm_effect_3f_37_wait_sample When sample 49 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_3f_38 Command 3F 38: sample 98 (pcm_effect_3f_38_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_38_wait_sample.
-comment pcm_effect_3f_38_wait_sample When sample 98 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_38_wait_sample When sample 98 has ended (pcm_voice_ended), stop_channel.
 # nothing calls it (build/sound/index.txt): it sits between pcm_effect_3f_38 and pcm_effect_3f_39, the fade outs it would end (pcm_effect_7a_fade_out 4018-4021) do the same inline
-comment set_volume_stop_at_7f Unused: set_volume with the volume it is given, then stop_channel once the record's attenuation is 7F: the end of a fade out, which pcm_effect_7a_fade_out, pcm_effect_7c_fade_out and pcm_effect_7e_fade_out do on their own.
+comment set_attenuation_stop_at_7f Unused: set_attenuation with the attenuation it is given, then stop_channel once the record's effect_attenuation is 7F: the end of a fade out, which pcm_effect_7a_fade_out, pcm_effect_7c_fade_out and pcm_effect_7e_fade_out do on their own.
 comment pcm_effect_3f_39 Command 3F 39: sample 97 (pcm_effect_3f_39_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_39_wait_sample.
-comment pcm_effect_3f_39_wait_sample When sample 97 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_39_wait_sample When sample 97 has ended (pcm_voice_ended), stop_channel.
 # 3f_3a, 3f_3b and 72-76 set the pan before the patch (35B7 "ld a,$04; call $0F7C; ld hl,$35B4; call $0C68"), the others after it: the same result
-comment pcm_effect_3f_3a Command 3F 3A: sample 78 (pcm_effect_3f_3a_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_3a_wait_sample.
-comment pcm_effect_3f_3a_wait_sample When sample 78 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_3f_3b Command 3F 3B: sample 95 (pcm_effect_3f_3b_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_3b_wait_sample.
-comment pcm_effect_3f_3b_wait_sample When sample 95 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_3f_3a Command 3F 3A: sample 78 (pcm_effect_3f_3a_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_3a_wait_sample.
+comment pcm_effect_3f_3a_wait_sample When sample 78 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_3f_3b Command 3F 3B: sample 95 (pcm_effect_3f_3b_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_3f_3b_wait_sample.
+comment pcm_effect_3f_3b_wait_sample When sample 95 has ended (pcm_voice_ended), stop_channel.
 # its last note is shorter than the other two parts' (pcm_effect_42_notes: 0EE2 for 32 passes, a rest of 480; effects 40 and 41: 192 and 192)
-comment pcm_effect_42 Command 42: sample 114 (pcm_effect_42_patch, level 10, decay step 6), pan 4 (centred), then pcm_effect_42_setup with pcm_effect_42_notes: the third part of the jingle of effects 40, 41 and 42, whose notes fade in their rests.
-comment pcm_effect_41 Command 41: sample 105 (pcm_effect_41_patch, level 10), pan 4 (centred), then pcm_effect_42_setup with pcm_effect_41_notes: the second part of the jingle of effects 40, 41 and 42.
+comment pcm_effect_42 Command 42: sample 114 (pcm_effect_42_patch, level 16, decay step 6), pan 4 (centred), then pcm_jingle_start with pcm_effect_42_notes: the third part of the jingle of effects 40, 41 and 42, whose notes fade in their rests.
+comment pcm_effect_41 Command 41: sample 105 (pcm_effect_41_patch, level 16), pan 4 (centred), then pcm_jingle_start with pcm_effect_41_notes: the second part of the jingle of effects 40, 41 and 42.
 # started together: sound_test_effects' word 4002 (command 40, argument 2: start_sound for 40, 41 and 42), and they run in the same 16 scenarios; effect_priorities_40 40-42 are C0, which stop_channel_unless_kept keeps through command 00
-comment pcm_effect_40 Command 40: sample 115 (pcm_effect_40_patch, level 30), pan 4 (centred), then pcm_effect_42_setup with pcm_effect_40_notes: the first part of a jingle of five notes in the same rhythm on three voices (command 40 with argument 2 starts 40, 41 and 42; their priority C0 outlasts command 00).
-comment pcm_effect_42_setup The list of notes of effect 40, 41 or 42 into notes, 1 pass to wait, then pcm_effect_42_next_note.
-comment pcm_effect_42_next_note When the passes have run out (pcm_effect_42_update), the list's next note: its pitch (0 ends the effect: stop_channel) and its length into passes, keyed on (the sample from its start); then pcm_effect_42_rest.
+comment pcm_effect_40 Command 40: sample 115 (pcm_effect_40_patch, level 48), pan 4 (centred), then pcm_jingle_start with pcm_effect_40_notes: the first part of a jingle of five notes in the same rhythm on three voices (command 40 with argument 2 starts 40, 41 and 42; their priority 0xC0 outlasts command 00).
+comment pcm_jingle_start The list of notes of effect 40, 41 or 42 into notes, 1 pass to wait, then pcm_jingle_next_note.
+comment pcm_jingle_next_note When the passes have run out (pcm_jingle_count), the list's next note: its pitch (0 ends the effect: stop_channel) and its length into passes, keyed on (the sample from its start); then pcm_jingle_rest.
 # 37A9 "call $0EBE": key off only lets run_pcm_channel decay the voice; with the decay step 0 of pcm_effect_40_patch and pcm_effect_41_patch it changes nothing, and the note plays on until the sample ends or the next note restarts it
-comment pcm_effect_42_rest When the note's passes have run out, the rest's length from the list into passes and key off (the voice decays by its patch's decay step every 16 passes); then pcm_effect_42_next_note.
-comment pcm_effect_42_update One pass less of the note or the rest (passes); true when none is left.
-comment pcm_effect_43 Command 43: sample 145 (pcm_effect_43_patch, level 40) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_43_wait_sample.
-comment pcm_effect_43_wait_sample When sample 145 has ended (pcm_voice_playing), stop_channel.
+comment pcm_jingle_rest When the note's passes have run out, the rest's length from the list into passes and key off (the voice decays by its patch's decay step every 16 passes); then pcm_jingle_next_note.
+comment pcm_jingle_count One pass less of the note or the rest (passes); true when none is left.
+comment pcm_effect_43 Command 43: sample 145 (pcm_effect_43_patch, level 64) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_43_wait_sample.
+comment pcm_effect_43_wait_sample When sample 145 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_44 Command 44: sample 53 (pcm_effect_44_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_44_wait_sample.
-comment pcm_effect_44_wait_sample When sample 53 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_44_wait_sample When sample 53 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_45 Command 45: sample 54 (pcm_effect_45_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_45_wait_sample.
-comment pcm_effect_45_wait_sample When sample 54 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_46 Command 46: sample 59 (pcm_effect_46_patch, level 38) at its own pitch, pan 4 (centred), keyed on, to play 4 times (count); then pcm_effect_46_retrigger.
-comment pcm_effect_46_retrigger Each time the sample ends (pcm_voice_playing), one play less: after the last, stop_channel; before, key off and on (the sample again from its start).
-comment pcm_effect_47 Command 47: sample 81 (pcm_effect_47_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_47_wait_sample.
-comment pcm_effect_47_wait_sample When sample 81 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_48 Command 48: sample 70 (pcm_effect_48_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_48_wait_sample.
-comment pcm_effect_48_wait_sample When sample 70 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_45_wait_sample When sample 54 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_46 Command 46: sample 59 (pcm_effect_46_patch, level 56) at its own pitch, pan 4 (centred), keyed on, to play 4 times (count); then pcm_effect_46_retrigger.
+comment pcm_effect_46_retrigger Each time the sample ends (pcm_voice_ended), one play less: after the last, stop_channel; before, key off and on (the sample again from its start).
+comment pcm_effect_47 Command 47: sample 81 (pcm_effect_47_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_47_wait_sample.
+comment pcm_effect_47_wait_sample When sample 81 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_48 Command 48: sample 70 (pcm_effect_48_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_48_wait_sample.
+comment pcm_effect_48_wait_sample When sample 70 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_49 Command 49: sample 91 (pcm_effect_49_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_49_wait_sample.
-comment pcm_effect_49_wait_sample When sample 91 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_49_wait_sample When sample 91 has ended (pcm_voice_ended), stop_channel.
 # 45 and 4A differ by the patch's level only (sample 54: 0, 40)
-comment pcm_effect_4a Command 4A: sample 54 (pcm_effect_4a_patch, level 40) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4a_wait_sample.
-comment pcm_effect_4a_wait_sample When sample 54 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_4a Command 4A: sample 54 (pcm_effect_4a_patch, level 64) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4a_wait_sample.
+comment pcm_effect_4a_wait_sample When sample 54 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_4b Command 4B: sample 44 (pcm_effect_4b_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4b_wait_sample.
-comment pcm_effect_4b_wait_sample When sample 44 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_4b_wait_sample When sample 44 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_4c Command 4C: sample 72 (pcm_effect_4c_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4c_wait_sample.
-comment pcm_effect_4c_wait_sample When sample 72 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_4d Command 4D: sample 73 (pcm_effect_4d_patch, level 20) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4d_wait_sample.
-comment pcm_effect_4d_wait_sample When sample 73 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_4e Command 4E: sample 90 (pcm_effect_4e_patch, level 20) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4e_wait_sample.
-comment pcm_effect_4e_wait_sample When sample 90 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_4c_wait_sample When sample 72 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_4d Command 4D: sample 73 (pcm_effect_4d_patch, level 32) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4d_wait_sample.
+comment pcm_effect_4d_wait_sample When sample 73 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_4e Command 4E: sample 90 (pcm_effect_4e_patch, level 32) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4e_wait_sample.
+comment pcm_effect_4e_wait_sample When sample 90 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_4f Command 4F: sample 69 (pcm_effect_4f_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_4f_wait_sample.
-comment pcm_effect_4f_wait_sample When sample 69 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_50 Command 50: sample 147 (pcm_effect_50_patch, level 0) at pitch F00, pan 4 (centred), keyed on silent (attenuation 7F, set_volume), timer 1; then pcm_effect_50_fade.
-comment pcm_effect_50_fade Fades the sample in: every pass the attenuation one less (set_volume), down to 0 (127 passes); then pcm_effect_50_wait_sample.
-comment pcm_effect_50_wait_sample When sample 147 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_4f_wait_sample When sample 69 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_50 Command 50: sample 147 (pcm_effect_50_patch, level 0) at pitch F00, pan 4 (centred), keyed on silent (attenuation 7F, set_attenuation), timer 1; then pcm_effect_50_fade.
+comment pcm_effect_50_fade Fades the sample in: every pass the attenuation one less (set_attenuation), down to 0 (127 passes); then pcm_effect_50_wait_sample.
+comment pcm_effect_50_wait_sample When sample 147 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_51 Command 51: sample 146 (pcm_effect_51_patch, level 0) at pitch F00, pan 4 (centred), keyed on; then pcm_effect_51_wait_sample.
-comment pcm_effect_51_wait_sample When sample 146 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_52 Command 52: sample 94 (pcm_effect_52_patch, level 20, decay step 8) at pitch F00, pan 4 (centred), keyed on for 112 passes (count); then pcm_effect_52_delay.
+comment pcm_effect_51_wait_sample When sample 146 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_52 Command 52: sample 94 (pcm_effect_52_patch, level 32, decay step 8) at pitch 0xF00, pan 4 (centred), keyed on for 112 passes (count); then pcm_effect_52_delay.
 comment pcm_effect_52_delay When the count runs out, key off (the sample fades, 8 more attenuation every 16 passes) and a count of 256 passes; then pcm_effect_52_hold.
 comment pcm_effect_52_hold After 256 passes, stop_channel, whether the sample has ended or not.
 comment pcm_effect_53 Command 53: sample 92 (pcm_effect_53_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_53_wait_sample.
-comment pcm_effect_53_wait_sample When sample 92 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_54 Command 54: sample 55 (pcm_effect_54_patch, level 0) at its own pitch, pan 6 (to the right), keyed on, timer 144; then pcm_effect_54_modulate.
-comment pcm_effect_54_modulate Every 144 passes the pan one step to the left, from 6 down to 2 (the sound crosses from right to left in 576 passes); then pcm_effect_54_wait_sample.
-comment pcm_effect_54_wait_sample When sample 55 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_53_wait_sample When sample 92 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_54 Command 54: sample 55 (pcm_effect_54_patch, level 0) at its own pitch, pan 6 (to the right), keyed on, timer 144; then pcm_effect_54_move_pan.
+comment pcm_effect_54_move_pan Every 144 passes the pan one step to the left, from 6 down to 2 (the sound crosses from right to left in 576 passes); then pcm_effect_54_wait_sample.
+comment pcm_effect_54_wait_sample When sample 55 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_55 Command 55: sample 68 (pcm_effect_55_patch, level 0) at pitch E40, pan 4 (centred), keyed on; then pcm_effect_55_wait_sample.
-comment pcm_effect_55_wait_sample When sample 68 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_55_wait_sample When sample 68 has ended (pcm_voice_ended), stop_channel.
 # 3A91 "ld a,$00; call $0D72": the volume start_sound and sound_command set already (02E3, 0343 "xor a; call $0D72")
-comment pcm_effect_56 Command 56: sample 79 (pcm_effect_56_patch, level 0) at pitch E00, volume 0 (set_volume), pan 6 (to the right), keyed on; then pcm_effect_56_retrigger.
-comment pcm_effect_56_retrigger When the sample ends (pcm_voice_playing), key off and on again at volume 60, pan 3 (a little to the left): an echo; then pcm_effect_56_retrigger_2.
-comment pcm_effect_56_retrigger_2 When it ends, a third time at volume 70, pan 2 (to the left); then pcm_effect_56_wait_sample.
-comment pcm_effect_56_wait_sample When sample 79 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_56 Command 56: sample 79 (pcm_effect_56_patch, level 0) at pitch E00, attenuation 0 (set_attenuation), pan 6 (to the right), keyed on; then pcm_effect_56_retrigger.
+comment pcm_effect_56_retrigger When the sample ends (pcm_voice_ended), key off and on again at attenuation 96, pan 3 (a little to the left): an echo; then pcm_effect_56_retrigger_2.
+comment pcm_effect_56_retrigger_2 When it ends, a third time at attenuation 112, pan 2 (to the left); then pcm_effect_56_wait_sample.
+comment pcm_effect_56_wait_sample When sample 79 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_57 Command 57: sample 74 (pcm_effect_57_patch, level 0, decay step 9) at pitch F00, pan 4 (centred), keyed on for 512 passes; then pcm_effect_57_retrigger.
 # 3B15-3B18 "call $0E7B; call $0EBE": key_on restarts the sample (its HALT waits for the K053260), key_off only clears the voice's bit of pcm_keyed, so that run_pcm_channel decays it
 comment pcm_effect_57_retrigger When the passes run out (pcm_effect_57_update), sample 74 again from its start at pitch EC0 (lower), keyed off at once so that it fades (9 more attenuation every 16 passes), for 640 passes; then pcm_effect_57_note.
-comment pcm_effect_57_note When the passes run out, sample 17 (pcm_effect_57_patch_2, level 10) at pitch F60, pan 4 (centred), keyed on; then pcm_effect_57_wait_sample.
-comment pcm_effect_57_wait_sample When sample 17 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_57_note When the passes run out, sample 17 (pcm_effect_57_patch_2, level 16) at pitch 0xF60, pan 4 (centred), keyed on; then pcm_effect_57_wait_sample.
+comment pcm_effect_57_wait_sample When sample 17 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_57_update One pass less (passes); true when none is left.
 comment pcm_effect_58 Command 58: sample 77 (pcm_effect_58_patch, level 0) at pitch FA0, pan 4 (centred), keyed on, to play 5 times (count); then pcm_effect_58_retrigger.
-comment pcm_effect_58_retrigger Each time the sample ends (pcm_voice_playing), one play less: after the last, stop_channel; before, key off and on (the sample again from its start).
+comment pcm_effect_58_retrigger Each time the sample ends (pcm_voice_ended), one play less: after the last, stop_channel; before, key off and on (the sample again from its start).
 comment pcm_effect_59 Command 59: sample 144 (pcm_effect_59_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_59_wait_sample.
-comment pcm_effect_59_wait_sample When sample 144 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_59_wait_sample When sample 144 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_5a Command 5A: sample 74 (pcm_effect_5a_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_5a_wait_sample.
-comment pcm_effect_5a_wait_sample When sample 74 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_5a_wait_sample When sample 74 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_5b Command 5B: sample 74 (pcm_effect_5b_patch, level 0, decay step 8) at its own pitch, pan 4 (centred), keyed on and off at once, so that it fades from its start (8 more attenuation every 16 passes); then pcm_effect_5b_wait_sample.
-comment pcm_effect_5b_wait_sample When sample 74 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_5c Command 5C: sample 94 (pcm_effect_5c_patch, level 0, decay step 10) at pitch F40, pan 4 (centred), keyed on for 64 passes (count); then pcm_effect_5c_delay.
-comment pcm_effect_5c_delay When the count runs out, key off (the sample fades, 10 more attenuation every 16 passes) and a count of 256 passes; then pcm_effect_5c_hold.
+comment pcm_effect_5b_wait_sample When sample 74 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_5c Command 5C: sample 94 (pcm_effect_5c_patch, level 0, decay step 16) at pitch 0xF40, pan 4 (centred), keyed on for 64 passes (count); then pcm_effect_5c_delay.
+comment pcm_effect_5c_delay When the count runs out, key off (the sample fades, 16 more attenuation every 16 passes) and a count of 256 passes; then pcm_effect_5c_hold.
 comment pcm_effect_5c_hold After 256 passes, stop_channel, whether the sample has ended or not.
 comment pcm_effect_5d Command 5D: sample 94 (pcm_effect_5d_patch, level 0, decay step 8) at its own pitch, pan 4 (centred), keyed on for 128 passes (count); then pcm_effect_5d_delay.
 comment pcm_effect_5d_delay When the count runs out, key off (the sample fades, 8 more attenuation every 16 passes) and a count of 256 passes; then pcm_effect_5d_hold.
 comment pcm_effect_5d_hold After 256 passes, stop_channel, whether the sample has ended or not.
 comment pcm_effect_5e Command 5E: sample 77 (pcm_effect_5e_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_5e_wait_sample.
-comment pcm_effect_5e_wait_sample When sample 77 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_5e_wait_sample When sample 77 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_5f Command 5F: sample 58 (pcm_effect_5f_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_5f_wait_sample.
-comment pcm_effect_5f_wait_sample When sample 58 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_5f_wait_sample When sample 58 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_60 Command 60: sample 57 (pcm_effect_60_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_60_wait_sample.
-comment pcm_effect_60_wait_sample When sample 57 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_61 Command 61: sample 60 (pcm_effect_61_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_61_wait_sample.
-comment pcm_effect_61_wait_sample When sample 60 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_60_wait_sample When sample 57 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_61 Command 61: sample 60 (pcm_effect_61_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_61_wait_sample.
+comment pcm_effect_61_wait_sample When sample 60 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_62 Command 62: sample 76 (pcm_effect_62_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_62_wait_sample.
-comment pcm_effect_62_wait_sample When sample 76 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_63 Command 63: sample 56 (pcm_effect_63_patch, level 30) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_63_wait_sample.
-comment pcm_effect_63_wait_sample When sample 56 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_64 Command 64: sample 64 (pcm_effect_64_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_64_wait_sample.
-comment pcm_effect_64_wait_sample When sample 64 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_65 Command 65: sample 122 (pcm_effect_65_patch, level 30) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_65_wait_sample.
-comment pcm_effect_65_wait_sample When sample 122 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_66 Command 66: sample 102 (pcm_effect_66_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_66_wait_sample.
-comment pcm_effect_66_wait_sample When sample 102 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_67 Command 67: sample 61 (pcm_effect_67_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_67_wait_sample.
-comment pcm_effect_67_wait_sample When sample 61 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_68 Command 68: sample 62 (pcm_effect_68_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_68_wait_sample.
-comment pcm_effect_68_wait_sample When sample 62 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_69 Command 69: sample 63 (pcm_effect_69_patch, level 20) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_69_wait_sample.
-comment pcm_effect_69_wait_sample When sample 63 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_6a Command 6A: sample 83 (pcm_effect_6a_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6a_wait_sample.
-comment pcm_effect_6a_wait_sample When sample 83 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_6b Command 6B: sample 66 (pcm_effect_6b_patch, level 30) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6b_wait_sample.
-comment pcm_effect_6b_wait_sample When sample 66 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_6c Command 6C: sample 67 (pcm_effect_6c_patch, level 40) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6c_wait_sample.
-comment pcm_effect_6c_wait_sample When sample 67 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_62_wait_sample When sample 76 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_63 Command 63: sample 56 (pcm_effect_63_patch, level 48) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_63_wait_sample.
+comment pcm_effect_63_wait_sample When sample 56 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_64 Command 64: sample 64 (pcm_effect_64_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_64_wait_sample.
+comment pcm_effect_64_wait_sample When sample 64 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_65 Command 65: sample 122 (pcm_effect_65_patch, level 48) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_65_wait_sample.
+comment pcm_effect_65_wait_sample When sample 122 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_66 Command 66: sample 102 (pcm_effect_66_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_66_wait_sample.
+comment pcm_effect_66_wait_sample When sample 102 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_67 Command 67: sample 61 (pcm_effect_67_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_67_wait_sample.
+comment pcm_effect_67_wait_sample When sample 61 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_68 Command 68: sample 62 (pcm_effect_68_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_68_wait_sample.
+comment pcm_effect_68_wait_sample When sample 62 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_69 Command 69: sample 63 (pcm_effect_69_patch, level 32) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_69_wait_sample.
+comment pcm_effect_69_wait_sample When sample 63 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_6a Command 6A: sample 83 (pcm_effect_6a_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6a_wait_sample.
+comment pcm_effect_6a_wait_sample When sample 83 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_6b Command 6B: sample 66 (pcm_effect_6b_patch, level 48) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6b_wait_sample.
+comment pcm_effect_6b_wait_sample When sample 66 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_6c Command 6C: sample 67 (pcm_effect_6c_patch, level 64) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6c_wait_sample.
+comment pcm_effect_6c_wait_sample When sample 67 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_6d Command 6D: sample 75 (pcm_effect_6d_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6d_wait_sample.
-comment pcm_effect_6d_wait_sample When sample 75 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_6d_wait_sample When sample 75 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_6e Command 6E: sample 94 (pcm_effect_6e_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6e_wait_sample.
-comment pcm_effect_6e_wait_sample When sample 94 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_6e_wait_sample When sample 94 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_6f Command 6F: sample 65 (pcm_effect_6f_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_6f_wait_sample.
-comment pcm_effect_6f_wait_sample When sample 65 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_6f_wait_sample When sample 65 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_70 Command 70: sample 84 (pcm_effect_70_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_70_wait_sample.
-comment pcm_effect_70_wait_sample When sample 84 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_70_wait_sample When sample 84 has ended (pcm_voice_ended), stop_channel.
 comment pcm_effect_71 Command 71: sample 93 (pcm_effect_71_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_71_wait_sample.
-comment pcm_effect_71_wait_sample When sample 93 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_72 Command 72: sample 80 (pcm_effect_72_patch, level 20) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_72_wait_sample.
-comment pcm_effect_72_wait_sample When sample 80 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_73 Command 73: sample 85 (pcm_effect_73_patch, level 30) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_73_wait_sample.
-comment pcm_effect_73_wait_sample When sample 85 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_74 Command 74: sample 86 (pcm_effect_74_patch, level 30) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_74_wait_sample.
-comment pcm_effect_74_wait_sample When sample 86 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_75 Command 75: sample 87 (pcm_effect_75_patch, level 10) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_75_wait_sample.
-comment pcm_effect_75_wait_sample When sample 87 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_76 Command 76: sample 96 (pcm_effect_76_patch, level 20) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_76_wait_sample.
-comment pcm_effect_76_wait_sample When sample 96 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_71_wait_sample When sample 93 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_72 Command 72: sample 80 (pcm_effect_72_patch, level 32) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_72_wait_sample.
+comment pcm_effect_72_wait_sample When sample 80 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_73 Command 73: sample 85 (pcm_effect_73_patch, level 48) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_73_wait_sample.
+comment pcm_effect_73_wait_sample When sample 85 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_74 Command 74: sample 86 (pcm_effect_74_patch, level 48) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_74_wait_sample.
+comment pcm_effect_74_wait_sample When sample 86 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_75 Command 75: sample 87 (pcm_effect_75_patch, level 16) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_75_wait_sample.
+comment pcm_effect_75_wait_sample When sample 87 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_76 Command 76: sample 96 (pcm_effect_76_patch, level 32) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_76_wait_sample.
+comment pcm_effect_76_wait_sample When sample 96 has ended (pcm_voice_ended), stop_channel.
 # 5D and 77 differ by the patch's decay step only (sample 94, 128 passes: 8, 4)
 comment pcm_effect_77 Command 77: sample 94 (pcm_effect_77_patch, level 0, decay step 4) at its own pitch, pan 4 (centred), keyed on for 128 passes (count); then pcm_effect_77_delay.
 comment pcm_effect_77_delay When the count runs out, key off (the sample fades, 4 more attenuation every 16 passes) and a count of 256 passes; then pcm_effect_77_hold.
@@ -2455,50 +2465,50 @@ comment pcm_effect_77_hold After 256 passes, stop_channel, whether the sample ha
 comment pcm_effect_78 Command 78: stop_channel at once. Its priority is 0 (effect_priorities_40), so it only takes a free record: an empty slot, which the sound test leaves out (sound_test_effects).
 # 55 and 79 differ by the pitch only (sample 68: E40, its own)
 comment pcm_effect_79 Command 79: sample 68 (pcm_effect_79_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_79_wait_sample.
-comment pcm_effect_79_wait_sample When sample 68 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_7a Command 7A: sample 88 (pcm_effect_7a_patch, level 20) at its own pitch, pan 4 (centred), keyed on at attenuation 60 (set_volume), timer 1; then pcm_effect_7a_fade_in.
-comment pcm_effect_7a_fade_in Fades in: every pass the attenuation one less (set_volume), down to 0 (96 passes), the sample played again whenever it ends (pcm_effect_7a_replay); then passes 2560 (the word over the attenuation and the timer) and pcm_effect_7a_delay.
+comment pcm_effect_79_wait_sample When sample 68 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_7a Command 7A: sample 88 (pcm_effect_7a_patch, level 32) at its own pitch, pan 4 (centred), keyed on at attenuation 96 (set_attenuation), timer 1; then pcm_effect_7a_fade_in.
+comment pcm_effect_7a_fade_in Fades in: every pass the attenuation one less (set_attenuation), down to 0 (96 passes), the sample played again whenever it ends (pcm_effect_7a_replay); then passes 2560 (the word over the attenuation and the timer) and pcm_effect_7a_delay.
 comment pcm_effect_7a_delay Holds the sound until passes runs out, played again whenever it ends; then attenuation 0, timer 1 and pcm_effect_7a_fade_out.
-comment pcm_effect_7a_fade_out Fades out: every 8 passes the attenuation one more (set_volume), the sample played again whenever it ends; at 7F, stop_channel.
-comment pcm_effect_7a_replay When the sample has ended (pcm_voice_playing), key off and on: the sample again from its start.
+comment pcm_effect_7a_fade_out Fades out: every 8 passes the attenuation one more (set_attenuation), the sample played again whenever it ends; at 7F, stop_channel.
+comment pcm_effect_7a_replay When the sample has ended (pcm_voice_ended), key off and on: the sample again from its start.
 comment pcm_effect_7b Command 7B: sample 71 (pcm_effect_7b_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_7b_wait_sample.
-comment pcm_effect_7b_wait_sample When sample 71 has ended (pcm_voice_playing), stop_channel.
-comment pcm_effect_7c Command 7C: sample 82 (pcm_effect_7c_patch, level 40) at its own pitch, pan 4 (centred), keyed on at attenuation 40 (set_volume), timer 1; then pcm_effect_7c_fade_in.
-comment pcm_effect_7c_fade_in Fades in: every 4 passes the attenuation one less (set_volume), down to 0 (256 passes), the sample played again whenever it ends (pcm_effect_7c_replay); then passes 4352 (the word over the attenuation and the timer) and pcm_effect_7c_delay.
+comment pcm_effect_7b_wait_sample When sample 71 has ended (pcm_voice_ended), stop_channel.
+comment pcm_effect_7c Command 7C: sample 82 (pcm_effect_7c_patch, level 64) at its own pitch, pan 4 (centred), keyed on at attenuation 64 (set_attenuation), timer 1; then pcm_effect_7c_fade_in.
+comment pcm_effect_7c_fade_in Fades in: every 4 passes the attenuation one less (set_attenuation), down to 0 (253 passes), the sample played again whenever it ends (pcm_effect_7c_replay); then passes 4352 (the word over the attenuation and the timer) and pcm_effect_7c_delay.
 comment pcm_effect_7c_delay Holds the sound until passes runs out, played again whenever it ends; then attenuation 0, timer 1 and pcm_effect_7c_fade_out.
-comment pcm_effect_7c_fade_out Fades out: every 8 passes the attenuation one more (set_volume), the sample played again whenever it ends; at 7F, stop_channel.
-comment pcm_effect_7c_replay When the sample has ended (pcm_voice_playing), key off and on: the sample again from its start.
+comment pcm_effect_7c_fade_out Fades out: every 8 passes the attenuation one more (set_attenuation), the sample played again whenever it ends; at 7F, stop_channel.
+comment pcm_effect_7c_replay When the sample has ended (pcm_voice_ended), key off and on: the sample again from its start.
 comment pcm_effect_7d Command 7D: sample 99 (pcm_effect_7d_patch, level 0) at its own pitch, pan 4 (centred), keyed on; then pcm_effect_7d_wait_sample.
-comment pcm_effect_7d_wait_sample When sample 99 has ended (pcm_voice_playing), stop_channel.
+comment pcm_effect_7d_wait_sample When sample 99 has ended (pcm_voice_ended), stop_channel.
 # 7E and 7F play the same sample (89), 7E at level 50, 7F at level 30; both only in stage5
-comment pcm_effect_7e Command 7E: sample 89 (pcm_effect_7e_patch, level 50) at its own pitch, pan 4 (centred), keyed on, passes 1536 (the word over the attenuation and the timer); then pcm_effect_7e_delay.
+comment pcm_effect_7e Command 7E: sample 89 (pcm_effect_7e_patch, level 80) at its own pitch, pan 4 (centred), keyed on, passes 1536 (the word over the attenuation and the timer); then pcm_effect_7e_delay.
 comment pcm_effect_7e_delay Holds the sound until passes runs out, the sample played again whenever it ends (pcm_effect_7e_replay); then attenuation 0, timer 1 and pcm_effect_7e_fade_out.
-comment pcm_effect_7e_fade_out Fades out: every 8 passes the attenuation one more (set_volume), the sample played again whenever it ends; at 7F, stop_channel.
-comment pcm_effect_7e_replay When the sample has ended (pcm_voice_playing), key off and on: the sample again from its start.
-comment pcm_effect_7f Command 7F: sample 89 (pcm_effect_7f_patch, level 30) at its own pitch, its pan and volume by the position the command hands (pcm_effect_7f_set_volume), keyed on; then pcm_effect_7f_retrigger.
-comment pcm_effect_7f_retrigger Every pass: when the sample has ended (pcm_voice_playing), key off and on (the sample again: it plays until position 0); then pcm_effect_7f_set_volume.
+comment pcm_effect_7e_fade_out Fades out: every 8 passes the attenuation one more (set_attenuation), the sample played again whenever it ends; at 7F, stop_channel.
+comment pcm_effect_7e_replay When the sample has ended (pcm_voice_ended), key off and on: the sample again from its start.
+comment pcm_effect_7f Command 7F: sample 89 (pcm_effect_7f_patch, level 48) at its own pitch, its pan and attenuation by the position the command hands (pcm_effect_7f_set_attenuation), keyed on; then pcm_effect_7f_retrigger.
+comment pcm_effect_7f_retrigger Every pass: when the sample has ended (pcm_voice_ended), key off and on (the sample again: it plays until position 0); then pcm_effect_7f_set_attenuation.
 # effect_levels' entry 0 (4166-4167) would be pcm_effect_7f_patch's last two bytes: never read (position 0 stops the channel first, 419A)
-comment pcm_effect_7f_set_volume The record's position (its low 3 bits; a command 7F while the effect plays changes it): 0 stops the channel, 1-7 set the pan and the volume of effect_levels (from the right, pan 7, to the left, pan 1, loudest at 4 in the centre).
+comment pcm_effect_7f_set_attenuation The record's position (its low 3 bits; a command 7F while the effect plays changes it): 0 stops the channel, 1-7 set the pan and the attenuation of effect_levels (from the right, pan 7, to the left, pan 1, loudest at 4 in the centre).
 
 # ======== parameters and locals ========
-# nothing calls set_volume_stop_at_7f: its IX is a record as everywhere else (358D "ld a,(ix+$00); cp $7F", the
+# nothing calls set_attenuation_stop_at_7f: its IX is a record as everywhere else (358D "ld a,(ix+$00); cp $7F", the
 # attenuation the fade outs of pcm_effect_7a, 7c and 7e compare with 7F)
-param   set_volume_stop_at_7f ix channel channel.pcm_effect_7a
-# pcm_effect_7f_set_volume 4194-4199 "ld a,(ix+$00); and $07; or a": the position, then 419D "ld l,a" its entry
-local   pcm_effect_7f_set_volume 4197 a position
-# pcm_effect_42_next_note 3761-376A "ld l,(ix+$00); ld h,(ix+$01); ld e,(hl); inc hl; ld d,(hl); inc hl": the place
+param   set_attenuation_stop_at_7f ix channel channel.pcm_effect_7a
+# pcm_effect_7f_set_attenuation 4194-4199 "ld a,(ix+$00); and $07; or a": the position, then 419D "ld l,a" its entry
+local   pcm_effect_7f_set_attenuation 4197 a position
+# pcm_jingle_next_note 3761-376A "ld l,(ix+$00); ld h,(ix+$01); ld e,(hl); inc hl; ld d,(hl); inc hl": the place
 # of the note's pitch in the list, and the word's two bytes (the pitch; then 3776-3778, the note's length)
-local   pcm_effect_42_next_note 3764,3768,376A hl note
-local   pcm_effect_42_next_note 3767,3776 e word_low
-local   pcm_effect_42_next_note 3769,3778 d word_high
+local   pcm_jingle_next_note 3764,3768,376A hl note
+local   pcm_jingle_next_note 3767,3776 e word_low
+local   pcm_jingle_next_note 3769,3778 d word_high
 # 3770 "push hl" around set_pitch: the place of the note's length
-local   pcm_effect_42_next_note 3770 s2 saved_note
-# pcm_effect_42_rest 3799-379B "ld e,(hl); inc hl; ld d,(hl)": the rest's length
-local   pcm_effect_42_rest 3799 e word_low
-local   pcm_effect_42_rest 379B d word_high
-# pcm_effect_42_update 37B8 "dec de", then "ld (ix+$02),e; ld (ix+$03),d; ld a,e; or d": the passes left
-local   pcm_effect_42_update 37B8 e passes_low
-local   pcm_effect_42_update 37B8 d passes_high
+local   pcm_jingle_next_note 3770 s2 saved_note
+# pcm_jingle_rest 3799-379B "ld e,(hl); inc hl; ld d,(hl)": the rest's length
+local   pcm_jingle_rest 3799 e word_low
+local   pcm_jingle_rest 379B d word_high
+# pcm_jingle_count 37B8 "dec de", then "ld (ix+$02),e; ld (ix+$03),d; ld a,e; or d": the passes left
+local   pcm_jingle_count 37B8 e passes_low
+local   pcm_jingle_count 37B8 d passes_high
 # pcm_effect_57_update 3B55 "dec hl", then "ld (ix+$00),l; ld (ix+$01),h; ld a,h; or l"; the same in the delays of
 # 7A, 7C and 7E (3FEF, 40A0, 4126 "dec hl"): the passes left, not the attenuation and the timer whose bytes they are
 local   pcm_effect_57_update 3B55 l passes_low
@@ -2509,7 +2519,7 @@ local   pcm_effect_7c_delay 40A0 l passes_low
 local   pcm_effect_7c_delay 40A0 h passes_high
 local   pcm_effect_7e_delay 4126 l passes_low
 local   pcm_effect_7e_delay 4126 h passes_high
-# pcm_effect_7f_set_volume 419D-41A4 "ld l,a; ld h,$00; add hl,hl; ld de,$4166; add hl,de": effect_levels by the
+# pcm_effect_7f_set_attenuation 419D-41A4 "ld l,a; ld h,$00; add hl,hl; ld de,$4166; add hl,de": effect_levels by the
 # position from 1 (its entry 0, 4166, would be the last two bytes of pcm_effect_7f_patch, which without this base
 # names it: "pcm_effect_7f_patch_ADDRESS + 0x1u")
 4166  table  effect_levels_by_position  u16
@@ -2518,7 +2528,7 @@ local   pcm_effect_7e_delay 4126 h passes_high
 # ======== proposal: the drum routines (drums.c, fm_drum_1_1 49C5 to pcm_drum_b_f 5DA1) ========
 # How they run: a track's E0 sets the record's drum_kit (music_tick 46A6-46C9: drum_routines = 494C + 32 x kit on an FM
 # record, 4E4E + 32 x kit on a PCM one); then a note's low nibble N (45F5-4632) puts the kit's routine N in the record's
-# handler, after key_off, set_music_volume, noise_off and the LFO sensitivities at 0. The routine runs at once (run_channel
+# handler, after key_off, set_music_attenuation, noise_off and the LFO sensitivities at 0. The routine runs at once (run_channel
 # 0C18-0C21 reads the handler after music_tick), then every pass, until it leaves the note ringing (drum_done) or the
 # track's next note takes the record over (its key_off: an FM note's release; a PCM voice only loses pcm_keyed, 0ECC-0ED9,
 # and its sample plays out). An FM pitch is 40 a semitone (set_pitch 0DF0-0E0A: the high byte's low 5 bits modulo 24,
@@ -2536,7 +2546,7 @@ local   pcm_effect_7e_delay 4126 h passes_high
 
 # ---- FM kit 1 (instrument_routines_low, 496C: drums 9 to F all fm_drum_1_9)
 comment fm_drum_1_1 FM kit 1's drum 1: its patch at pitch D00, keyed on; fm_drum_1_1_slide then takes the pitch down for 80 passes.
-comment fm_drum_1_1_slide The pitch 20 lower each pass (half a semitone), 79 times; at the 80th pass, drum_done.
+comment fm_drum_1_1_slide The pitch 0x20 lower each pass (half a semitone), 79 times; at the 80th pass, drum_done.
 comment fm_drum_1_2 FM kit 1's drum 2: its patch at pitch C70, keyed on; fm_drum_1_2_hold then counts 255 passes.
 # fm_drum_1_2_hold, fm_drum_1_3_hold and fm_drum_1_4_hold only put drum_done off: the note rings on all the while, and
 # only run_channel reads the record's handler (0C1B), so the count changes nothing heard
@@ -2553,8 +2563,8 @@ comment fm_drum_1_6 FM kit 1's drum 6: drum 5 a major third lower (pitch D00), i
 comment fm_drum_1_6_slide The pitch 0C lower each pass, for 768 passes, then drum_done; it runs off the bottom of set_pitch's range twice, and the wrap takes it back up each time.
 comment fm_drum_1_7 FM kit 1's drum 7: drum 5 two major thirds lower (pitch C00), its patch drum 5's on both outputs with less feedback; then fm_drum_1_7_slide.
 comment fm_drum_1_7_slide The pitch 0C lower each pass, for 768 passes, then drum_done; it runs off the bottom of set_pitch's range twice, and the wrap takes it back up each time.
-comment fm_drum_1_8 FM kit 1's drum 8: its patch at pitch 900, keyed on; fm_drum_1_8_slide then takes the pitch down for 768 passes.
-comment fm_drum_1_8_slide The pitch 2 lower each pass (1/32 of a semitone), for 768 passes (two octaves, down to 300), then drum_done.
+comment fm_drum_1_8 FM kit 1's drum 8: its patch at pitch 0x900, keyed on; fm_drum_1_8_slide then takes the pitch down for 768 passes.
+comment fm_drum_1_8_slide The pitch 2 lower each pass (1/32 of a semitone), for 768 passes (two octaves, down to pitch 0x300), then drum_done.
 comment fm_drum_1_9 FM kit 1's drums 9 to F: nothing played (drum_done at once): the note is a rest.
 
 # ---- FM kit 2 (498C: drums 6 to F all fm_drum_2_6); no song sets it. Its drums 1 to 5 never end: each goes on until
@@ -2570,19 +2580,19 @@ comment fm_drum_2_2_setup Ten sweeps to go (count), then fm_drum_2_2_retrigger.
 comment fm_drum_2_2_retrigger A sweep: the pitch from C00, keyed on, 192 passes (timer) of fm_drum_2_2_slide.
 comment fm_drum_2_2_slide The pitch 2 higher each pass (six semitones in a sweep); at the sweep's end the next one (fm_drum_2_2_retrigger), and after the tenth, key off and ten more (fm_drum_2_2_setup).
 comment fm_drum_2_3 FM kit 2's drum 3: its patch, then rising sweeps until the track's next note (fm_drum_2_3_retrigger).
-comment fm_drum_2_3_retrigger A sweep: the pitch from 600, keyed on, 128 passes (timer) of fm_drum_2_3_slide.
+comment fm_drum_2_3_retrigger A sweep: the pitch from 0x600, keyed on, 128 passes (timer) of fm_drum_2_3_slide.
 comment fm_drum_2_3_slide The pitch 2 higher each pass (four semitones in a sweep), then the next sweep (fm_drum_2_3_retrigger).
-comment fm_drum_2_4 FM kit 2's drum 4: a note that wanders up and down at random until the track's next note: the random numbers from their start, its patch at pitch 1700, then fm_drum_2_4_retrigger.
+comment fm_drum_2_4 FM kit 2's drum 4: a note that wanders up and down at random until the track's next note: the random numbers from their start, its patch at pitch 0x1700, then fm_drum_2_4_retrigger.
 comment fm_drum_2_4_retrigger Keys the note on for 6144 passes, a first random turn (fm_drum_2_4_random_turn), then fm_drum_2_4_slide.
-comment fm_drum_2_4_slide The pitch_step added to the pitch each pass; below 800 a new random step up (fm_drum_2_4_random_step), from 1700 up a new one down (fm_drum_2_4_random_step_down), and a random turn when the timer runs out; after the 6144 passes, key off and fm_drum_2_4_retrigger again.
+comment fm_drum_2_4_slide The pitch_step added to the pitch each pass; below 0x800 a new random step up (fm_drum_2_4_random_step), from 0x1700 up a new one down (fm_drum_2_4_random_step_down), and a random turn when the timer runs out; after the 6144 passes, key off and fm_drum_2_4_retrigger again.
 comment fm_drum_2_4_random_step A new timer and a new pitch_step up, 0 to 1F, from the next two random numbers (fm_drum_2_4_next_random).
 comment fm_drum_2_4_random_step_down A new timer and pitch_step (fm_drum_2_4_random_step), turned down (fm_drum_2_4_reverse).
 comment fm_drum_2_4_reverse The pitch_step negated: the wandering turns the other way.
 comment fm_drum_2_4_random_turn A new timer and pitch_step (fm_drum_2_4_random_step), turned down when the next random number is odd (fm_drum_2_4_reverse).
 comment fm_drum_2_4_next_random The next random number: the byte of the program's own code at random_index, which moves on by one (the same 256 bytes over and over).
 comment fm_drum_2_5 FM kit 2's drum 5: its patch, then a note that climbs a semitone at a time, over and over until the track's next note (fm_drum_2_5_retrigger).
-comment fm_drum_2_5_retrigger The pitch from 1500, keyed on: twelve steps (count) of 64 passes (timer) in fm_drum_2_5_slide.
-comment fm_drum_2_5_slide Every 64 passes the pitch 40 higher (a semitone), 11 times; at the twelfth, fm_drum_2_5_retrigger again.
+comment fm_drum_2_5_retrigger The pitch from 0x1500, keyed on: twelve steps (count) of 64 passes (timer) in fm_drum_2_5_slide.
+comment fm_drum_2_5_slide Every 64 passes the pitch 0x40 higher (a semitone), 11 times; at the twelfth, fm_drum_2_5_retrigger again.
 comment fm_drum_2_6 FM kit 2's drums 6 to F: nothing played (drum_done at once): the note is a rest.
 
 # ---- the renames: fm_drum_2_4's helpers, which the guess named update, update_2... and transpose: they draw random
@@ -2665,11 +2675,11 @@ constant fm_drum_2_4_next_random 200 RANDOM_BYTES
 # neither chain calls (music_tick's key_off comes before the chain, 4612): samples 161 and 162 are loaded (pcm_load_patch
 # keys the voice off on the chip, 0D2E-0D37) and never keyed. Songs 80, 81, 8B, 99, AB and AF play them
 comment pcm_drum_1_b PCM kit 1's drum B: sample 160, panned 6, keyed on; then pcm_drum_1_b_note for sample 161 and then 162, neither of them heard.
-comment pcm_drum_1_b_note When the voice has ended (pcm_voice_playing): sample 161, whose key_on does nothing (pcm_keyed still holds the voice), then pcm_drum_1_b_note_2.
+comment pcm_drum_1_b_note When the voice has ended (pcm_voice_ended): sample 161, whose key_on does nothing (pcm_keyed still holds the voice), then pcm_drum_1_b_note_2.
 comment pcm_drum_1_b_note_2 When the voice has ended: sample 162, whose key_on does nothing either, then drum_done.
 comment pcm_drum_1_c PCM kit 1's drum C: drum B 16 passes later (count) and panned 2, in pcm_drum_1_c_note.
 comment pcm_drum_1_c_note After the 16 passes, sample 160, panned 2, keyed on; then pcm_drum_1_c_note_2 for sample 161 and then 162, neither of them heard.
-comment pcm_drum_1_c_note_2 When the voice has ended (pcm_voice_playing): sample 161, whose key_on does nothing (pcm_keyed still holds the voice), then pcm_drum_1_c_note_3.
+comment pcm_drum_1_c_note_2 When the voice has ended (pcm_voice_ended): sample 161, whose key_on does nothing (pcm_keyed still holds the voice), then pcm_drum_1_c_note_3.
 comment pcm_drum_1_c_note_3 When the voice has ended: sample 162, whose key_on does nothing either, then drum_done.
 comment pcm_drum_1_d PCM kit 1's drums D and E: nothing played (drum_done at once).
 comment pcm_drum_9_e PCM kit 9's drums E and F: nothing played (drum_done at once).
@@ -3175,6 +3185,7 @@ local   check_rom 095F,0967,0973,097B,0987,098F,099B,09A3,09AF,09B7,09C3,09CB,09
 local   self_test_failed 0B2B,0B2E bc delay
 # sound_command 0075 "ld a,c" the command; 007B/049C... "ex af,af'; ld e,a; ex af,af'; bit 0,e": the self test's failures (the other bank's A); 04CE-0523 "exx; ld a,c; exx" the sums the commands F2-F7 hand back; 0534-0826 (FE) "ld bc,$0000 ... add hl,de; dec bc" the sample ROMs' sums and the bytes left; 0231 "ld de,$0050; add ix,de" the records' stride
 local   sound_command 0075 a command
+local   sound_command 046A,046C b argument
 local   sound_command 049C,049E,04B5,04BE,04C5,007B,04D6,04E7,04F8,0509,051A,052B,0881 a failures
 local   sound_command 049D,007C de failure_bits
 local   sound_command 04CE,04DF bc program_sum
@@ -3219,11 +3230,14 @@ local   next_pointer_byte 100D hl pointer
 # fm_effect_13_slide 16BF-16CC "ld l,(ix+$00); ld h,(ix+$01); ld de,$01E0; add hl,de; ld (ix+$00),l; ld (ix+$01),h": the pitch's fraction and its low byte, a word of the 24-bit pitch
 local   fm_effect_13_slide 16C2,16C8 hl fraction_word
 # music_tick: next_track_byte's byte (42AE "call $4957"...) and the step it is kept as (42B1 "ld c,a"); 46E0 "ld b,$00" the index's high byte; 46B0/46BB "ld de,$494C"/"ld de,$4E4E" the kits' routines; 460A "ld a,(hl)" the routine's entry; the envelopes' 437F-4386 "ld d,$00; bit 7,e; dec d" the step's high byte; add_note_length 48DC-48E9 the length's code (twice the high nibble) and the length; set_note_gate 4919 "ld a,(ix+$14)" the gate, rotated out a bit at a time (4933 "rlca"), 4929 "ex de,hl" the time left, halved each turn (492F "srl d; rr e"); next_track_byte 495D "ld a,(hl)"
-local   music_tick 42AE,430D,45FE,46DB,4737,473F,47B8,47BE,47C4,47CA,47EC,47F0,487E,4882,489A,489E,48B6 a byte
-local   music_tick 42B1,42F3,464D,46DF,473A,4742,4763,47EF,4881,489D c step
+local   music_play_note 430D,45FE a byte
+local   music_tick 42AE,46DB,4737,473F,47B8,47BE,47C4,47CA,47EC,47F0,487E,4882,489A,489E,48B6 a byte
+local   music_play_note 42F3 c step
+local   music_tick 42B1,464D,46DF,473A,4742,4763,47EF,4881,489D c step
+local   music_tick 42C2,4633,473B,474A bc byte
 local   music_tick 46E0 b index_high
 local   music_tick 46B0,46BB de kit_routines
-local   music_tick 460A hl routine_entry
+local   music_play_note 460A hl routine_entry
 local   music_pitch_envelope_1 437F,4386 d step_high
 local   music_pitch_envelope_2 43BC,43C3 d step_high
 local   music_pitch_envelope_3 43F9,4400 d step_high
@@ -3255,12 +3269,12 @@ local   sound_main entry ix channel
 
 # ======== flag sources ========
 
-# pcm_voice_playing 1000-100C "ld a,(ix+$40); cp $08; ret c; ld a,($FC29); and (ix+$4d); ret": Z set when the
+# pcm_voice_ended 1000-100C "ld a,(ix+$40); cp $08; ret c; ld a,($FC29); and (ix+$4d); ret": Z set when the
 # voice's bit of the K053260's status (FC29) is clear, the sample has ended (a YM2151 record: cp $08 with A < 8 leaves
 # NZ, "still playing"); the callers' "call $1000; ret nz" then stop_channel or key the sample again
-# (pcm_effect_3f_00_wait_sample 2ECC: "When sample 16 has ended (pcm_voice_playing), stop_channel"; the drums' "when
+# (pcm_effect_3f_00_wait_sample 2ECC: "When sample 16 has ended (pcm_voice_ended), stop_channel"; the drums' "when
 # the voice has ended")
-flag pcm_voice_playing z voice_ended
+flag pcm_voice_ended z voice_ended
 # the move_pitch routines end "dec (ix+$01); ret" (fm_effect_01_move_pitch 1159, 0e 1488, 1b 1AE4, 1c 1B84, 1d 1C0C,
 # 26 1FDA, 29 2148): Z when the timer reaches 0 ("counts the timer down and tells whether it ran out"); the callers'
 # "ret nz" go on to the next round or stop_channel only then
@@ -3281,9 +3295,9 @@ flag music_channel_song z no_song
 # so the carry is set when time is still past 0 after the step: the next step is due at once; music_tick's rests
 # (4633 "call $48DC; jp c,$42AE", back to the next byte) read on only then, as at the tempo's carry (42AD "ret nc")
 flag add_note_length cy next_step_due
-# pcm_effect_42_update 37B8 "dec de ... ld a,e; or d; ret" (pcm_effect_57_update 3B55, unused_effect_3f_update 28DF
+# pcm_jingle_count 37B8 "dec de ... ld a,e; or d; ret" (pcm_effect_57_update 3B55, unused_effect_3f_update 28DF
 # "dec hl ... ld a,l; or h"): Z when the passes are down to 0 ("true when none is left"); the callers' "ret nz"
-flag pcm_effect_42_update z passes_ran_out
+flag pcm_jingle_count z passes_ran_out
 flag pcm_effect_57_update z passes_ran_out
 flag unused_effect_3f_update z passes_ran_out
 
@@ -3297,13 +3311,13 @@ flag write_operator_level cy carrier
 # its carry into the pitch's high byte
 # (left: an arithmetic carry) flag fm_effect_13_slide cy pitch_high_carry
 # (left: an arithmetic carry) flag fm_effect_14_slide cy pitch_high_carry
-# music_tick 42F4-42FA "ld a,(ix+$3c); or (ix+$3d); push af": Z when the previous note's gate_time is 0, which
+# music_play_note 42F4-42FA "ld a,(ix+$3c); or (ix+$3d); push af": Z when the previous note's gate_time is 0, which
 # set_note_gate gives when gate is 0 ("the next note legato"); the AF popped after set_pitch (stack bit 6) skips the
 # key off and key on and the envelope's restart: the note slurs on ("key on but for a legato note")
-flag music_tick z legato
+flag music_play_note z legato
 # music_tick 429B-42AD "ld l,(ix+$3a) ... add hl,de; ld (ix+$3a),l; ld (ix+$3b),h; ret nc": the tempo added to time,
 # the track's next step read at its carry (field time: "the next step read at its carry"); the rests' add_note_length
-# carry the same: read on while it is set (the "carry = 0u" of 42F7's "or" only goes into the pushed AF)
+# carry the same: read on while it is set
 flag music_tick cy next_step_due
 # music_note_tick 4494-44A2 "ld l,(ix+$3a) ... ld e,(ix+$3c) ... add hl,de; ret nc; jp $0EBE": time plus gate_time
 # carries once the time left is no more than gate_time: then key_off ("key off once the time left is no more than
@@ -3334,7 +3348,7 @@ local fm_effect_1d_move_pitch 1C0C t2 timer_left
 local fm_effect_20_move_pitch 1D3E t2 count_left
 local fm_effect_26_move_pitch 1FDA t2 timer_left
 local fm_effect_29_move_pitch 2148 t2 timer_left
-# the pass counters' "ld l,(ix+$00); ld h,(ix+$01); dec hl" (pcm_effect_42_update 37B2-37B8 "ld e,(ix+$02); ld
+# the pass counters' "ld l,(ix+$00); ld h,(ix+$01); dec hl" (pcm_jingle_count 37B2-37B8 "ld e,(ix+$02); ld
 # d,(ix+$03); dec de"): the passes after this one, stored back and tested for 0 ("ld a,l; or h")
 local fm_effect_11_pitch 15CF p1 passes_left
 local fm_effect_12_delay 1639 p1 passes_left
@@ -3342,7 +3356,7 @@ local fm_effect_1f_end 1CC3 p1 passes_left
 local fm_effect_21_end 1D7F p1 passes_left
 local unused_effect_3e_end 2879 p1 passes_left
 local unused_effect_3f_update 28DF p1 passes_left
-local pcm_effect_42_update 37B8 p1 passes_left
+local pcm_jingle_count 37B8 p1 passes_left
 local pcm_effect_57_update 3B55 p1 passes_left
 local pcm_effect_7a_delay 3FEF p1 passes_left
 local pcm_effect_7c_delay 40A0 p1 passes_left
@@ -3356,14 +3370,14 @@ local sound_main_loop 0BB8 t1 old_fade_timer
 local sound_main_loop 0BAA t1 old_fade_hold
 # run_pcm_channel 0C07-0C0A "ld a,(ix+$48); add a,(ix+$47)": the decay one decay_step on, 7F at most (0C0D "jp p")
 local run_pcm_channel 0C0A t3 next_decay
-# music_tick 42F4-42F7 "ld a,(ix+$3c); or (ix+$3d)": the previous note's gate_time, its two bytes or-ed (0 for a legato
+# music_play_note 42F4-42F7 "ld a,(ix+$3c); or (ix+$3d)": the previous note's gate_time, its two bytes or-ed (0 for a legato
 # note)
-local music_tick 42F7 t2 previous_gate_bits
+local music_play_note 42F7 t2 previous_gate_bits
 # set_note_gate 4933 "rlca; jp nc,$4938": gate before this turn's rotation, whose top bit says whether the halved time
 # left is added in
 local set_note_gate 4933 t1 unrotated_ratio
-# set_music_volume 494B-494E "ld a,($F3CB); add a,c": the music's volume plus fade_attenuation, 7F at most (494F "jp p")
-local set_music_volume 494E t3 faded_volume
+# set_music_attenuation 494B-494E "ld a,($F3CB); add a,c": the music's volume plus fade_attenuation, 7F at most (494F "jp p")
+local set_music_attenuation 494E t3 faded_attenuation
 # check_rom 09E6-09ED "ld a,l; exx; ld c,a; exx; ld a,h; exx; ld b,a; exx" (the C's BOARD_ORIGINAL(check_rom)): the sum
 # in HL while its low byte goes to program_rom_sum's (BC'), sample_rom_2_sum (HL') held while the main set is back, the
 # sum again while its high byte goes over (then 09EE "ld de,$072E; sbc hl,de": the one checked), sample_rom_2_sum back
@@ -3410,5 +3424,249 @@ local sound_command 007D t1 sound_failures_back
 # (0254/0313 "push ix" ... "pop hl", 025B/031A "push hl" ... "pop ix"; 019F/01A6, 02B3/02BA the same)
 local sound_command 0254,025B,0313,031A s2 channel_copy
 local start_sound 019F,01A6,02B3,02BA s2 channel_copy
-# music_tick: the flags kept while the note is set up (42FA "push af"), their legato bit read after
-local music_tick 42FA s2 saved_flags
+# music_play_note: the flags kept while the note is set up (42FA "push af"), their legato bit read after
+local music_play_note 42FA s2 was_legato
+
+# ======== the game's sound layer ========
+# The game's C (src/sound) has neither the sound chips nor the Z80's time in it: these lines say which runs of the
+# program are one call of the layer that plays them (runtime/include/sound/layer.h, runtime/src/sound_synth.c, sound_sampler.c), with what
+# musical values. tools/core/z80/events.py explains each kind of line; tools/decompile_sound.py --timed writes the C with
+# the registers and the cycles, which only the reference tools build. A voice is its record's chip_channel (+40): 0 to 7 the
+# YM2151's, which the synthesizer plays, 8 to 11 the K053260's, which the sampler does.
+event_writer write_fm_channel_register write_fm_register
+
+# the synthesizer: a patch's 25 bytes but for its levels (0C76-0D2B: the connection, then per operator the detune and
+# multiple, attack, decays and release; update_volume follows with the levels), an operator's level, the pitch as the chip
+# takes it (note_codes' key code and the 64ths of a semitone in the high 6 bits), the keys
+event_first 0C76-0D2B synth_instrument voice=[ix+40]@0C76 patch=FM_PATCH(hl)@0C76
+# (the operators by their order in the chip's registers: 0 M1, 1 M2, 2 C1, 3 C2, for the register 60 to 78 of each)
+event_set 0D8D c 0
+event_set 0D95 c 1
+event_set 0D9D c 2
+event_set 0DA5 c 3
+event_param write_operator_level bc operator_number
+event 0DB4-0DB8 synth_level voice=[ix+40]@<0DB4 operator=c@<0DB4 attenuation=a@<0DB4
+event 0DFD-0E10 synth_pitch voice=[ix+40]@0DFD key_code=c@0E0A fraction=l@0DFD
+event 0E83-0E8B synth_key_on voice=[ix+40]@0E83
+event 0EC6-0ECC synth_key_off voice=[ix+40]@0EC6
+event 0EE5-0F01 synth_fast_release voice=[ix+40]@0EE5
+event 0F0C-0F2C synth_release_rates voice=[ix+40]@0F0C m1=[ix+4B]@0F0C c1=[ix+4C]@0F0C m2=[ix+4D]@0F0C c2=[ix+4E]@0F0C
+# ... its LFO, the outputs with the connection, and the noise
+event_whole 0F2C-0F34 synth_vibrato_depth depth=a
+event_whole 0F34-0F3C synth_tremolo_depth depth=a
+event 0F52-0F58 synth_lfo_sensitivity voice=[ix+40]@0F52 sensitivity=a@0F52
+event 0F6A-0F70 synth_lfo_sensitivity voice=[ix+40]@0F6A sensitivity=a@0F6A
+event_whole 0F70-0F76 synth_lfo_frequency frequency=a
+event_whole 0F76-0F7C synth_lfo_waveform waveform=a
+event 0F92-0F98 synth_connection voice=[ix+40]@0F92 connection=a@0F92
+event 0FEB-0FF2 synth_noise_off
+event 0FFB-1000 synth_noise_on frequency=c@0FFB
+
+# the sampler: a voice stopped (its bit of the key register off), its sample by number (the 7 bytes of samples' record into
+# the voice's registers, and the KADPCM bit, which says how the sample's bytes are packed: the game's are sounds already),
+# its volume (0 to 7F), its pitch, started from the sample's beginning (off, then on after the wait for the NMI), its pan
+event_store 0D4E 0DE6 0E77 0E79    # through the voice's registers, pcm.registers
+event 0D37-0D3A sample_stop voice=[ix+40]@0D37
+event 0D3B-0D50 sample_choose voice=[ix+40]@0D3B sample=SAMPLE(hl)@0D44
+event_quiet 0D61-0D64
+event 0DE6-0DE8 sample_volume voice=[ix+40]@0DE6 volume=a@0DE6
+event 0E71-0E7B sample_pitch voice=[ix+40]@0E71 pitch=de@0E71
+event_first 0E9B-0EB7 sample_start voice=[ix+40]@0E9B
+event 0FA5-0FB8 sample_pan voice=11 pan=c@<0FA5
+event 0FB8-0FC5 sample_pan voice=10 pan=c@0FB8
+event 0FC5-0FD8 sample_pan voice=9 pan=c@<0FC5
+event 0FD8-0FE5 sample_pan voice=8 pan=c@0FD8
+
+# ... and all four off, their registers cleared, at the program's start (the synthesizer's it stops one by one)
+event 0A08-0A4D sampler_reset
+
+# what is no chip's sound: the ports between the two processors (FC00 the command and FC01 its argument, FC02 the answer),
+# which voices of the K053260 play (FC29), and the bank of the songs' data (FE00)
+event_port FC00 sound_request
+event_port FC01 sound_request_argument
+event_port FC02 sound_answer
+event_port FC29 samples_playing
+event_port FE00 select_song_bank
+event_window take_request
+
+# ... and what only the Z80's time needed: the wait for the YM2151's timer at the main loop's top (the game's schedule calls
+# a pass when it is due), the timer started again, the wait of a failed self test, the end of the NMI's handler
+event_timed 0B3D-0B44
+event_timed 0B28-0B34
+event_time restart_pass_timer nmi_return
+# sound_command 0068 "ld bc,($F000)", 0071 "ld bc,($FC00)": the command in C, its argument in B; 04CE, 04DF "exx; ld a,c" and
+# "ld a,b": the halves of the program's sum
+local   sound_command 0068 t1 held_request
+local   sound_command 0071 t1 request
+local   sound_command 0068,0071 b argument
+local   sound_command 0068,0071 c command
+local   sound_command 04CE c sum_low
+local   sound_command 04DF b sum_high
+
+# ======== what each datum sound.h declares holds (decompiler/data_comments.py) ========
+describe program_rom_sum the bytes of the program's ROMs added up by the self test; commands 0xF2 and 0xF3 answer its low and high byte
+describe sample_rom_1_sum the bytes of the first sample ROM added up by the sample test; commands 0xF4 and 0xF5 answer its low and high byte; 37803 when good
+describe sample_rom_2_sum the bytes of the second sample ROM added up by the sample test; commands 0xF6 and 0xF7 answer its low and high byte; 42405 when good
+describe self_test_failures what the sound self test found wrong: bit 0 the work RAM (then only 0xF0 to 0xF7, 0xFE and 0xFF are answered), 1 the program, 2 and 3 the sample ROMs
+describe struct.fm_patch an instrument of the FM chip: how its four operators join, then six bytes for each of them; load_patch puts it on a channel
+describe fm_patch.connection how the operators join (bits 0-2), how much M1 feeds itself (bits 3-5), and in bits 6-7 the sides it sounds on, which set_pan rewrites
+describe fm_patch.m1_detune_multiple M1's pitch: bits 0-3 the multiple of the note's frequency, bits 4-6 a small detune up or down
+describe fm_patch.m1_total_level how much is taken off M1, 0 to 127, 3/4 dB each; the channel keeps it and adds its own attenuation to it when M1 is heard
+describe fm_patch.m1_attack how M1 rises: the rate in bits 0-4, and in bits 6-7 how much faster its envelope runs on high notes
+describe fm_patch.m1_decay_1 bits 0-4: how fast M1 falls from the top to its sustain level
+describe fm_patch.m1_decay_2 how fast M1 goes on falling from the sustain level (bits 0-4), and in bits 6-7 a pitch shift of 0, 6, 7.8 or 9.5 semitones
+describe fm_patch.m1_release M1's sustain level (bits 4-7) and how fast it dies on key off (bits 0-3); load_patch keeps a copy in the channel
+describe fm_patch.c1_detune_multiple C1's pitch: bits 0-3 the multiple of the note's frequency, bits 4-6 a small detune up or down
+describe fm_patch.c1_total_level how much is taken off C1, 0 to 127, 3/4 dB each; the channel keeps it and adds its own attenuation to it when C1 is heard
+describe fm_patch.c1_attack how C1 rises: the rate in bits 0-4, and in bits 6-7 how much faster its envelope runs on high notes
+describe fm_patch.c1_decay_1 bits 0-4: how fast C1 falls from the top to its sustain level
+describe fm_patch.c1_decay_2 how fast C1 goes on falling from the sustain level (bits 0-4), and in bits 6-7 a pitch shift of 0, 6, 7.8 or 9.5 semitones
+describe fm_patch.c1_release C1's sustain level (bits 4-7) and how fast it dies on key off (bits 0-3); load_patch keeps a copy in the channel
+describe fm_patch.m2_detune_multiple M2's pitch: bits 0-3 the multiple of the note's frequency, bits 4-6 a small detune up or down
+describe fm_patch.m2_total_level how much is taken off M2, 0 to 127, 3/4 dB each; the channel keeps it and adds its own attenuation to it when M2 is heard
+describe fm_patch.m2_attack how M2 rises: the rate in bits 0-4, and in bits 6-7 how much faster its envelope runs on high notes
+describe fm_patch.m2_decay_1 bits 0-4: how fast M2 falls from the top to its sustain level
+describe fm_patch.m2_decay_2 how fast M2 goes on falling from the sustain level (bits 0-4), and in bits 6-7 a pitch shift of 0, 6, 7.8 or 9.5 semitones
+describe fm_patch.m2_release M2's sustain level (bits 4-7) and how fast it dies on key off (bits 0-3); load_patch keeps a copy in the channel
+describe fm_patch.c2_detune_multiple C2's pitch: bits 0-3 the multiple of the note's frequency, bits 4-6 a small detune up or down
+describe fm_patch.c2_total_level how much is taken off C2, 0 to 127, 3/4 dB each; the channel keeps it and adds its own attenuation to it, as C2 is always heard
+describe fm_patch.c2_attack how C2 rises: the rate in bits 0-4, and in bits 6-7 how much faster its envelope runs on high notes
+describe fm_patch.c2_decay_1 bits 0-4: how fast C2 falls from the top to its sustain level
+describe fm_patch.c2_decay_2 how fast C2 goes on falling from the sustain level (bits 0-4), and in bits 6-7 a pitch shift of 0, 6, 7.8 or 9.5 semitones
+describe fm_patch.c2_release C2's sustain level (bits 4-7) and how fast it dies on key off (bits 0-3); load_patch keeps a copy in the channel
+describe struct.pcm_patch an instrument of the sampled channels: which sample, how much quieter, and how fast it dies once keyed off
+describe pcm_patch.sample which of the samples it plays, a number of the samples' table
+describe pcm_patch.level how much is taken off the channel's volume for this instrument, 0 to 127
+describe pcm_patch.decay_step added to the channel's decay at each of its turns, one pass in 16, once keyed off, until 127, silent; 0 lets the sample play out
+describe struct.sample one of the 163 samples: how fast it plays, what is heard, and how the original packs it
+describe sample.pitch the pitch the voice starts at: 3579545 / (0x1000 - pitch) values a second; a note or an effect may set another
+describe sample.kadpcm whether the original has its data packed as KADPCM, two values a byte: the voice's bit in pcm_modes
+describe sample.levels its values one after another, signed; NULL where there is no sample of that number
+describe sample.count how many values it has
+describe struct.effect_level one of the 7 places across the stereo picture for effect 0x7F: the pan and the attenuation the channel takes there
+describe effect_level.pan where the voice sounds, 1 the left to 7 the right
+describe effect_level.attenuation how much is taken off the voice: 0 the loudest, 127 silent
+describe struct.song a song: a track for each channel, and the bytes all of them are in
+describe song.data the tracks' bytes, notes and commands; a command that goes on somewhere else says where as a position here
+describe song.tracks where each channel's track starts in the data
+describe struct.channel one of the 12 channels, 8 on the FM chip and 4 sampled: its music's track, the sound it plays, the routine that runs it and its counters
+describe channel.count the first counter of the running effect or drum: passes before it goes on or times a step still plays
+describe channel.timer the second counter of the running effect or drum, mostly the passes left of the step that plays
+describe channel.passes passes left of a long part of the running effect or drum, up to 6144; its low bits are what makes some of them trill
+describe channel.rounds how many more times an effect plays its whole run of steps; some effects clear it and never read it
+describe channel.pitch the pitch the running effect or drum moves: 64ths of a semitone on an FM channel, the chip's own pitch value on a sampled one
+describe channel.pitch_fraction what the pitch has over its last unit, in 256ths, while FM effects 13 and 14 rise
+describe channel.pitch_step added to the pitch of drum 4 of FM kit 2 each pass; a random size, its sign turns the wandering
+describe channel.random_index which of random_numbers drum 4 of FM kit 2 takes next, one on each time; 0 as it starts
+describe channel.effect_attenuation how much the running effect takes off by now: the FM ones more at each round, the sampled ones as they fade in or out
+describe channel.noise_frequency the frequency of the noise of the unused effects 0x3C, which raises it from 0 to 31, and 0x3D, which lowers it from 10 to 0
+describe channel.pan where sampled effect 54 sounds, from 6 down to 2, one step to the left each time
+describe channel.position where command 0x7F puts its effect's sound, in the low 3 bits: 0 stops it, 1 to 7 from the right to the left
+describe channel.next_pitch the next pitch of FM effect 08's list
+describe channel.notes what comes next in the notes of sampled effects 40 to 42: a pitch, its passes or the rest's
+describe channel.song the music the channel's track is of, its command 80 to AF; 0 no track
+describe channel.music_priority the priority the track gives the music: its note takes the channel only when this is not below what plays there
+describe channel.drum_kit 0 the track's notes are notes; else the drum kit it chose, and each note runs one of the kit's routines
+describe channel.tempo added to the channel's time at each of its music turns, one pass in 8; when time runs over, the next steps of the track are read
+describe channel.gate the last part of each note, in 256ths, that it is keyed off for; 0 legato: no key off, and the next note is not keyed again
+describe channel.octave what the track's octave adds to a note's number, in semitones: 12 for each, set by the bytes 1 to 15
+describe channel.detune added to the pitch of each note the track plays
+describe channel.music_attenuation how much is taken off the channel for the music, 0 the loudest; the fade between songs is added to it
+describe channel.music_pan the pan the track set, given back to the channel when a note takes it
+describe channel.fm_patch the instrument the track chose on an FM channel, which load_patch takes when a note takes the channel; NULL before the first
+describe channel.pcm_patch the instrument the track chose on a sampled channel, which pcm_load_patch takes when a note takes the channel; NULL before the first
+describe channel.lfo_ramp passes between the steps by which a note's vibrato and tremolo grow after it starts; 0 none
+describe channel.envelope_count_1 how many times the first segment of a note's pitch envelope adds its step
+describe channel.envelope_step_1 what the first segment adds to the note's pitch each time, below 0 to go down
+describe channel.envelope_count_2 how many times the second segment of the pitch envelope adds its step
+describe channel.envelope_step_2 what the second segment adds to the note's pitch each time, below 0 to go down
+describe channel.envelope_count_3 how many times the third segment of the pitch envelope adds its step
+describe channel.envelope_step_3 what the third segment adds to the note's pitch each time, below 0 to go down
+describe channel.envelope_count_4 how many times the fourth segment of the pitch envelope adds its step
+describe channel.envelope_step_4 what the fourth segment adds to the note's pitch each time, below 0 to go down
+describe channel.envelope_period passes between two steps of the pitch envelope; 0 the pitch is left as the note set it
+describe channel.transposition what the instrument adds to a note's number on a sampled channel, in semitones; 0 on an FM one
+describe channel.drum_routines the list of the 16 routines of the drum kit the track chose; a note's low 4 bits pick one
+describe channel.envelope_timer passes left before the pitch envelope's next step; 0 none
+describe channel.envelope_count steps left of the segment of the pitch envelope that runs
+describe channel.note_pitch the pitch of the note that plays, which the envelope moves
+describe channel.lfo_ramp_timer passes left before a note's vibrato and tremolo grow by one step; 0 they grow no more
+describe channel.lfo_ramp_step the step the vibrato of the note has reached, 0 to 7; the tremolo takes half of it
+describe channel.jump_count times the track's counted jump has been read, until the count it names, when it is taken
+describe channel.loop_count times the track's loop has still to be played
+describe channel.loop_start where in the track the loop goes back to
+describe channel.loop_2_count times the second kind of loop, which may hold the first, has still to be played
+describe channel.loop_2_start where in the track the second loop goes back to
+describe channel.part_count times the part the track calls has still to be played
+describe channel.part_return where the track goes on after the part it calls
+describe channel.time counts up by the tempo; a step's length takes it back, and the next step is read as it runs over
+describe channel.gate_time the note is keyed off when time has no more than this left before it runs over; 0 the note is legato
+describe channel.track the next byte of the track to read
+describe channel.chip_channel which voice it drives: 0 to 7 of the FM chip, 8 to 11 the four sampled ones; set at the reset
+describe channel.sound what it plays: an effect's number (for command 0x3F's effects, the command's argument) or the music's song, 0x80 to 0xAF; 0 none
+describe channel.priority the priority of what it plays, 0 when free; a new sound takes the channel only if its own is not below it
+describe channel.handler the routine that runs it at each pass, a step of an effect, drum or note; channel_idle when there is nothing to do
+describe channel.attenuation how much is taken off what it plays, 0 the loudest, 127 silent
+describe channel.connection an FM channel's copy of its instrument's connection byte; set_pan changes its two side bits
+describe channel.m1_total_level M1's total level as the FM channel's instrument has it; update_volume adds the channel's attenuation when M1 is heard
+describe channel.c1_total_level C1's total level as the FM channel's instrument has it; update_volume adds the channel's attenuation when C1 is heard
+describe channel.m2_total_level M2's total level as the FM channel's instrument has it; update_volume adds the channel's attenuation when M2 is heard
+describe channel.c2_total_level C2's total level as the FM channel's instrument has it; update_volume adds the channel's attenuation to it
+describe channel.m1_release M1's release byte of the instrument; only restore_release, which nothing calls, reads it
+describe channel.c1_release C1's release byte of the instrument; only restore_release, which nothing calls, reads it
+describe channel.m2_release M2's release byte of the instrument; only restore_release, which nothing calls, reads it
+describe channel.c2_release C2's release byte of the instrument; only restore_release, which nothing calls, reads it
+describe channel.lfo_sensitivity how much an FM channel takes of the vibrato (bits 4-6) and of the tremolo (bits 0-1)
+describe channel.level how much a sampled voice's instrument takes off its volume, 0 to 127
+describe channel.decay_step what the instrument adds to decay at each of a sampled channel's turns, one pass in 16, once keyed off
+describe channel.decay how much a sampled voice has faded since it was keyed off, up to 127, silent; 0 again at key on
+describe channel.key_mask every bit but the sampled voice's, to take it out of pcm_keys and pcm_keyed
+describe channel.key_bit the sampled voice's bit in pcm_keys, in pcm_keyed and in the voices still playing: 1, 2, 4 or 8
+describe channel.kadpcm_mask every bit but the sampled voice's, to clear it in pcm_modes before a new sample
+describe channel.kadpcm_bit the sampled voice's bit in pcm_modes, set when its sample is packed as KADPCM: 16, 32, 64 or 128
+describe struct.driver what the sound program keeps between one pass and the next: the channels, the sampled voices' switches and the fade between songs
+describe driver.held_command a command and its argument (the high byte) taken in the place of the game's; 0 none, and nothing sets it
+describe driver.command_held whether sound_main_loop has to take held_command, once; nothing sets it
+describe driver.channels the 12 channels, by FM_0 to PCM_3: the FM chip's 8 and the 4 sampled ones
+describe driver.pcm_keys the sampled voices that are switched on, a bit each from bit 0; one goes off only for a new sample or a new key on
+describe driver.pcm_modes the sampled voices whose sample is packed as KADPCM, a bit each from bit 4
+describe driver.pcm_pans_1 the pans of the first two sampled voices, 3 bits each, the first's the low ones
+describe driver.pcm_pans_2 the pans of the last two sampled voices, 3 bits each, the third's the low ones
+describe driver.pcm_keyed the sampled voices whose note is held, a bit each from bit 0: those left out fade by their instrument's decay_step
+describe driver.byte_pointer which of program_bytes next_pointer_byte gives next
+describe driver.fade 1 the music fades out; any other but 0 counts fade_hold down and does nothing else; 0 none
+describe driver.fade_attenuation how much the fade takes off the music by now: at 48 the next song starts, at 127 the music stops
+describe driver.fade_period passes between two steps of the fade: 8 before another song, 32 for command 0xFD
+describe driver.fade_timer passes left before the fade's next step
+describe driver.fade_next_song the song that starts when the fade gets to 48, 0x80 to 0xAF; 0 none
+describe driver.fade_hold passes left until a fade other than 1 ends; nothing starts one
+describe driver.pass_count counts the passes, round and round: its low 3 or 4 bits say which channel has its turn
+describe driver.command_f8_count how many times command 0xF8 has come; nothing reads it
+describe driver what the sound program knows of itself, for all its functions
+describe effect_priorities the priority of each FM effect, by its number less 1: it takes a channel only if what plays there is not above it
+describe effect_priorities_2 the priority of each sampled effect of command 0x3F, by its argument; 0 takes only a channel that plays nothing
+describe effect_priorities_40 the priority of each sampled effect 0x40 to 0x7F, by its number less 0x40; 0 takes only a channel that plays nothing
+describe unused_effect_priorities half the priority of each FM effect 0x3C to 0x3F, by its number less 0x3C (it is doubled as it is read); nothing sends them
+describe effect_levels the 7 places of effect 0x7F, by the number the game gives less 1: from the right to the left, the loudest in the middle
+describe fm_effect_08_pitches the pitches of FM effect 08's notes, in 64ths of a semitone; an entry from 0xFF00 up ends them
+describe pcm_effect_40_notes sampled effect 40's notes, three numbers each: the pitch, the passes it is held and the passes of rest after it; a pitch 0 ends them
+describe pcm_effect_41_notes sampled effect 41's notes, as effect 40's
+describe pcm_effect_42_notes sampled effect 42's notes, as effect 40's
+describe random_numbers 256 bytes with no order to them, which drum 4 of FM kit 2 takes for random numbers, over and over (they are the original program's code)
+describe program_bytes 256 bytes of the original program's code, which next_pointer_byte gives one after another; nothing calls it
+describe carrier_masks by each of the 8 ways the FM operators join, which are heard and take the channel's attenuation: bit 7 M1, bit 6 M2, bit 5 C1, bit 4 C2
+describe note_codes the FM chip's note number for each semitone of its 8 octaves, 12 each; set_pitch reads it by the semitone of a pitch, which counts in 64ths
+describe fm_pitches the pitch of each note of an FM channel, in 64ths of a semitone, from FM_LOWEST_NOTE on; what is past its last one is in pcm_pitches
+describe pcm_pitches the pitch of each note of a sampled channel, as the voice takes it: 3579545 / (0x1000 - pitch) values a second; the first 13 are not such pitches but the FM notes' that follow fm_pitches, in 64ths of a semitone
+describe note_lengths how long a step of music lasts, by the high 4 bits of its byte: a negative count that add_note_length adds to the time the tempo counts up
+describe music_fm_instruments the 54 instruments the songs' FM tracks choose from, by the number the track gives
+describe music_pcm_instruments the 28 instruments the songs' sampled tracks choose from, by the number the track gives
+describe music_pcm_transpositions what each instrument shifts the notes of a sampled channel, by the instrument's number, two for each semitone
+describe samples the 163 samples, by the number an instrument gives
+describe songs the 48 songs, 80 to AF, by the number less FIRST_SONG
+describe effect_handlers the first step of each FM effect, 01 to 38, by its number less 1: start_sound leaves it as the handler of the channel it takes
+describe effect_handlers_2 the first step of each sampled effect that command 0x3F starts, by the command's argument, 0 to 59
+describe effect_handlers_40 the first step of each sampled effect 0x40 to 0x7F, by its number less 0x40
+describe unused_effect_handlers the first step of the FM effects 0x3C to 0x3F, by the number less 0x3C, on the last FM channel; no command the game sends reaches them
+describe fm_drum_kits the first step of each drum of the two FM kits, by the kit less 1 and the low 4 bits of the note; 0 is no drum
+describe pcm_drum_kits the first step of each drum of the 11 sampled kits, by the kit less 1 and the low 4 bits of the note; 0 is no drum

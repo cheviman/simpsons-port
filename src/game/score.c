@@ -3,127 +3,71 @@
  *    Description: the players' scores and the high score table
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Adds score_additions' entry B (BCD) to the score at X. */
-void add_score(uint16_t score, uint8_t addition)
+/* Adds an entry of score_additions, picked by addition, to a player's score, which goes round at 10000. */
+void add_score(uint16_t *score, uint8_t addition)
 {
-	uint32_t carry = 0, half_carry = 0;
-	uint8_t addition_low = 0, high = 0, low_sum = 0;
-	uint16_t score_addition = 0;
-	uint8_t low = 0, score_low = 0, low_binary_sum = 0, low_digits = 0, score_high = 0, high_binary_sum = 0;
-
-	score_addition = score_additions_ADDRESS + (int8_t)((uint32_t)addition << 1);
-	low = SCORE_ADDITION(score_addition)->low;
-	addition_low = low;
-	score_low = mem_read8(score + 1u);
-	low_binary_sum = addition_low + score_low;
-	half_carry = ((addition_low ^ score_low ^ low_binary_sum) >> 4) & 1u;
-	carry = (uint8_t)(addition_low + score_low) < addition_low;
-	low_sum = low_binary_sum;
-	low_digits = konami_daa(low_sum, half_carry, carry);
-	carry = konami_daa_carry(low_sum, half_carry, carry);
-	mem_write8(score + 1u, low_digits);
-	high = SCORE_ADDITION(score_addition)->high;
-	score_high = mem_read8(score);
-	high_binary_sum = high + score_high + carry;
-	half_carry = ((high ^ score_high ^ high_binary_sum) >> 4) & 1u;
-	carry = konami_carry_add8(high, score_high, carry);
-	mem_write8(score, konami_daa(high_binary_sum, half_carry, carry));
+	*score = (*score + 100 * two_digits(score_additions[addition].high) + two_digits(score_additions[addition].low)) % 10000;
 }
 
-/* Finds the place of the score D in the high score table (A, 0-9; carry when it gets in). */
-void high_score_rank(uint16_t *p_score, uint32_t *p_in_high_scores)
+/* Finds the place of a score in the high score table (high_score_place_found, 0 to 9). True when it gets
+   in. */
+bool high_score_rank(uint16_t score)
 {
-	uint16_t score = (uint16_t)*p_score;
-	uint32_t in_high_scores = *p_in_high_scores;
-	uint8_t score_low_byte = 0;
-	uint16_t high_score_address = 0;
-	uint16_t score_compared = 0;
-
-	ranked_score = score;
-	high_score_address = high_scores_ADDRESS + 0x3u;
-	high_score_place_found = 0u;
+	game.high_score_place_found = 0;
 	for (;;)
 	{
-		score_compared = ranked_score;
-		score_low_byte = (uint8_t)score_compared;
-		if (mem_read16(high_score_address) <= (uint16_t)(((uint32_t)(score_compared >> 8) << 8) | (score_low_byte & 0xFFu)))
-		{
-			in_high_scores = 1u;
-			score = (score_low_byte & 0xFFu) | ((uint32_t)high_score_place_found << 8);
-			break;
-		}
-		high_score_address += 8u;
-		high_score_place_found++;
-		if (high_score_place_found == 0xAu)
-		{
-			in_high_scores = 0u;
-			score = (score_low_byte & 0xFFu) | ((uint32_t)high_score_place_found << 8);
-			break;
-		}
+		if (game_high_scores[game.high_score_place_found].score <= score)
+			return true;
+		if (++game.high_score_place_found == 10)
+			return false;
 	}
-	*p_score = score;
-	*p_in_high_scores = in_high_scores;
 }
 
-/* Puts the initials and score at 48F0 into the high score table at place A, moving the lower ones down. */
-uint16_t CONSOLE_ORIGINAL(insert_high_score)(uint16_t place)
+/* Puts the new high score, initials and points, into the high score table at place, moving the lower
+   ones down. */
+void CONSOLE_ORIGINAL(insert_high_score)(int8_t place)
 {
-	uint8_t insert_place = 0;
-	uint16_t new_entry = 0, record_place = 0;
-	uint8_t moved_place = 0, words_left = 0, words_left_2 = 0;
-	uint16_t moved_word = 0, word_place = 0, entry_word_place = 0, entry_word = 0, word_place_2 = 0;
+	int8_t high_score_moved_place = 9;
+	struct high_score_record *record = &game_high_scores[9];
 
-	new_high_score_place = place >> 8;
-	high_score_moved_place = 9u;
-	record_place = high_scores_ADDRESS + 0x48u;
-	for (;;)
+	while (place != high_score_moved_place)
 	{
-		insert_place = new_high_score_place;
-		if (insert_place == high_score_moved_place)
-			break;
-		moved_place = high_score_moved_place - 1u;
-		high_score_moved_place = moved_place;
-		if ((int8_t)moved_place < 0)
-		{
-			place = (place & 0xFFu) | ((uint32_t)insert_place << 8);
-			return place;
-		}
-		high_score_words_left = 4u;
-		do
-		{
-			moved_word = mem_read16(record_place - 8u);
-			place = moved_word;
-			word_place = record_place;
-			record_place = word_place + 2u;
-			mem_write16(word_place, ((uint32_t)(moved_word >> 8) << 8) | (place & 0xFFu));
-			words_left = high_score_words_left;
-			high_score_words_left = words_left - 1u;
-		} while (words_left != 1u);
-		record_place -= 0x10u;
+		high_score_moved_place--;
+		if (high_score_moved_place < 0)
+			return;
+		*record = record[-1];
+		record--;
 	}
-	high_score_words_left = 3u;
-	new_entry = new_high_score_ADDRESS;
-	do
+	record->initials[0] = game.new_high_score_initial_1;
+	record->initials[1] = game.new_high_score_initial_2;
+	record->initials[2] = game.new_high_score_initial_3;
+	record->score = game.new_high_score_points;
+	record->icon = game.new_high_score_player;
+}
+
+/* What one that is beaten gives, by its entry of score_additions: its own, or the same for all. */
+uint8_t points_of_its_own(uint8_t points)
+{
+	return game_rules.score_by_enemy ? points : 1;
+}
+
+/* Fills the high score table with the scores it has as the game leaves the factory. */
+void high_scores_to_factory(void)
+{
+	for (uint8_t place = 0; place < HIGH_SCORES; place++)
 	{
-		entry_word_place = new_entry;
-		new_entry = entry_word_place + 2u;
-		entry_word = mem_read16(entry_word_place);
-		place = entry_word;
-		insert_place = (uint8_t)(entry_word >> 8);
-		word_place_2 = record_place;
-		record_place = word_place_2 + 2u;
-		mem_write16(word_place_2, ((uint32_t)insert_place << 8) | (place & 0xFFu));
-		words_left_2 = high_score_words_left;
-		high_score_words_left = words_left_2 - 1u;
-	} while (words_left_2 != 1u);
-	place = (place & 0xFFu) | ((uint32_t)insert_place << 8);
-	return place;
+		const uint8_t *record = &default_high_scores[8 * place];
+
+		memcpy(game_high_scores[place].initials, record, 3);
+		game_high_scores[place].score = 100 * two_digits(record[3]) + two_digits(record[4]);
+		game_high_scores[place].icon = record[5];
+	}
 }

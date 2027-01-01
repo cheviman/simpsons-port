@@ -18,9 +18,10 @@ simpsons-arcade-macos-universal.zip The Simpsons Arcade Game.
 
 What you need
 -------------
-simpsons.zip, MAME's ROM set of The Simpsons (4 Players World, set 1), as MAME has it: only that set (the
-other sets, 2 Players, Japan, Asia, have program ROMs of their own, which the game refuses). The set packed
-by 7-Zip, simpsons.7z, works as well. Put it beside the games, or drop it on the game's window when it asks
+simpsons.zip, MAME's ROM set of The Simpsons (4 Players World, set 1), as MAME has it. The set packed
+by 7-Zip, simpsons.7z, works as well. Optional, for OPTIONS > VERSION > JAPAN in The Simpsons Mr. Plow
+Edition: simpsons2pj.zip (2 Players Japan) too, in the same place or dropped on that game's window. The
+other sets (2 Players World, Asia) are refused. Put it beside the games, or drop it on the game's window when it asks
 for it; a folder rom beside the games with the set's files (or simpsons.zip) in it works too. A shortcut or
 a launcher can name it instead: --game PATH (the .zip, the .7z, or its folder); --prepare takes the
 graphics and sounds out of it with no window and ends. Keep the games' pictures (font.bmp, input_prompts.bmp,
@@ -44,8 +45,9 @@ Steam meanwhile and starting it again), so they show in Game Mode. uninstall.sh 
 saves stay.
 
 What the games keep goes in the same folder as simpsons.assets: controls.ini (each player's keys and
-buttons, both games), simpsons.ini (The Simpsons' OPTIONS, each one explained in it), simpsons.nv (The
-Simpsons Arcade Game's EEPROM: the test mode's settings), and the logs of the last three runs when the
+buttons, both games), simpsons.ini (The Simpsons' OPTIONS, each one explained in it), simpsons-arcade.ini
+(The Simpsons Arcade Game's test mode settings; an older version's simpsons.nv is read once into it), the
+high scores and the saved state (JAPAN's apart, simpsons-japan.*), and the logs of the last three runs when the
 games were started with nowhere else for them to go (from Explorer, Steam or a launcher, not a terminal):
 simpsons.log and simpsons-arcade.log, the runs before as .1.log and .2.log. On Linux and macOS a file
 portable.txt beside the games (beside the .app) keeps all of it in this folder instead.
@@ -78,7 +80,8 @@ LIFE), MULTIPLAYER (up to four devices of your local network in one game: one HO
 others JOIN it, the host's START begins it; the host's CREDITS: ON, OPTIONS' continues, or FREE
 PLAY, as many continues as you like), INTRO (the story before stage 1; it plays by itself
 when the menu is left alone half a minute, START skips its scenes), OPTIONS (each player's
-CONTROLS; MENU BUTTONS, A B for a controller's A and B in the menus whatever CONTROLS binds; the cabinet's DIFFICULTY, LIVES, DEMO SOUND and SCREEN, and ARCADE's CONTINUES; VIDEO:
+CONTROLS; MENU BUTTONS, A B for a controller's A and B in the menus whatever CONTROLS binds;
+VIBRATION, the controllers'; VERSION, WORLD or JAPAN; the cabinet's DIFFICULTY, LIVES, DEMO SOUND and SCREEN, and ARCADE's CONTINUES; VIDEO:
 the window's size, full screen, the pixels, INTEGER SCALE, WIDE, VSYNC, FPS; the VOLUME; SOUND MONO
 or STEREO; kept in simpsons.ini), EXIT. In a game, START brings in another player; Escape, a controller's Back or START
 of a player in the game pauses it (CONTINUE, SAVE STATE, LOAD STATE, RESTART, QUIT GAME), but in a

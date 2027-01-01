@@ -56,7 +56,6 @@
 #include "console_internal.h"
 
 #include "game.h"
-#include "simpsons/machine.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,12 +71,8 @@
 #define FULL_HEALTH         0x28u      /* a player's vitality, full (player_join, player_run) */
 #define ENEMIES_FIRST       14         /* the enemies' list, 4F80: objects 14-21 (run_enemies) */
 #define ENEMIES_LAST        21
-#define PLAYERS_FIRST       OBJECT_ADDRESS(0)    /* the players' objects and their partners: 4A40-4D3F */
-#define PLAYERS_END         OBJECT_ADDRESS(8)
+#define PLAYERS_OBJECTS     8          /* the players' objects and their second sprites: the first ones */
 #define FRANK_PLAYERS       4u         /* the players FRANK GRIMES LIFE's game counts */
-
-/* The lives of 'slot' (its player values, 49D0 + 8 x the slot: the lives' byte, 49D1) */
-#define SLOT_LIVES(slot)    RAM8(player_variables_ADDRESS + 1u + 8u * (uint32_t)(slot))
 
 /* ---- BOSS RUSH's bosses ---- */
 
@@ -128,12 +123,12 @@ static bool debug_uncovered;
 
 static bool slot_playing(int slot)
 {
-	return (players_playing & (1u << slot)) != 0u;
+	return (game.players_playing & (1u << slot)) != 0u;
 }
 
 static bool playing(void)
 {
-	return console.page == PAGE_GAME && game_mode == GAME_MODE_GAME && !console.quitting_game;
+	return console.page == PAGE_GAME && game.game_mode == GAME_MODE_GAME && !console.quitting_game;
 }
 
 static int mode_continues(void)
@@ -205,8 +200,8 @@ bool modes_choice_made(void)
 /* (the intro's game showing its story: not before it, the start and the choice under black) */
 static bool intro_story(void)
 {
-	return console.page == PAGE_GAME && game_mode == GAME_MODE_GAME && mode_phase == PHASE_STEPS
-		&& game_step == STEP_STORY_1;
+	return console.page == PAGE_GAME && game.game_mode == GAME_MODE_GAME && game.mode_phase == PHASE_STEPS
+		&& game.game_step == STEP_STORY_1;
 }
 
 static bool intro_frame(void)
@@ -214,7 +209,7 @@ static bool intro_frame(void)
 	const bool leaving = console.pressed != 0;
 
 	console.pressed = 0;
-	if (leaving || (mode_phase == PHASE_STEPS && game_step >= STEP_FIRST_STAGE))
+	if (leaving || (game.mode_phase == PHASE_STEPS && game.game_step >= STEP_FIRST_STAGE))
 	{
 		intro_left = leaving;
 		console_end_game();
@@ -246,8 +241,8 @@ bool console_player_may_join(int player)
 void count_players_in_game(void)
 {
 	original_count_players_in_game();
-	if (console.mode == MODE_FRANK_GRIMES && console.page == PAGE_GAME && player_count < FRANK_PLAYERS)
-		player_count = FRANK_PLAYERS;
+	if (console.mode == MODE_FRANK_GRIMES && console.page == PAGE_GAME && game.player_count < FRANK_PLAYERS)
+		game.player_count = FRANK_PLAYERS;
 }
 
 /* ---- BOSS RUSH ---- */
@@ -256,8 +251,8 @@ void count_players_in_game(void)
 static bool boss_in(void)
 {
 	for (int number = ENEMIES_FIRST; number <= ENEMIES_LAST; number++)
-		if (OBJECT(OBJECT_ADDRESS(number))->flags != 0u
-			&& (uint8_t)OBJECT(OBJECT_ADDRESS(number))->type == rush_bosses[rush_boss].type)
+		if (game.objects[number].flags != 0u
+			&& (uint8_t)game.objects[number].type == rush_bosses[rush_boss].type)
 			return true;    /* (the type a signed byte in struct object: the boss types from 80 on) */
 	return false;
 }
@@ -287,33 +282,24 @@ static void enemies_off(void)
 {
 	for (int number = ENEMIES_FIRST; number <= ENEMIES_LAST; number++)
 	{
-		const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
-		const uint16_t target = OBJECT(object)->target;
+		struct object *object = &game.objects[number];
+		const struct object *target = object->target;
 
-		if (OBJECT(object)->flags == 0u || step_boss((uint8_t)OBJECT(object)->type))
+		if (object->flags == 0u || step_boss((uint8_t)object->type))
 			continue;
-		if ((uint8_t)OBJECT(object)->type == TEACUP_GOON_TYPE)
+		if ((uint8_t)object->type == TEACUP_GOON_TYPE)
 		{
-			if (OBJECT(object)->state >= TEACUP_GOON_LANDED && OBJECT(object)->state < TEACUP_GOON_BEATEN)
+			if (object->state >= TEACUP_GOON_LANDED && object->state < TEACUP_GOON_BEATEN)
 			{
-				OBJECT(object)->points = NO_POINTS;    /* (no score for the crossing's: award_enemy_points passes
+				object->points = NO_POINTS;    /* (no score for the crossing's: award_enemy_points passes
 				                                          the beaten ones with bit 6) */
-				/* (in the riders' bank, as run_enemies calls it: the piece it sheds is read through the window; another
-				   bank's bytes put in a part of stage 5's cage instead, which never goes away: six of them filled the
-				   list, and the HURRY UP, with no slot of its own, took the Krusty balloon's: the players' issue 51) */
-				const uint8_t bank = window_bank;
-
-				window_bank = enemy_banks[TEACUP_GOON_TYPE];
-				set_lines(window_bank);
 				teacup_goon_beaten(object);
-				window_bank = bank;
-				set_lines(window_bank);
 			}
 			continue;
 		}
-		OBJECT(object)->flags = 0u;
-		if (target >= PLAYERS_FIRST && target < PLAYERS_END)
-			enemy_release_target(object, target);
+		object->flags = 0u;
+		if (target >= &game.objects[0] && target < &game.objects[PLAYERS_OBJECTS])
+			enemy_release_target(object);
 	}
 }
 
@@ -324,34 +310,34 @@ static void enemies_off(void)
 
 static bool crossing_play(void)
 {
-	if (game_step == rush_bosses[rush_boss].step)
-		return step_phase == rush_bosses[rush_boss].play_phase;
-	return game_step == FOREST_STEP && game_step == rush_bosses[rush_boss].enter_step && step_phase == FOREST_PLAY_PHASE;
+	if (game.game_step == rush_bosses[rush_boss].step)
+		return game.step_phase == rush_bosses[rush_boss].play_phase;
+	return game.game_step == FOREST_STEP && game.game_step == rush_bosses[rush_boss].enter_step && game.step_phase == FOREST_PLAY_PHASE;
 }
 
 static void crossing_begins(void)
 {
 	rush_crossing = true;
 	rush_frames = 0u;
-	rush_rank_frames = rank_frames;
-	rush_rank_time_step = rank_time_step;
+	rush_rank_frames = game.rank_frames;
+	rush_rank_time_step = game.rank_time_step;
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
-		rush_lives[slot] = SLOT_LIVES(slot);
+		rush_lives[slot] = (uint8_t)SLOT_LIVES(slot);
 }
 
 static void boss_rush_frame(void)
 {
-	if (mode_phase != PHASE_STEPS || rush_boss >= RUSH_BOSSES)
+	if (game.mode_phase != PHASE_STEPS || rush_boss >= RUSH_BOSSES)
 		return;
 	/* (the steps with no boss passed, at their first phase, to the next boss's: bonus 1, story 2, story 3, bonus 2,
 	   story 4) */
-	if (step_phase == 0u && game_step > STEP_STORY_1 && game_step < rush_bosses[rush_boss].enter_step)
+	if (game.step_phase == 0u && game.game_step > STEP_STORY_1 && game.game_step < rush_bosses[rush_boss].enter_step)
 	{
-		game_step = rush_bosses[rush_boss].enter_step;
-		step_subphase = 0u;
-		step_countdown = 0u;
+		game.game_step = rush_bosses[rush_boss].enter_step;
+		game.step_subphase = 0u;
+		game.step_countdown = 0u;
 	}
-	if (game_step == rush_bosses[rush_boss].step && step_phase > rush_bosses[rush_boss].play_phase)
+	if (game.game_step == rush_bosses[rush_boss].step && game.step_phase > rush_bosses[rush_boss].play_phase)
 	{
 		/* (beaten: the next one's crossing, the stage's end crossed too; after Smithers the game's own scene and
 		   the robot's entrance; after the robot the game's own end) */
@@ -367,7 +353,7 @@ static void boss_rush_frame(void)
 	if (rush_frames == 0u)
 		crossing_begins();
 	rush_frames++;
-	if (game_step == rush_bosses[rush_boss].step && step_phase == rush_bosses[rush_boss].play_phase && boss_in())
+	if (game.game_step == rush_bosses[rush_boss].step && game.step_phase == rush_bosses[rush_boss].play_phase && boss_in())
 	{
 		rush_crossing = false;    /* (he comes: the players' from his entrance) */
 		return;
@@ -379,19 +365,19 @@ static void boss_rush_frame(void)
 	}
 	if (crossing_play())
 		enemies_off();    /* (in a stage's play alone: the portraits and the stories have objects in that list) */
-	rank_frames = rush_rank_frames;
-	rank_time_step = rush_rank_time_step;
+	game.rank_frames = rush_rank_frames;
+	game.rank_time_step = rush_rank_time_step;
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
-		const uint16_t object = OBJECT_ADDRESS(2u * (uint32_t)slot);
+		struct object *object = PLAYER_OBJECT(slot);
 
 		if (!slot_playing(slot))
 			continue;
 		if (SLOT_LIVES(slot) < rush_lives[slot])
 			SLOT_LIVES(slot) = rush_lives[slot];
-		rush_lives[slot] = SLOT_LIVES(slot);    /* (a player in during the crossing: his) */
-		if (OBJECT(object)->flags != 0u && OBJECT(object)->vitality != 0u && OBJECT(object)->vitality < FULL_HEALTH)
-			OBJECT(object)->vitality = FULL_HEALTH;
+		rush_lives[slot] = (uint8_t)SLOT_LIVES(slot);    /* (a player in during the crossing: his) */
+		if (object->flags != 0u && object->vitality != 0u && object->vitality < FULL_HEALTH)
+			object->vitality = FULL_HEALTH;
 	}
 }
 
@@ -404,20 +390,20 @@ bool boss_rush_crossing(void)
    and the scenes, and through a stage's play the walk right */
 uint8_t modes_presses(int slot)
 {
-	const uint64_t frame = simpsons_board.frame;
+	const uint64_t frame = game_frame_number();
 	const uint64_t wander = (frame + (uint64_t)slot * (WANDER_EVERY / 4)) % WANDER_EVERY;
-	uint8_t controls = SIMPSONS_RIGHT;
+	uint8_t controls = CONTROL_RIGHT;
 
-	if (!boss_rush_crossing() || !slot_playing(slot) || mode_phase != PHASE_STEPS)
+	if (!boss_rush_crossing() || !slot_playing(slot) || game.mode_phase != PHASE_STEPS)
 		return 0u;
 	if (!crossing_play())
-		return frame % SKIP_EVERY < PRESS_FRAMES ? SIMPSONS_ATTACK : 0u;
+		return frame % SKIP_EVERY < PRESS_FRAMES ? CONTROL_ATTACK : 0u;
 	if (wander < WANDER_STEP)
-		controls |= SIMPSONS_DOWN;
+		controls |= CONTROL_DOWN;
 	else if (wander >= WANDER_EVERY / 2 && wander < WANDER_EVERY / 2 + WANDER_STEP)
-		controls |= SIMPSONS_UP;
+		controls |= CONTROL_UP;
 	if (frame % ATTACK_EVERY < PRESS_FRAMES)
-		controls |= SIMPSONS_ATTACK;
+		controls |= CONTROL_ATTACK;
 	return controls;
 }
 
@@ -427,15 +413,15 @@ uint8_t modes_presses(int slot)
    story stage 7 follows) ends the game: true when the game's frame is not to run (its end, at the next frame) */
 static bool bonus_games_frame(void)
 {
-	if (mode_phase != PHASE_STEPS)
+	if (game.mode_phase != PHASE_STEPS)
 		return false;
-	if (game_step == STEP_AFTER_BONUS_1 && step_phase == 0u)
+	if (game.game_step == STEP_AFTER_BONUS_1 && game.step_phase == 0u)
 	{
-		game_step = STEP_BONUS_2;
-		step_subphase = 0u;
-		step_countdown = 0u;
+		game.game_step = STEP_BONUS_2;
+		game.step_subphase = 0u;
+		game.step_countdown = 0u;
 	}
-	else if (game_step == STEP_BONUS_2 && step_phase == BONUS_2_END_PHASE)
+	else if (game.game_step == STEP_BONUS_2 && game.step_phase == BONUS_2_END_PHASE)
 	{
 		console_end_game();
 		return true;
@@ -462,14 +448,14 @@ static void debug_line(void)
 		return;
 	enemies[0] = 0;
 	for (int number = ENEMIES_FIRST; number <= ENEMIES_LAST && used + 4 < sizeof(enemies); number++)
-		if (OBJECT(OBJECT_ADDRESS(number))->flags != 0u)
+		if (game.objects[number].flags != 0u)
 			used += (size_t)snprintf(enemies + used, sizeof(enemies) - used, " %02X",
-				(unsigned)(uint8_t)OBJECT(OBJECT_ADDRESS(number))->type);
+				(unsigned)(uint8_t)game.objects[number].type);
 	fprintf(stderr, "modes %llu: mode %d page %d phase %u step %u/%u boss %d crossing %d frames %u camera %04X,%04X "
 		"rank %u difficulty %u players %u allowed %u lives %u %u %u %u enemies%s\n",
-		(unsigned long long)simpsons_board.frame, console.mode, console.page, (unsigned)mode_phase, (unsigned)game_step,
-		(unsigned)step_phase, rush_boss, rush_crossing, (unsigned)rush_frames, (unsigned)camera_x, (unsigned)camera_y,
-		(unsigned)rank, (unsigned)difficulty, (unsigned)player_count, (unsigned)io_read8(enemies_allowed),
+		(unsigned long long)game_frame_number(), console.mode, console.page, (unsigned)game.mode_phase, (unsigned)game.game_step,
+		(unsigned)game.step_phase, rush_boss, rush_crossing, (unsigned)rush_frames, (unsigned)game.camera_x, (unsigned)game.camera_y,
+		(unsigned)game.rank, (unsigned)game.difficulty, (unsigned)game.player_count, (unsigned)game.enemies_allowed,
 		(unsigned)SLOT_LIVES(0), (unsigned)SLOT_LIVES(1), (unsigned)SLOT_LIVES(2), (unsigned)SLOT_LIVES(3), enemies);
 }
 
@@ -481,13 +467,13 @@ bool modes_game_frame(void)
 		debug_line();    /* (any game's: the modes' counts against ARCADE's) */
 	if (console.mode == MODE_NONE || !playing())
 		return false;
-	if (ending_seen && mode_phase == PHASE_STEPS && game_step != STEP_ENDING)
+	if (ending_seen && game.mode_phase == PHASE_STEPS && game.game_step != STEP_ENDING)
 	{
 		/* (after the ending and the high scores the game would go round for the players still in: the menu) */
 		console_end_game();
 		return true;
 	}
-	if (mode_phase == PHASE_STEPS && game_step == STEP_ENDING)
+	if (game.mode_phase == PHASE_STEPS && game.game_step == STEP_ENDING)
 		ending_seen = true;
 	if (console.mode == MODE_BOSS_RUSH)
 		boss_rush_frame();
@@ -518,7 +504,7 @@ void modes_overlay(console_picture *frame)
 
 	if (!modes_covering() || debug_uncovered)
 		return;
-	draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SIMPSONS_VIDEO_HEIGHT,
+	draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SCREEN_HEIGHT,
 		0x000000u);
 	if (console.mode != MODE_BOSS_RUSH)
 		return;    /* (the intro's: black alone till its story) */
@@ -537,8 +523,8 @@ const char *modes_describe(void)
 
 	snprintf(text, sizeof(text), "mode %s%s, boss %d%s, player_count %u, rank %u, difficulty %u",
 		names[console.mode >= 0 && console.mode <= MODE_INTRO ? console.mode : 0],
-		modes_code_rules() ? " (code)" : "", rush_boss, rush_crossing ? " crossing" : "", (unsigned)player_count,
-		(unsigned)rank, (unsigned)difficulty);
+		modes_code_rules() ? " (code)" : "", rush_boss, rush_crossing ? " crossing" : "", (unsigned)game.player_count,
+		(unsigned)game.rank, (unsigned)game.difficulty);
 	return text;
 }
 
@@ -554,4 +540,5 @@ void modes_state(simpsons_state *state)
 	simpsons_state_bytes(state, &rush_rank_time_step, sizeof(rush_rank_time_step));
 	simpsons_state_bytes(state, rush_lives, sizeof(rush_lives));
 	simpsons_state_bytes(state, &ending_seen, sizeof(ending_seen));
+	simpsons_state_bytes(state, &intro_left, sizeof(intro_left));
 }

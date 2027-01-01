@@ -3,61 +3,42 @@
  *    Description: the continue
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
 /* The game's continue phase: the objects frozen, the players' handling and the continue screen */
 void game_continue_phase(void)
 {
-	uint32_t carry = 0;
-	uint16_t ignored16 = 0, ignored16_2 = 0, u = 0;
-
-	objects_frozen = 1u;
-	update_players(&ignored16, &u, &ignored16_2, &carry);
-	game_phase_check(u);
+	game.objects_frozen = true;
+	update_players();
+	game_phase_check();
 }
 
 /* By mode_phase: while the stages play, the check that someone still plays; in the continue phase, the
    continue screen */
-uint16_t game_phase_check(uint16_t u)
+void game_phase_check(void)
 {
-	uint16_t ignored16 = 0, ignored16_2 = 0, player = 0;
-
-	player = game_phase_checks_ADDRESS;
-	switch ((int8_t)(uint8_t)((uint32_t)mode_phase << 1))
+	switch (game.mode_phase)
 	{
-	case 0:
-	case 6:
-	case 8:
+	case GAME_START_PHASE:
+	case GAME_OVER_PHASE:
+	case NAME_ENTRY_PHASE:
 		game_phase_check_none();
-		return u;
-	case 2:
-		check_players_out(0u);
-		return u;
-	case 4:
-		continue_screen(&ignored16, &u, &ignored16_2);
-		return u;
-	case -12:
-		player_out(player, u);
-		return u;
-	case -10:
-	case -2:
-		player_join(player, u, 0u);
-		return u;
-	case -8:
-		player_playing(player, u, 0u);
-		return u;
-	case -6:
-		player_continue_countdown(player, u);
-		return u;
-	case -4:
-		player_game_over(player, u);
-		return u;
+		return;
+	case GAME_RUN_STEP:
+		check_players_out();
+		return;
+	case GAME_CONTINUE_PHASE:
+		continue_screen();
+		return;
+	case GAME_CHOOSING_PHASE:
+		check_seat_choosing();
+		return;
 	}
 	unreachable();
 }
@@ -69,249 +50,134 @@ void game_phase_check_none(void)
 
 /* When no player is playing any more: the continue's music, the stall object freed, the objects frozen
    and the game's continue phase */
-uint16_t check_players_out(uint8_t d)
+void check_players_out(void)
 {
-	uint8_t play_status = 0;
-	uint16_t command = 0, play_status_word = 0;
-
-	play_status = marge_play_status;
-	if (play_status != 2u)
+	if (game.play_statuses[0] == PLAY_STATUS_PLAYING || game.play_statuses[1] == PLAY_STATUS_PLAYING || game.play_statuses[2] == PLAY_STATUS_PLAYING || game.play_statuses[3] == PLAY_STATUS_PLAYING)
+		return;
+	if (!game_rules.later_fixes)
+		queue_sound_always(SOUND_STOP);
+	queue_sound_always(SONG_CONTINUE);
+	if (game.hurry_up_out)
 	{
-		play_status = homer_play_status;
-		if (play_status != 2u)
-		{
-			play_status = bart_play_status;
-			if (play_status != 2u)
-			{
-				play_status = lisa_play_status;
-				if (play_status == 2u)
-				{
-					play_status_word = (d & 0xFFu) | ((uint32_t)play_status << 8);
-					return play_status_word;
-				}
-				command = 0u;
-				queue_sound_always(command);
-				command = 0xA100u;
-				queue_sound_always(command);
-				if (hurry_up_out != 0u)
-				{
-					hurry_up_out = 0u;
-					mem_write8(hurry_up_object, 0u);
-				}
-				d = 0u;
-				hurry_up_frames = 0u;
-				objects_frozen = 1u;
-				play_status = 2u;
-				mode_phase = 2u;
-			}
-		}
+		game.hurry_up_out = false;
+		game.hurry_up_object->flags = OBJECT_FREE;
 	}
-	play_status_word = (d & 0xFFu) | ((uint32_t)play_status << 8);
-	return play_status_word;
+	game.hurry_up_frames = 0;
+	game.objects_frozen = true;
+	game.mode_phase = GAME_CONTINUE_PHASE;
 }
 
-/* A frame of the continue screen: CONTINUE and its count, a second each 60 frames or each press; a
-   player who joins resumes the game and its music; at 0 the waiting players are out and the game over
-   phase starts */
-void continue_screen(uint16_t *p_player, uint16_t *p_countdown_address, uint16_t *p_d)
+/* The continue screen's count is over: the players who still waited are out, and the game over begins with
+   its sounds and its song. */
+static void continue_time_over(void)
 {
-	uint16_t countdown_address = (uint16_t)*p_countdown_address;
-	uint8_t d = (uint8_t)*p_d;
-	uint32_t carry = 0, half_carry = 0;
-	uint8_t a = 0, b = 0, player_number = 0, seconds = 0, state = 0;
-	uint16_t command = 0, d_2 = 0, player = 0, player_vars = 0, x = 0;
-	uint8_t saved_player_number = 0;
-	uint8_t old_seconds = 0, seconds_sum = 0, record_state = 0, old_seconds_2 = 0, seconds_sum_2 = 0, record_state_2 = 0;
-	uint16_t countdown = 0, credit_given = 0, countdown_2 = 0, countdown_3 = 0;
+	struct player_values *player_vars = &game.player_variables[0];
 
-	b = (uint8_t)d;
-	if (marge_play_status == 2u || homer_play_status == 2u || bart_play_status == 2u || lisa_play_status == 2u)
+	for (uint8_t player_number = 0; player_number < 4; player_number++)
 	{
-		window_bank = 0x20u;
-		set_lines(window_bank);
+		if (player_vars->state == PLAYER_CONTINUE_COUNTDOWN)
+		{
+			const struct player *player_record = player_records[player_number];
+			struct player_counters *countdown = player_countdown_of(player_record);
+
+			countdown->seconds = 0;
+			countdown->frames = 0;
+			*player_credit_given_of(player_record) = 0;
+			player_vars->state = PLAYER_GAME_OVER;
+		}
+		player_vars = player_vars + 1;
+	}
+	queue_sound_always(SOUND_STOP);
+	queue_sound_always(SOUND_CONTINUE_OVER);
+	queue_sound_always(SONG_GAME_OVER);
+	game.continue_seconds = 0;
+	game.continue_player = 0;
+	game.mode_phase = GAME_OVER_PHASE;
+	game.game_step = 0;
+}
+
+/* No waiting player's own count is longer than the screen's. */
+static void continue_shorten_countdowns(void)
+{
+	struct player_values *player_vars = &game.player_variables[0];
+
+	for (uint8_t player_number = 0; player_number < 4; player_number++)
+	{
+		if (player_vars->state == PLAYER_CONTINUE_COUNTDOWN)
+		{
+			struct player_counters *countdown = player_countdown_of(player_records[player_number]);
+			uint8_t seconds = game.continue_seconds;
+
+			if (seconds <= countdown->seconds)
+			{
+				countdown->seconds = seconds;
+				countdown->frames = 0;
+			}
+		}
+		player_vars = player_vars + 1;
+	}
+}
+
+/* A frame of the continue screen: CONTINUE and its count, a second each 60 frames or each press of
+   attack; a player who joins resumes the game and its music; when the count goes below 0 the waiting
+   players are out and the game over phase starts */
+void continue_screen(void)
+{
+	if (game_rules.choose_character && (game.play_statuses[0] != PLAY_STATUS_OUT || game.play_statuses[1] != PLAY_STATUS_OUT))
+	{
 		continue_end();
 		resume_stage_music();
-		mode_phase = 1u;
-		objects_frozen = 0u;
-		clear_text_layer(&x, &d_2);
-		a = (uint8_t)(d_2 >> 8);
-		b = (uint8_t)d_2;
-		d_2 = ((uint32_t)(uint8_t)~a << 8) | b;
-		*p_player = x;
-		*p_d = d_2;
+		game.mode_phase = GAME_CHOOSING_PHASE;
+		clear_text_layer();
 		return;
 	}
-	saved_player_number = b;
-	window_bank = 0x20u;
-	set_lines(window_bank);
-	state = saved_player_number;
+	if (game.play_statuses[0] == PLAY_STATUS_PLAYING || game.play_statuses[1] == PLAY_STATUS_PLAYING || game.play_statuses[2] == PLAY_STATUS_PLAYING || game.play_statuses[3] == PLAY_STATUS_PLAYING)
+	{
+		continue_end();
+		resume_stage_music();
+		game.mode_phase = GAME_RUN_STEP;
+		game.objects_frozen = false;
+		clear_text_layer();
+		return;
+	}
 	continue_draw();
-	player = player_records[(int8_t)((uint8_t)((uint32_t)continue_player << 1)) / 2];
-	continue_frames++;
-	if (continue_frames == 0x3Cu)
+	if (++game.continue_frames == 60)
 	{
-		old_seconds = continue_seconds;
-		seconds_sum = 0x99u + old_seconds;
-		half_carry = ((0x99u ^ old_seconds ^ seconds_sum) >> 4) & 1u;
-		carry = (uint8_t)(0x99u + old_seconds) < 0x99u;
-		seconds = konami_daa(seconds_sum, half_carry, carry);
-		if (seconds == 0x99u)
+		if (game.continue_seconds == 0)
 		{
-			player_vars = player_variables_ADDRESS;
-			player_number = 0u;
-			do
-			{
-				record_state = PLAYER_VALUES(player_vars)->state;
-				if (record_state == 3u)
-				{
-					saved_player_number = player_number;
-					player = player_records[(int8_t)((uint8_t)((uint32_t)player_number << 1)) / 2];
-					countdown = PLAYER(player)->countdown;
-					countdown_address = countdown;
-					PLAYER_COUNTERS(countdown_address)->seconds = 0u;
-					PLAYER_COUNTERS(countdown_address)->frames = 0u;
-					credit_given = PLAYER(player)->credit_given;
-					mem_write8(credit_given, 0u);
-					PLAYER_VALUES(player_vars)->state = 4u;
-					player_number = saved_player_number;
-				}
-				player_vars += 8u;
-				player_number++;
-			} while (player_number != 4u);
-			command = 0u;
-			queue_sound_always(command);
-			command = 0x7F00u;
-			queue_sound_always(command);
-			command = 0x9200u;
-			queue_sound_always(command);
-			continue_seconds = 0u;
-			continue_player = 0u;
-			mode_phase = 3u;
-			game_step = 0u;
-			leftover_y = player_vars;
-			d_2 = 0x300u;
-			*p_player = player;
-			*p_countdown_address = countdown_address;
-			*p_d = d_2;
+			continue_time_over();
 			return;
 		}
-		continue_seconds = seconds;
-		continue_frames = 0u;
+		game.continue_seconds--;
+		game.continue_frames = 0;
 	}
-	if (((player_controls(2) | player_controls(6) | player_controls(10) | player_controls(14)) & 0x10u) == 0u)
+	uint8_t pressed = game.player_controls[0].pressed | game.player_controls[1].pressed | game.player_controls[2].pressed | game.player_controls[3].pressed;
+	if (game_rules.choose_character)
+		pressed = game.seats.inputs[0].pressed | game.seats.inputs[1].pressed;
+	if (pressed & BUTTON_ATTACK)
 	{
-		if (continue_seconds == continue_seconds_heard)
+		struct player_counters *countdown = player_countdown_of(player_records[game.continue_player]);
+
+		if (game.continue_seconds == 0)
 		{
-			seconds = continue_seconds;
-			continue_seconds_heard = seconds;
-			d_2 = ((uint32_t)seconds << 8) | state;
-			*p_player = player;
-			*p_countdown_address = countdown_address;
-			*p_d = d_2;
+			continue_time_over();
 			return;
 		}
-		b = 1u;
-		command = 0x501u;
-		queue_sound_always(command);
-		seconds = continue_seconds;
-		continue_seconds_heard = seconds;
-		d_2 = ((uint32_t)seconds << 8) | b;
-		*p_player = player;
-		*p_countdown_address = countdown_address;
-		*p_d = d_2;
-		return;
+		game.continue_frames = 0;
+		game.continue_seconds--;
+		countdown->seconds = game.continue_seconds;
+		continue_shorten_countdowns();
 	}
-	countdown_2 = PLAYER(player)->countdown;
-	countdown_address = countdown_2;
-	old_seconds_2 = continue_seconds;
-	seconds_sum_2 = 0x99u + old_seconds_2;
-	half_carry = ((0x99u ^ old_seconds_2 ^ seconds_sum_2) >> 4) & 1u;
-	carry = (uint8_t)(0x99u + old_seconds_2) < 0x99u;
-	seconds = konami_daa(seconds_sum_2, half_carry, carry);
-	if (seconds == 0x99u)
-	{
-		player_vars = player_variables_ADDRESS;
-		player_number = 0u;
-		do
-		{
-			record_state = PLAYER_VALUES(player_vars)->state;
-			if (record_state == 3u)
-			{
-				saved_player_number = player_number;
-				player = player_records[(int8_t)((uint8_t)((uint32_t)player_number << 1)) / 2];
-				countdown = PLAYER(player)->countdown;
-				countdown_address = countdown;
-				PLAYER_COUNTERS(countdown_address)->seconds = 0u;
-				PLAYER_COUNTERS(countdown_address)->frames = 0u;
-				credit_given = PLAYER(player)->credit_given;
-				mem_write8(credit_given, 0u);
-				PLAYER_VALUES(player_vars)->state = 4u;
-				player_number = saved_player_number;
-			}
-			player_vars += 8u;
-			player_number++;
-		} while (player_number != 4u);
-		command = 0u;
-		queue_sound_always(command);
-		command = 0x7F00u;
-		queue_sound_always(command);
-		command = 0x9200u;
-		queue_sound_always(command);
-		continue_seconds = 0u;
-		continue_player = 0u;
-		mode_phase = 3u;
-		game_step = 0u;
-		leftover_y = player_vars;
-		d_2 = 0x300u;
-		*p_player = player;
-		*p_countdown_address = countdown_address;
-		*p_d = d_2;
+	if (game.continue_seconds != game.continue_seconds_heard)
+		queue_sound_always(SOUND_CONTINUE_COUNT);
+	game.continue_seconds_heard = game.continue_seconds;
+}
+
+/* Once one of the seats plays again the objects move and the stage goes on. */
+void check_seat_choosing(void)
+{
+	if (game.play_statuses[0] != PLAY_STATUS_PLAYING && game.play_statuses[1] != PLAY_STATUS_PLAYING)
 		return;
-	}
-	continue_frames = 0u;
-	continue_seconds = seconds;
-	PLAYER_COUNTERS(countdown_address)->seconds = seconds;
-	player_vars = player_variables_ADDRESS;
-	player_number = 0u;
-	do
-	{
-		record_state_2 = PLAYER_VALUES(player_vars)->state;
-		state = record_state_2;
-		if (state == 3u)
-		{
-			saved_player_number = player_number;
-			player = player_records[(int8_t)((uint8_t)((uint32_t)player_number << 1)) / 2];
-			countdown_3 = PLAYER(player)->countdown;
-			countdown_address = countdown_3;
-			seconds = continue_seconds;
-			if (seconds <= PLAYER_COUNTERS(countdown_address)->seconds)
-			{
-				PLAYER_COUNTERS(countdown_address)->seconds = seconds;
-				PLAYER_COUNTERS(countdown_address)->frames = 0u;
-			}
-			player_number = saved_player_number;
-		}
-		player_vars += 8u;
-		leftover_y = player_vars;
-		player_number++;
-	} while (player_number != 4u);
-	if (continue_seconds == continue_seconds_heard)
-	{
-		seconds = continue_seconds;
-		continue_seconds_heard = seconds;
-		d_2 = ((uint32_t)seconds << 8) | state;
-		*p_player = player;
-		*p_countdown_address = countdown_address;
-		*p_d = d_2;
-		return;
-	}
-	b = 1u;
-	command = 0x501u;
-	queue_sound_always(command);
-	seconds = continue_seconds;
-	continue_seconds_heard = seconds;
-	d_2 = ((uint32_t)seconds << 8) | b;
-	*p_player = player;
-	*p_countdown_address = countdown_address;
-	*p_d = d_2;
+	game.objects_frozen = false;
+	game.mode_phase = GAME_RUN_STEP;
 }

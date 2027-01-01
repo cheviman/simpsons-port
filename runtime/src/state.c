@@ -1,9 +1,9 @@
 /**
  *    Name:        state.c
- *    Description: a save state's file, its parts' visit (saved, checked, loaded), and the board's part
+ *    Description: a save state's file, its parts' visit (saved, checked, loaded), and the pointers in them
  *    Version:     0.1.0
  *    Created:     13-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -14,14 +14,13 @@
  */
 #include "simpsons/state.h"
 
-#include "simpsons/machine.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define STATE_MAGIC        "SMST"
-#define STATE_FORMAT       1u
+#define STATE_FORMAT       2u           /* (1: the board's memories, the ports' until 1.0.6) */
 #define BYTE_ORDER_MARK    0x01020304u
 #define HEADER_SIZE        28u          /* the magic, the format, the byte order's mark, the version, the layout, the
                                            frame */
@@ -202,7 +201,7 @@ static uint32_t layout_of(void (*visit)(simpsons_state *state))
 	return state.layout;
 }
 
-simpsons_state_result simpsons_state_write(const char *path, uint32_t version, void (*visit)(simpsons_state *state))
+simpsons_state_result simpsons_state_write(const char *path, uint32_t version, uint64_t frame, void (*visit)(simpsons_state *state))
 {
 	simpsons_state state = { VISIT_SAVE, LAYOUT_START, NULL, 0, 0, 0, false };
 	uint8_t header[HEADER_SIZE] = { 0 };
@@ -228,8 +227,8 @@ simpsons_state_result simpsons_state_write(const char *path, uint32_t version, v
 	}
 	put32(state.bytes + 12, version);
 	put32(state.bytes + 16, state.layout);
-	put32(state.bytes + 20, (uint32_t)simpsons_board.frame);
-	put32(state.bytes + 24, (uint32_t)(simpsons_board.frame >> 32));
+	put32(state.bytes + 20, (uint32_t)frame);
+	put32(state.bytes + 24, (uint32_t)(frame >> 32));
 	/* (written whole beside it, then in its place: a write that fails leaves the state there was) */
 	snprintf(written, sizeof(written), "%s.new", path);
 	output = fopen(written, "wb");
@@ -302,29 +301,37 @@ simpsons_state_result simpsons_state_read(const char *path, uint32_t version, vo
 	return SIMPSONS_STATE_DONE;
 }
 
-/* ---- the board's part ---- */
+/* ---- the pointers ---- */
 
-/* Everything of simpsons_board's but its hooks, which are this run's: the memories and registers the state hash covers,
-   the bank and the lines, the interrupts and the DMA's times, the ports between the two CPUs, the EEPROM (its cells,
-   its serial interface's state and times), the inputs, the board's time and its frame */
-void simpsons_machine_state(simpsons_state *state)
+/* What a pointer leads to: which of the places has it, and where there */
+typedef struct
 {
-	static simpsons_machine kept;
+	uint32_t place, which, at;
+} state_link;
 
-	simpsons_state_part(state, "board");
-	if (simpsons_state_loading(state))
-		kept = simpsons_board;
-	simpsons_state_bytes(state, &simpsons_board, sizeof(simpsons_board));
-	if (simpsons_state_loading(state))
+#define NO_PLACE 0xFFFFFFFFu                /* the pointer leads nowhere (NULL) */
+
+void simpsons_state_pointer(simpsons_state *state, void *slot, const simpsons_state_place *places, size_t place_count)
+{
+	state_link link = { NO_PLACE, 0, 0 };
+	void *pointer = NULL;
+
+	if (state->visit == VISIT_SAVE)
 	{
-		simpsons_board.sound_sync = kept.sound_sync;
-		simpsons_board.sound_irq = kept.sound_irq;
-		simpsons_board.sound_chip_read = kept.sound_chip_read;
-		simpsons_board.sound_chip_write = kept.sound_chip_write;
-		simpsons_board.sound_nmi_arm = kept.sound_nmi_arm;
-		simpsons_board.now = kept.now;
-		simpsons_board.write_watch = kept.write_watch;
-		simpsons_board.program_at = kept.program_at;
-		simpsons_board.frame_timing = kept.frame_timing;
+		memcpy(&pointer, slot, sizeof(pointer));
+		if (pointer)
+		{
+			for (link.place = 0; link.place < place_count; link.place++)
+				if (places[link.place].name(pointer, &link.which, &link.at))
+					break;
+			if (link.place == place_count)
+				state->failed = true;
+		}
+	}
+	simpsons_state_bytes(state, &link, sizeof(link));
+	if (state->visit == VISIT_LOAD)
+	{
+		pointer = link.place < place_count ? places[link.place].find(link.which, link.at) : NULL;
+		memcpy(slot, &pointer, sizeof(pointer));
 	}
 }

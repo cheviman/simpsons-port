@@ -1,303 +1,253 @@
 /**
  *    Name:        objects/fireman_goon.c
- *    Description: stage 1's kind 90 enemy that throws, and what it throws
+ *    Description: stage 1's goon dressed as a fireman, which throws, and what it throws
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Sets up the hidden kind 90 enemy, out of play: its x and facing, its wait and its throws by its
-   spawn's state. */
-void fireman_goon_setup(uint16_t object)
+/* Runs the fireman goon of stage 1, who throws things: his entrance, then the enemies' shared fight. */
+void fireman_goon_update(struct object *object, uint8_t state)
 {
-	uint8_t attributes = 0, start_x_high = 0, start_x_low = 0;
-	uint16_t fireman_goon_start = 0, setup = 0;
-	uint8_t attributes_2 = 0, parameter = 0, attributes_3 = 0, attributes_4 = 0, state = 0;
-	uint16_t old_y = 0, new_y = 0, entry_x = 0, wait = 0;
-
-	setup = fireman_goon_object_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	old_y = OBJECT(object)->y;
-	new_y = old_y + 2u;
-	OBJECT(object)->y = new_y;
-	OBJECT(object)->floor_z = 0u;
-	attributes_2 = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes_2 & 0xCFu) | 0x20u;
-	OBJECT(object)->entrance_pending = 0xFFu;
-	OBJECT(object)->flags = 4u;
-	OBJECT(object)->enemy_class = -1;
-	OBJECT(object)->fireman_goon.vanishes = 1u;
-	OBJECT(object)->behaviour = 0x7BEFu;
-	OBJECT(object)->retarget_time = 0x10u;
-	parameter = OBJECT(object)->parameter;
-	fireman_goon_start = fireman_goon_starts_ADDRESS + (int8_t)(((uint32_t)parameter << 1) << 1);
-	entry_x = FIREMAN_GOON_START(fireman_goon_start)->x;
-	start_x_low = (uint8_t)entry_x;
-	start_x_high = (uint8_t)(entry_x >> 8);
-	OBJECT(object)->fireman_goon.start_x = ((uint32_t)start_x_high << 8) | (start_x_low & 0xFFu);
-	if ((uint16_t)(((uint32_t)start_x_high << 8) | (start_x_low & 0xFFu)) >= 0x100u)
+	switch (state)
 	{
-		attributes_3 = OBJECT(object)->attributes;
-		attributes = attributes_3 | 0x40u;
+	case FIREMAN_GOON_SETUP:
+		fireman_goon_setup(object);
+		break;
+	case FIREMAN_GOON_ENTRANCE_STEPS:
+		fireman_goon_entrance_steps(object);
+		break;
+	case ENEMY_THINK:
+		enemy_think(object);
+		break;
+	case ENEMY_ACT:
+		enemy_attack(object);
+		break;
+	case ENEMY_HURT:
+		enemy_hurt(object);
+		break;
+	case ENEMY_CLIMB:
+		enemy_climb(object);
+		break;
 	}
-	else
-	{
-		attributes_4 = OBJECT(object)->attributes;
-		attributes = attributes_4 & 0xBFu;
-	}
-	OBJECT(object)->attributes = attributes;
-	wait = (((uint32_t)FIREMAN_GOON_START(fireman_goon_start)->wait << 8u) | FIREMAN_GOON_START(fireman_goon_start)->throws);
-	OBJECT(object)->timer = (uint8_t)(wait >> 8u);
-	OBJECT(object)->fireman_goon.throws_left = (uint8_t)wait;
-	OBJECT(object)->parameter = 0u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	enemy_check_hit(object);
+	enemy_remove_off_screen(object);
 }
 
-/* Runs the kind 90 enemy's entrance by its substep. */
-void fireman_goon_entrance_steps(uint16_t object)
+/* The fireman goon throws at his target, by the step of this action. */
+void fireman_goon_throw_update(struct object *object, uint8_t step)
 {
-	uint8_t action_step = 0;
-
-	action_step = OBJECT(object)->action_step;
-	switch ((int8_t)(uint8_t)((uint32_t)action_step << 1))
+	switch (step)
 	{
-	case 0:
-		fireman_goon_wait_camera(object, 0u);
-		return;
-	case 2:
-		fireman_goon_walk_out(object);
-		return;
-	case 4:
-		fireman_goon_find_floor(object);
-		return;
-	case 6:
-		fireman_goon_land(object);
-		return;
-	case 8:
+	case FIREMAN_GOON_THROW_WIND_UP:
 		fireman_goon_throw_wind_up(object);
 		return;
-	case 10:
-		fireman_goon_throw(object, 0u);
+	case FIREMAN_GOON_THROW:
+		fireman_goon_throw(object);
 		return;
-	case 12:
+	case FIREMAN_GOON_THROW_END:
 		fireman_goon_throw_end(object);
 		return;
 	}
+	unreachable();
 }
 
-/* Waits for the camera to reach 03D0, then shows the enemy in play facing the nearest player. */
-uint16_t fireman_goon_wait_camera(uint16_t object, uint16_t target)
+/* Runs what the fireman goon throws, gone when its animation ends. */
+void fireman_goon_missile_update(struct object *object, uint8_t state)
 {
-	uint8_t action_step = 0;
-	uint16_t camera_position = 0;
-
-	camera_position = camera_x;
-	if (camera_position < 0x3D0u)
-		return target;
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->entrance_pending = 0u;
-	target = vector_choose_nearest_player(object);
-	vector_measure_target(object, target);
-	OBJECT(object)->animation = 0x86u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-	return target;
-}
-
-/* After its wait, walks out diagonally (direction E0, speed 40). */
-void fireman_goon_walk_out(uint16_t object)
-{
-	uint16_t heading = 0;
-	uint8_t timer = 0, attributes = 0, action_step = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	switch (state)
+	{
+	case FIREMAN_GOON_MISSILE_START:
+		fireman_goon_missile_start(object);
 		return;
-	OBJECT(object)->enemy_class = 0;
-	heading = 0xE040u;
-	vector_set_speed_by_direction(object, heading);
-	attributes = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes & 0xCFu) | 0x10u;
-	OBJECT(object)->animation = 0x82u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	case FIREMAN_GOON_MISSILE_FLY:
+		fireman_goon_missile_fly(object);
+		return;
+	case FIREMAN_GOON_MISSILE_SPENT:
+		fireman_goon_missile_spent(object);
+		return;
+	case FIREMAN_GOON_MISSILE_END:
+		fireman_goon_missile_end(object);
+		return;
+	}
+	unreachable();
+}
+
+/* Sets up the hidden firefighter goon, out of play: its x and facing, its wait and its throws by its
+   parameter. */
+void fireman_goon_setup(struct object *object)
+{
+	start_object_from_setup(object, fireman_goon_object_setup);
+	object->y += 2;
+	object->floor_z = 0;
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_2;
+	object->entrance_pending = 0xFF;
+	object->flags = OBJECT_HIDDEN;
+	object->enemy_class = -1;
+	object->fireman_goon.vanishes = 1;
+	object->behaviour = fireman_goon_setup_enemy_behaviour;
+	object->retarget_time = 16;
+	const struct fireman_goon_start *fireman_goon_start = &fireman_goon_starts[object->parameter];
+	object->fireman_goon.start_x = fireman_goon_start->x;
+	if (object->fireman_goon.start_x >= 256)
+		object->attributes |= OBJECT_FACES_LEFT;
+	else
+		object->attributes &= ~OBJECT_FACES_LEFT;
+	object->timer = fireman_goon_start->wait;
+	object->fireman_goon.throw_count = fireman_goon_start->throws;
+	object->parameter = 0;
+	object->state++;
+}
+
+/* Runs the firefighter goon's entrance, one step at a time. */
+void fireman_goon_entrance_steps(struct object *object)
+{
+	switch (object->action_step)
+	{
+	case FIREMAN_GOON_WAIT_CAMERA:
+		fireman_goon_wait_camera(object);
+		return;
+	case FIREMAN_GOON_WALK_OUT:
+		fireman_goon_walk_out(object);
+		return;
+	case FIREMAN_GOON_FIND_FLOOR:
+		fireman_goon_find_floor(object);
+		return;
+	case FIREMAN_GOON_LAND:
+		fireman_goon_land(object);
+		return;
+	}
+}
+
+/* Waits for the camera to reach 976, then shows the firefighter goon in play facing the nearest player. */
+void fireman_goon_wait_camera(struct object *object)
+{
+	if (game.camera_x < 976)
+		return;
+	object->flags = OBJECT_SHOWN;
+	object->entrance_pending = 0;
+	enemy_look_at_target(object, enemy_target_nearest_player(object));
+	object->animation = ANIMATION_RESTART | 6;
+	object->action_step++;
+}
+
+/* After its wait, walks out diagonally. */
+void fireman_goon_walk_out(struct object *object)
+{
+	if (--object->timer != 0)
+		return;
+	object->enemy_class = ENEMY_CLASS_NONE;
+	set_speeds_from_direction(object, (TURN * 7) / 8, WALK_HALF_PIXELS(4));
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_1;
+	object->animation = ANIMATION_RESTART | 2;
+	object->action_step++;
 }
 
 /* Walks until there is floor under it. */
-void fireman_goon_find_floor(uint16_t object)
+void fireman_goon_find_floor(struct object *object)
 {
-	uint32_t negative = 0;
-	uint16_t floor_cell = 0;
-	uint8_t action_step = 0;
-
-	floor_cell = 0u;
-	vector_floor_at_offset(object, &floor_cell, &negative);
-	if ((int8_t)(floor_cell >> 8) >= 0)
-	{
-		action_step = OBJECT(object)->action_step;
-		OBJECT(object)->action_step = action_step + 1u;
-	}
+	if (!(floor_at_offset(object, 0) & 0x80))
+		object->action_step++;
 }
 
 /* Lands on the floor and starts fighting. */
-void fireman_goon_land(uint16_t object)
+void fireman_goon_land(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
+	if (!apply_gravity(object))
 		return;
-	OBJECT(object)->flags = 0xC0u;
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->y_speed = 0;
-	OBJECT(object)->state = 2u;
-	OBJECT(object)->timer = 0u;
+	object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+	object->x_speed = 0;
+	object->y_speed = 0;
+	object->state = ENEMY_THINK;
+	object->timer = 0;
 }
 
 /* Starts the throwing animation. */
-void fireman_goon_throw_wind_up(uint16_t object)
+void fireman_goon_throw_wind_up(struct object *object)
 {
-	uint8_t action_step = 0;
-
-	OBJECT(object)->animation = 0x90u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	object->animation = ANIMATION_RESTART | 16;
+	object->action_step++;
 }
 
-/* When the animation ends, throws (sound 6100): always from difficulty 3, else three times out of four. */
-uint16_t fireman_goon_throw(uint16_t object, uint16_t u)
+/* When the animation ends, throws with its sound: always from difficulty 3, else three times out of
+   four. */
+void fireman_goon_throw(struct object *object)
 {
-	uint32_t carry = 0;
-	uint16_t command = 0;
-	uint8_t animation_flags = 0, action_step = 0, throws_left = 0, throws_left_2 = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) == 0u)
-		return u;
-	if (difficulty >= 3u)
+	if (!(object->animation_flags & ANIMATION_ENDED))
+		return;
+	if (game.difficulty >= 3)
 	{
-		fireman_goon_put_in_missile(object, &u, &carry);
-		if (carry == 0u)
+		if (!fireman_goon_put_in_missile(object))
 		{
 			fireman_goon_throw_end(object);
-			return u;
+			return;
 		}
-		action_step = OBJECT(object)->action_step;
-		OBJECT(object)->action_step = action_step + 1u;
-		command = 0x6100u;
-		vector_queue_sound(command);
-		return u;
 	}
-	throws_left = OBJECT(object)->fireman_goon.throws_left;
-	OBJECT(object)->fireman_goon.throws_left = throws_left - 1u;
-	throws_left_2 = OBJECT(object)->fireman_goon.throws_left;
-	if ((throws_left_2 & 3u) == 0u)
+	else if (!(--object->fireman_goon.throw_count & 3) || !fireman_goon_put_in_missile(object))
 	{
 		fireman_goon_throw_end(object);
-		return u;
+		return;
 	}
-	fireman_goon_put_in_missile(object, &u, &carry);
-	if (carry == 0u)
-	{
-		fireman_goon_throw_end(object);
-		return u;
-	}
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-	command = 0x6100u;
-	vector_queue_sound(command);
-	return u;
+	object->action_step++;
+	queue_sound(SOUND_FIRE_THROWN);
 }
 
 /* Ends the throw and goes back to the fight. */
-void fireman_goon_throw_end(uint16_t object)
+void fireman_goon_throw_end(struct object *object)
 {
-	OBJECT(object)->animation = 0x81u;
-	OBJECT(object)->state = 2u;
-	OBJECT(object)->timer = 0u;
+	object->animation = ANIMATION_RESTART | 1;
+	object->state = ENEMY_THINK;
+	object->timer = 0;
 }
 
-/* Puts in what the kind 90 enemy throws. */
-void fireman_goon_put_in_missile(uint16_t object, uint16_t *p_object_2, uint32_t *p_child_placed)
+/* Puts in what the firefighter goon throws, and gives the goon its parent's sprite priority. */
+bool fireman_goon_put_in_missile(struct object *object)
 {
-	uint32_t child_placed = *p_child_placed;
-	uint16_t child_object = 0, ignored16 = 0, object_3 = 0;
-	uint8_t attributes = 0, attributes_2 = 0;
-	uint16_t parent = 0;
+	struct object *missile = spawn_list_2_child(object, fireman_goon_put_in_missile_child);
 
-	leftover_y = fireman_goon_put_in_missile_child_ADDRESS;
-	child_object = fireman_goon_put_in_missile_child_ADDRESS;
-	spawn_list_2_child(object, child_object, &ignored16, &child_placed);
-	parent = OBJECT(object)->parent;
-	object_3 = parent;
-	attributes = OBJECT(object_3)->attributes;
-	priority_bits = attributes & 0x30u;
-	attributes_2 = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes_2 & 0xCFu) | priority_bits;
-	*p_object_2 = object_3;
-	*p_child_placed = child_placed;
+	/* (one of the stage's list was put in by no one) */
+	object->attributes &= ~OBJECT_PRIORITY;
+	if (object->parent != NULL)
+		object->attributes |= object->parent->attributes & OBJECT_PRIORITY;
+	return missile != NULL;
 }
 
 /* Sets up the thrown thing at its thrower's priority. */
-uint16_t fireman_goon_missile_start(uint16_t object)
+void fireman_goon_missile_start(struct object *object)
 {
-	uint16_t setup = 0, thrower = 0;
-	uint8_t attributes = 0, attributes_2 = 0, state = 0;
-	uint16_t parent = 0;
-
-	setup = fireman_goon_missile_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->flags = 0x80u;
-	parent = OBJECT(object)->parent;
-	thrower = parent;
-	attributes = OBJECT(thrower)->attributes;
-	priority_bits = attributes & 0x70u;
-	attributes_2 = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes_2 & 0x8Fu) | priority_bits;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return thrower;
+	start_object_from_setup(object, fireman_goon_missile_setup);
+	object->flags = OBJECT_SHOWN;
+	uint8_t priority_bits = object->parent->attributes & (OBJECT_PRIORITY | 0x40);
+	object->attributes = (object->attributes & ~(OBJECT_FACES_LEFT | OBJECT_PRIORITY)) | priority_bits;
+	object->state++;
 }
 
 /* At its animation's mark, starts hitting. */
-void fireman_goon_missile_fly(uint16_t object)
+void fireman_goon_missile_fly(struct object *object)
 {
-	uint8_t animation_flags = 0, state = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 2u) != 0u)
+	if (object->animation_flags & ANIMATION_MARK)
 	{
-		OBJECT(object)->flags = 0xC0u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+		object->state++;
 	}
 }
 
 /* Stops hitting and waits for its animation's end. */
-void fireman_goon_missile_spent(uint16_t object)
+void fireman_goon_missile_spent(struct object *object)
 {
-	uint8_t state = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->flags = OBJECT_SHOWN;
+	object->state++;
 	fireman_goon_missile_end(object);
 }
 
 /* Goes away when its animation ends. */
-void fireman_goon_missile_end(uint16_t object)
+void fireman_goon_missile_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }

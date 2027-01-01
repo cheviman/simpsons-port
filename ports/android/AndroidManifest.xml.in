@@ -4,9 +4,9 @@
 	Description: an Android app of The Simpsons' (The Simpsons, The Simpsons Arcade Game): SDL's activity
 	             (org.libsdl.app.SDLActivity, its Java from SDL's source) starting the game in libmain.so, on its side
 	             of the screen, full screen
-	Version:     0.1.0
+	Version:     0.2.0
 	Created:     13-11-2026
-	Modified:    13-11-2026
+	Modified:    01-01-2027
 	Author:      Sebastian Toyos
 
 	android.cmake writes each game's from it (its package and its name), as tmnt-port's manifest is; the version and
@@ -14,8 +14,8 @@
 	touch screen's controls, or a Bluetooth or USB controller's). On a TV (Android TV, Google TV: the Chromecast with
 	Google TV, the Shield, a Fire TV) it is in the TV's apps with its banner (LEANBACK_LAUNCHER;
 	res/drawable-xhdpi/banner.png, a picture of the player's own in its place by Simpsons APK), its remote a player's
-	controller till a game controller comes. No permission: nothing of the game's goes on the network (no LAN game
-	yet), and its files are in the app's own folders.
+	controller till a game controller comes. Its two permissions are MULTIPLAYER's and VIBRATION's; its files are in the
+	app's own folders.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
 	package="@SIMPSONS_ANDROID_PACKAGE@"
@@ -31,6 +31,9 @@
 
 	<!-- MULTIPLAYER: the rooms' datagrams on the local network (arcade-lan, lan/) -->
 	<uses-permission android:name="android.permission.INTERNET" />
+	<!-- OPTIONS > VIBRATION: a game controller's motors, through Android's Vibrator (console/rumble.c, SDL's haptics;
+	     without it vibrating throws) -->
+	<uses-permission android:name="android.permission.VIBRATE" />
 
 	<application
 		android:label="@SIMPSONS_ANDROID_LABEL@"

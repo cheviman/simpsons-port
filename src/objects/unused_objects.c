@@ -3,177 +3,135 @@
  *    Description: objects nothing puts in
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Unused: sets the kind B7 object moving left; state 0 only slides. */
-void unused_kind_b7_start(uint16_t object)
+/* Unused: runs a walking donut that bounces in from the right; nothing puts one in. */
+void unused_walking_donut_update(struct object *object, uint8_t state)
 {
-	uint16_t setup = 0;
-	uint8_t parameter = 0, state = 0;
-
-	setup = unused_kind_b7_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->flags = 0xC8u;
-	OBJECT(object)->floor_z = 0u;
-	OBJECT(object)->x_speed = -0x200;
-	parameter = OBJECT(object)->parameter;
-	if (parameter != 0u)
+	switch (state)
 	{
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+	case UNUSED_WALKING_DONUT_START:
+		unused_walking_donut_start(object);
+		break;
+	case UNUSED_WALKING_DONUT_BOUNCE:
+		unused_walking_donut_bounce(object);
+		break;
+	case UNUSED_WALKING_DONUT_LAND:
+		unused_walking_donut_land(object);
+		break;
+	case UNUSED_WALKING_DONUT_SPEED_UP:
+		unused_walking_donut_speed_up(object);
+		break;
+	}
+	remove_off_screen(object, false);
+}
+
+/* Unused: sets the walking donut moving left; with parameter 0 it only slides. */
+void unused_walking_donut_start(struct object *object)
+{
+	start_object_from_setup(object, unused_walking_donut_setup);
+	object->flags = OBJECT_SHOWN | OBJECT_HITTABLE | OBJECT_IN_AIR;
+	object->floor_z = 0;
+	object->x_speed = -PIXELS(2);
+	if (object->parameter != 0)
+	{
+		object->state++;
 		return;
 	}
-	OBJECT(object)->state = 3u;
+	object->state = UNUSED_WALKING_DONUT_SPEED_UP;
 }
 
-/* Unused: falls and bounces high with sound 2000. */
-void unused_kind_b7_bounce(uint16_t object)
+/* Unused: falls and bounces high with a sound. */
+void unused_walking_donut_bounce(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t command = 0;
-	uint8_t state = 0;
-	uint16_t z_speed = 0;
-
-	z_speed = OBJECT(object)->z_speed;
-	OBJECT(object)->z_speed = z_speed - 0x40u;
-	landed = vector_check_landing(object);
-	if (landed == 0u)
+	object->z_speed -= PIXELS(1) / 4;
+	if (!land_if_falling(object))
 		return;
-	OBJECT(object)->flags = 0xC8u;
-	OBJECT(object)->z_speed = 0x600;
-	command = 0x2000u;
-	vector_queue_sound(command);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->flags = OBJECT_SHOWN | OBJECT_HITTABLE | OBJECT_IN_AIR;
+	object->z_speed = PIXELS(6);
+	queue_sound(SOUND_THUD);
+	object->state++;
 }
 
-/* Unused: falls and lands with sound 2000. */
-void unused_kind_b7_land(uint16_t object)
+/* Unused: falls and lands with a sound. */
+void unused_walking_donut_land(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t command = 0;
-	uint8_t state = 0;
-	uint16_t z_speed = 0;
-
-	z_speed = OBJECT(object)->z_speed;
-	OBJECT(object)->z_speed = z_speed - 0x40u;
-	landed = vector_check_landing(object);
-	if (landed == 0u)
+	object->z_speed -= PIXELS(1) / 4;
+	if (!land_if_falling(object))
 		return;
-	command = 0x2000u;
-	vector_queue_sound(command);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	unused_kind_b7_speed_up(object);
+	queue_sound(SOUND_THUD);
+	object->state++;
+	unused_walking_donut_speed_up(object);
 }
 
 /* Unused: speeds the object up to the left. */
-void unused_kind_b7_speed_up(uint16_t object)
+void unused_walking_donut_speed_up(struct object *object)
 {
-	uint16_t x_speed = 0;
-
-	x_speed = OBJECT(object)->x_speed;
-	OBJECT(object)->x_speed = x_speed - 0x10u;
+	object->x_speed -= PIXELS(1) / 16;
 }
 
 /* Unused: runs the unused obstacle by its state, then takes a special hit. */
-void unused_obstacle_update(uint16_t object, uint8_t state)
+void unused_obstacle_update(struct object *object, uint8_t state)
 {
-	switch ((int8_t)(uint8_t)((uint32_t)state << 1))
+	switch (state)
 	{
-	case 0:
+	case UNUSED_OBSTACLE_START:
 		unused_obstacle_start(object);
 		break;
-	case 2:
+	case UNUSED_OBSTACLE_IDLE:
 		unused_obstacle_idle();
 		break;
-	case 4:
-		unused_obstacle_break(object);
-		break;
-	case 6:
-		unused_obstacle_break_end(object);
-		break;
-	case -4:
-	case -2:
+	case UNUSED_OBSTACLE_BREAK_STEPS:
+	case UNUSED_OBSTACLE_BREAK_STEPS_2:
 		unused_obstacle_break_steps(object);
 		break;
 	}
-	object_take_special_hit(object, 0u);
+	object_take_flinching_hit(object);
 }
 
 /* Unused: runs the obstacle's breaking by its substep. */
-void unused_obstacle_break_steps(uint16_t object)
+void unused_obstacle_break_steps(struct object *object)
 {
-	uint8_t action_step = 0;
-
-	for (;;)
+	switch (object->action_step)
 	{
-		action_step = OBJECT(object)->action_step;
-		switch ((int8_t)(uint8_t)((uint32_t)action_step << 1))
-		{
-		case 0:
-			unused_obstacle_break(object);
-			return;
-		case 2:
-			break;
-		case -8:
-		case -6:
-			continue;
-		case -4:
-			unused_obstacle_start(object);
-			return;
-		case -2:
-			unused_obstacle_idle();
-			return;
-		}
-		break;
+	case UNUSED_OBSTACLE_BREAK:
+		unused_obstacle_break(object);
+		return;
+	case UNUSED_OBSTACLE_BREAK_END:
+		unused_obstacle_break_end(object);
+		return;
 	}
-	unused_obstacle_break_end(object);
 }
 
-/* Unused: breaks the obstacle with sound 6C00. */
-void unused_obstacle_break(uint16_t object)
+/* Unused: breaks the obstacle with a sound. */
+void unused_obstacle_break(struct object *object)
 {
-	uint16_t command = 0;
-	uint8_t action_step = 0;
-
-	OBJECT(object)->animation = 0x80u;
-	command = 0x6C00u;
-	vector_queue_sound(command);
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	object->animation = ANIMATION_RESTART;
+	queue_sound(SOUND_BURST);
+	object->action_step++;
 }
 
 /* Unused: takes the obstacle away when its breaking animation ends. */
-void unused_obstacle_break_end(uint16_t object)
+void unused_obstacle_break_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
-/* Unused: sets up an obstacle at x 0200 with sound 6700. */
-void unused_obstacle_start(uint16_t object)
+/* Unused: sets up an obstacle at x 512 with a sound. */
+void unused_obstacle_start(struct object *object)
 {
-	uint16_t command = 0, setup = 0;
-	uint8_t state = 0;
-
-	setup = unused_obstacle_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->x = 0x200u;
-	OBJECT(object)->attributes = 0x10u;
-	command = 0x6700u;
-	vector_queue_sound(command);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	start_object_from_setup(object, unused_obstacle_setup);
+	object->x = 512;
+	object->attributes = OBJECT_PRIORITY_1;
+	queue_sound(SOUND_BOSS_CRIES);
+	object->state++;
 }
 
 /* Unused: does nothing. */

@@ -47,7 +47,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define SCREEN_WIDTH        SIMPSONS_VIDEO_WIDTH
 #define ITEM_COLOUR         0xFFFFFFu
 #define CHOSEN_COLOUR       0xFFD840u    /* yellow */
 #define HEADING_COLOUR      0xFFD840u
@@ -89,10 +88,11 @@ enum { PLOW_FREE_PLAY, PLOW_BOSS_RUSH, PLOW_BONUS_GAMES, PLOW_FRANK_GRIMES, PLOW
 #define FIXED_CONTROLS    /* (no CONTROLS in OPTIONS) */
 #endif
 #ifdef FIXED_CONTROLS
-enum { OPTION_DIFFICULTY, OPTION_LIVES, OPTION_CONTINUES, OPTION_ORIGINAL_COLORS, OPTION_VIDEO, OPTION_SOUND,
-	OPTION_BACK, OPTION_ITEMS, OPTION_CONTROLS = 100, OPTION_MENU_BUTTONS };
+enum { OPTION_VERSION, OPTION_DIFFICULTY, OPTION_LIVES, OPTION_CONTINUES, OPTION_ORIGINAL_COLORS, OPTION_VIDEO, OPTION_SOUND,
+	OPTION_BACK, OPTION_ITEMS, OPTION_CONTROLS = 100, OPTION_MENU_BUTTONS,
+	OPTION_VIBRATION };
 #else
-enum { OPTION_CONTROLS, OPTION_MENU_BUTTONS, OPTION_DIFFICULTY, OPTION_LIVES, OPTION_CONTINUES,
+enum { OPTION_CONTROLS, OPTION_MENU_BUTTONS, OPTION_VIBRATION, OPTION_VERSION, OPTION_DIFFICULTY, OPTION_LIVES, OPTION_CONTINUES,
 	OPTION_ORIGINAL_COLORS, OPTION_VIDEO, OPTION_SOUND, OPTION_BACK, OPTION_ITEMS };
 #endif
 #ifdef SIMPSONS_HANDHELD
@@ -124,10 +124,10 @@ static const char *const plow_about[PLOW_ITEMS][2] = {
 	{ "", "" },
 };
 #ifdef FIXED_CONTROLS
-static const char *const option_items[OPTION_ITEMS] = { "DIFFICULTY", "LIVES", "CONTINUES", "ORIGINAL COLORS",
+static const char *const option_items[OPTION_ITEMS] = { "VERSION", "DIFFICULTY", "LIVES", "CONTINUES", "ORIGINAL COLORS",
 	"VIDEO", "SOUND", "BACK" };
 #else
-static const char *const option_items[OPTION_ITEMS] = { "CONTROLS", "MENU BUTTONS", "DIFFICULTY", "LIVES",
+static const char *const option_items[OPTION_ITEMS] = { "CONTROLS", "MENU BUTTONS", "VIBRATION", "VERSION", "DIFFICULTY", "LIVES",
 	"CONTINUES", "ORIGINAL COLORS", "VIDEO", "SOUND", "BACK" };
 #endif
 #ifdef SIMPSONS_HANDHELD
@@ -150,7 +150,7 @@ static const int wide_order[WIDE_KINDS] = { WIDE_AUTO, WIDE_OFF, WIDE_16_10, WID
 
 /* CONTROLS: PLAYER on top, the controls in two columns (each its name, and under it the pictures of its keys and
    button, the port's), DEFAULTS and BACK side by side at the bottom; as tmnt-port's */
-enum { CONTROLS_PLAYER, CONTROLS_FIRST, CONTROLS_DEFAULTS = CONTROLS_FIRST + CONTROLS, CONTROLS_BACK };
+enum { CONTROLS_PLAYER, CONTROLS_FIRST, CONTROLS_DEFAULTS = CONTROLS_FIRST + BINDINGS, CONTROLS_BACK };
 #define CONTROLS_COLUMN_ROWS  4      /* UP, DOWN, LEFT, RIGHT; then ATTACK, JUMP, START */
 #define CONTROLS_HEADING_Y    18
 #define CONTROLS_PLAYER_Y     44
@@ -160,11 +160,12 @@ enum { CONTROLS_PLAYER, CONTROLS_FIRST, CONTROLS_DEFAULTS = CONTROLS_FIRST + CON
 #define CONTROLS_BOTTOM_Y     194    /* DEFAULTS and BACK, or PRESS A KEY OR BUTTON */
 #define CONTROLS_SETTLE       2      /* frames the menus take no action after a key or button is bound (it is held) */
 static const int controls_column_x[2] = { 40, 176 };
-static const char *const control_names[CONTROLS] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START" };
+static const char *const control_names[BINDINGS] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START" };
 static int controls_player;        /* whose controls are shown */
 static int controls_waiting = -1;  /* the control waiting for its key or button, or -1 */
 static bool controls_defaults;     /* DEFAULTS picked, for the port */
 static int controls_settle;        /* frames left without actions after a binding */
+static bool version_asked;         /* VERSION moved without the Japanese set: what is missing said under the lines */
 static bool settings_touched;      /* OPTIONS changed a cabinet's setting: into the game when it closes */
 
 /* ---- the pages ---- */
@@ -269,6 +270,7 @@ static void options_page(uint32_t pressed)
 
 	if ((pressed & ACTION_BIT(ACTION_BACK)) || (chosen_now(pressed) && console.choice == OPTION_BACK))
 	{
+		version_asked = false;
 		if (settings_touched)
 			console_settings_into_game();
 		settings_touched = false;
@@ -295,6 +297,17 @@ static void options_page(uint32_t pressed)
 		return;
 	switch (console.choice)
 	{
+		case OPTION_VERSION:
+			/* (WORLD or JAPAN: the game is reset for it as OPTIONS closes, console_reset_wanted. Without the player's
+			   Japanese set the line says what is missing: version_missing) */
+			if (console_japan_there())
+			{
+				settings->japan = !settings->japan;
+				settings->changed = true;
+			}
+			else
+				version_asked = true;
+			break;
 		case OPTION_DIFFICULTY:
 			settings->game_difficulty = step_value(settings->game_difficulty, by, 0, CONSOLE_DIFFICULTIES - 1);
 			settings_touched = true;
@@ -320,6 +333,10 @@ static void options_page(uint32_t pressed)
 			   players' issue 46: "make A Button confirm and B Button back while retaining my button mapping for
 			   in-game") */
 			settings->menu_buttons_ab = !settings->menu_buttons_ab;
+			settings->changed = true;
+			break;
+		case OPTION_VIBRATION:
+			settings->vibration = !settings->vibration;    /* (rumble.c: the players' issue 52) */
 			settings->changed = true;
 			break;
 		case OPTION_ORIGINAL_COLORS:
@@ -693,7 +710,7 @@ static void controls_move(uint32_t pressed)
 	const int control = choice - CONTROLS_FIRST;
 	const bool on_control = choice >= CONTROLS_FIRST && choice < CONTROLS_DEFAULTS;
 	const int column = on_control ? control / CONTROLS_COLUMN_ROWS : (choice == CONTROLS_BACK ? 1 : 0);
-	const int column_last = column ? CONTROLS - 1 : CONTROLS_COLUMN_ROWS - 1;
+	const int column_last = column ? BINDINGS - 1 : CONTROLS_COLUMN_ROWS - 1;
 
 	if (pressed & ACTION_BIT(ACTION_UP))
 	{
@@ -720,13 +737,13 @@ static void controls_move(uint32_t pressed)
 	else if (change(pressed))
 	{
 		if (choice == CONTROLS_PLAYER)
-			controls_player = step_value(controls_player, change(pressed), 0, CONTROL_PLAYERS - 1);
+			controls_player = step_value(controls_player, change(pressed), 0, BINDING_PLAYERS - 1);
 		else if (on_control)
 		{
 			const int row = control % CONTROLS_COLUMN_ROWS;
 			const int other = column ? row : CONTROLS_COLUMN_ROWS + row;
 
-			console.choice = CONTROLS_FIRST + (other > CONTROLS - 1 ? CONTROLS - 1 : other);
+			console.choice = CONTROLS_FIRST + (other > BINDINGS - 1 ? BINDINGS - 1 : other);
 		}
 		else
 			console.choice = choice == CONTROLS_DEFAULTS ? CONTROLS_BACK : CONTROLS_DEFAULTS;
@@ -758,8 +775,8 @@ static void controls_page(uint32_t pressed)
 
 bool console_controls_place(int control, int *x, int *y)
 {
-	if (console.page != PAGE_CONTROLS || game_mode != GAME_MODE_ATTRACT || controls_waiting >= 0 || control < 0
-		|| control >= CONTROLS)
+	if (console.page != PAGE_CONTROLS || game.game_mode != GAME_MODE_ATTRACT || controls_waiting >= 0 || control < 0
+		|| control >= BINDINGS)
 		return false;
 	control_place(control, x, y);
 	*y += CONTROLS_PICTURES_Y;
@@ -945,11 +962,15 @@ static void options_overlay(void)
 {
 	char value[40];
 
-	page_box("OPTIONS", OPTION_ITEMS);
+	page_box("OPTIONS", OPTION_ITEMS + (version_asked ? 1 : 0));
 #ifndef FIXED_CONTROLS
 	option_line(option_items, OPTION_CONTROLS, ">");
 	option_line(option_items, OPTION_MENU_BUTTONS, console_settings.menu_buttons_ab ? "A B" : "CONTROLS");
+	option_line(option_items, OPTION_VIBRATION, console_settings.vibration ? "ON" : "OFF");
 #endif
+	option_line(option_items, OPTION_VERSION, console_japan() ? "JAPAN" : "WORLD");
+	if (version_asked)
+		draw_game_letters_centred(target, LINE_Y + OPTION_ITEMS * LINE_STEP, 1, HEADING_COLOUR, "JAPAN NEEDS SIMPSONS2PJ.ZIP");
 	option_line(option_items, OPTION_DIFFICULTY, difficulties[console_settings.game_difficulty]);
 	snprintf(value, sizeof(value), "%d", console_settings.game_lives);
 	option_line(option_items, OPTION_LIVES, value);
@@ -1124,7 +1145,7 @@ static void controls_overlay(void)
 	snprintf(value, sizeof(value), "< PLAYER %d >", controls_player + 1);    /* (LEFT and RIGHT: players 1-4) */
 	draw_game_letters_centred(target, CONTROLS_PLAYER_Y, 1, console.choice == CONTROLS_PLAYER ? CHOSEN_COLOUR
 		: ITEM_COLOUR, value);
-	for (int control = 0; control < CONTROLS; control++)
+	for (int control = 0; control < BINDINGS; control++)
 	{
 		control_place(control, &x, &y);
 		draw_game_letters(target, x, y, 1, console.choice == CONTROLS_FIRST + control ? CHOSEN_COLOUR : ITEM_COLOUR,
@@ -1142,9 +1163,9 @@ void console_pause_overlay(console_picture *frame, int choice)
 {
 	static const char *const items[CONSOLE_PAUSE_ITEMS] = { "CONTINUE", "SAVE STATE", "LOAD STATE", "RESTART",
 		"QUIT GAME" };
-	const int width = SIMPSONS_VIDEO_WIDTH + frame->left + frame->right;
+	const int width = SCREEN_WIDTH + frame->left + frame->right;
 
-	for (int y = 0; y < SIMPSONS_VIDEO_HEIGHT; y++)
+	for (int y = 0; y < SCREEN_HEIGHT; y++)
 		for (int x = 0; x < width; x++)
 		{
 			uint32_t *pixel = &frame->pixels[y * frame->stride + x];
@@ -1163,12 +1184,12 @@ void console_pause_overlay(console_picture *frame, int choice)
 void menu_overlay(console_picture *frame)
 {
 	target = frame;
-	if (game_mode != GAME_MODE_ATTRACT || console.page == PAGE_ATTRACT)
+	if (game.game_mode != GAME_MODE_ATTRACT || console.page == PAGE_ATTRACT)
 		return;    /* (the cabinet's attract mode alone: console.c) */
 	if (console.page == PAGE_STARTING || !tv_shown())
 	{
 		/* (the screen cleared for the TV, or for the game's start: black, not the screens the game leaves) */
-		draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SIMPSONS_VIDEO_HEIGHT,
+		draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SCREEN_HEIGHT,
 			0x000000u);
 		return;
 	}

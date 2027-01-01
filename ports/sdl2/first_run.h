@@ -36,4 +36,12 @@ int first_run_found(const char *given, const char *base, const char *beside, con
 int first_run(const char *title, const char *base, const char *beside, const char *saves, const char *pack,
 	const char *stale, const char *given);
 
+/* The player's Japanese set (OPTIONS > VERSION: JAPAN), for a pack made without it: simpsons2pj.zip or simpsons2pj.7z in 'base', 'beside'
+   or 'saves', or in their folder rom/; taken beside the assets loaded, and the pack 'pack' written again with it. 1 when it is */
+int first_run_japan(const char *base, const char *beside, const char *saves, const char *pack);
+
+/* The Japanese set dropped on the game's window: taken, and kept in 'saves' for the next start, which puts it in the pack. NULL, or what is
+   wrong with it */
+const char *first_run_japan_dropped(const char *source, const char *saves);
+
 #endif

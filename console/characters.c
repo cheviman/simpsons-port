@@ -17,7 +17,7 @@
  *    alive with its voice when its slot has a credit), which the game shows as ARCADE starts it with no credit in:
  *    the player who picked ARCADE is in it, the others come in with START or attack; LEFT and RIGHT go among the
  *    characters no other player has picked, attack or START picks one, and its slot's coin goes in at once (each slot
- *    has credits of its own on the factory's EEPROM), so its portrait comes alive and says its voice; jump leaves it
+ *    has credits of its own with the factory's settings), so its portrait comes alive and says its voice; jump leaves it
  *    (the one who started the game: back to the menu, while nobody has picked). The console holds the portraits while
  *    players choose (their 32 seconds), and once everyone in has picked and the last portrait has come alive, it
  *    presses each one's attack: the players join as the cabinet's do, and the portraits end as the game ends them.
@@ -74,8 +74,8 @@ const uint32_t console_player_colours[CONSOLE_PLAYERS] = { 0xFF5050u, 0x50A0FFu,
 
 static bool portraits_shown(void)
 {
-	return game_mode == GAME_MODE_GAME && mode_phase == PHASE_STEPS && game_step == STEP_PORTRAITS
-		&& step_phase >= PORTRAITS_RUN && step_subphase >= 1u && layer_clear_pending == 0u;
+	return game.game_mode == GAME_MODE_GAME && game.mode_phase == PHASE_STEPS && game.game_step == STEP_PORTRAITS
+		&& game.step_phase >= PORTRAITS_RUN && game.step_subphase >= 1u && game.layer_clear_pending == 0u;
 }
 
 void choice_open(void)
@@ -139,10 +139,10 @@ void choice_frame(const uint32_t player_pressed[CONSOLE_PLAYERS])
 	if (!portraits_shown())
 		return;
 	/* (the portraits held while players choose: their 32 seconds, and the wait after the first join) */
-	if (step_phase == PORTRAITS_RUN)
-		step_timer = PORTRAITS_TIME;
+	if (game.step_phase == PORTRAITS_RUN)
+		game.step_timer = PORTRAITS_TIME;
 	else
-		step_timer = (uint16_t)((step_timer & 0xFFu) | PORTRAITS_WAIT_TIME << 8);
+		game.step_timer = (uint16_t)((game.step_timer & 0xFFu) | PORTRAITS_WAIT_TIME << 8);
 	if (console.restarting || modes_choice_made())
 	{
 		/* (RESTART: what each one played; the intro: the player's Marge, the choice under black) */
@@ -277,7 +277,7 @@ static int free_character_for(int player, int character, int by)
 
 static bool change_allowed(void)
 {
-	return console.page == PAGE_GAME && game_mode == GAME_MODE_GAME && mode_phase < PHASE_GAME_OVER
+	return console.page == PAGE_GAME && game.game_mode == GAME_MODE_GAME && game.mode_phase < PHASE_GAME_OVER
 		&& !console.quitting_game;
 }
 
@@ -294,14 +294,14 @@ void character_change_frame(int player, uint8_t fresh, bool start)
 {
 	int character = console.character_change[player] - 1;
 
-	if (!change_allowed() || (fresh & SIMPSONS_JUMP))
+	if (!change_allowed() || (fresh & CONTROL_JUMP))
 	{
 		console.character_change[player] = 0;
 		return;
 	}
-	if (fresh & (SIMPSONS_LEFT | SIMPSONS_RIGHT))
+	if (fresh & (CONTROL_LEFT | CONTROL_RIGHT))
 	{
-		const int by = (fresh & SIMPSONS_LEFT) ? -1 : 1;
+		const int by = (fresh & CONTROL_LEFT) ? -1 : 1;
 
 		character = free_character_for(player, (character + by + CHARACTERS) % CHARACTERS, by);
 	}
@@ -312,7 +312,7 @@ void character_change_frame(int player, uint8_t fresh, bool start)
 		console.character_change[player] = 0;
 		return;
 	}
-	if ((fresh & SIMPSONS_ATTACK) || start)
+	if ((fresh & CONTROL_ATTACK) || start)
 	{
 		const int slot = console_repeats_allowed() ? console_slot_for_character(player, character) : character;
 

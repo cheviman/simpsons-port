@@ -1,87 +1,85 @@
 /**
  *    Name:        objects/kent_brockman.c
- *    Description: stage 7's kind B3 object that takes six hits
+ *    Description: stage 7's Kent Brockman, who takes six hits
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Sets up the kind B3 object, good for six hits. */
-uint16_t kent_brockman_start(uint16_t object)
+/* Runs the Kent Brockman object of stage 7, which takes six hits. */
+void kent_brockman_update(struct object *object, uint8_t state)
 {
-	uint16_t setup = 0;
-	uint8_t attributes = 0, state = 0;
+	switch (state)
+	{
+	case KENT_BROCKMAN_START:
+		kent_brockman_start(object);
+		break;
+	case KENT_BROCKMAN_WAIT_HIT:
+		kent_brockman_wait_hit(object);
+		break;
+	case KENT_BROCKMAN_HIT_END:
+		kent_brockman_hit_end(object);
+		break;
+	case KENT_BROCKMAN_REST:
+		kent_brockman_rest(object);
+		break;
+	case KENT_BROCKMAN_BROKEN:
+		kent_brockman_broken();
+		break;
+	}
+	remove_off_screen(object, false);
+}
 
-	setup = kent_brockman_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	attributes = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes & 0xCFu) | 0x20u;
-	OBJECT(object)->kent_brockman.hits_left = 6u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return setup;
+/* Sets up Kent Brockman, good for six hits. */
+void kent_brockman_start(struct object *object)
+{
+	start_object_from_setup(object, kent_brockman_setup);
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_2;
+	object->kent_brockman.hits_left = 6;
+	object->state++;
 }
 
 /* Takes a hit, showing the animation of the hits left; the sixth breaks it for good. */
-uint16_t kent_brockman_wait_hit(uint16_t object, uint16_t states)
+void kent_brockman_wait_hit(struct object *object)
 {
-	uint8_t hits_left = 0, hits_left_2 = 0, state = 0;
-
-	if ((OBJECT(object)->flags & 0x20u) == 0u)
-		return states;
-	hits_left = OBJECT(object)->kent_brockman.hits_left;
-	OBJECT(object)->kent_brockman.hits_left = hits_left - 1u;
-	if (hits_left == 1u)
+	if (!(object->flags & OBJECT_WAS_HIT))
+		return;
+	if (--object->kent_brockman.hits_left == 0)
 	{
-		OBJECT(object)->animation = 0x83u;
-		OBJECT(object)->state = 4u;
-		return states;
+		object->animation = ANIMATION_RESTART | 3;
+		object->state = KENT_BROCKMAN_BROKEN;
+		return;
 	}
-	states = kent_brockman_damage_animations_ADDRESS;
-	hits_left_2 = OBJECT(object)->kent_brockman.hits_left;
-	OBJECT(object)->animation = kent_brockman_damage_animations[(int8_t)hits_left_2];
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->timer = 0x20u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return states;
+	object->animation = kent_brockman_damage_animations[object->kent_brockman.hits_left];
+	object->flags = OBJECT_SHOWN;
+	object->timer = 32;
+	object->state++;
 }
 
 /* After 32 frames goes back to its standing animation. */
-void kent_brockman_hit_end(uint16_t object)
+void kent_brockman_hit_end(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->animation = 0x80u;
-		OBJECT(object)->timer = 0x40u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->animation = ANIMATION_RESTART;
+		object->timer = 64;
+		object->state++;
 	}
 }
 
 /* After 64 frames waits for the next hit. */
-void kent_brockman_rest(uint16_t object)
+void kent_brockman_rest(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer == 0)
 	{
-		kent_brockman_broken();
-		return;
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+		object->state = KENT_BROCKMAN_WAIT_HIT;
 	}
-	OBJECT(object)->flags = 0xC0u;
-	OBJECT(object)->state = 1u;
 	kent_brockman_broken();
 }
 

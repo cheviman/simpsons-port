@@ -31,20 +31,18 @@
 #include "game.h"
 
 #define SCREEN_HEIGHT       224
-#define LOGO_SCENE          0u         /* the attract's maps */
 #define LOGO_AREA           3u         /* its Konami logo, in layer A (attract_last_screen_start) */
 #define LOGO_TOP            28         /* the logo's rows on the screen (with layer A's scroll the last screen's) */
 #define LOGO_BOTTOM         164
-#define LAYERS_SCROLL_X     0xFFF0u    /* the layers' x scroll the last screen draws them with */
-#define BACKGROUND          3u         /* palette requests: the background colour (black), */
-#define PALETTE_SETS        1u         /* and loads of palette sets: */
-#define FAMILY_PALETTES     0x0900u    /* set 0's loads 0 and 3, the fixed layer's and the sprites' (the players') */
-#define LOGO_PALETTES       0x020Cu    /* set 12's load 1, layer A's: the logo's (the last screen's 020C) */
-#define CLEAR_LAYERS        0u         /* the job that clears the three layers */
+#define LAYERS_SCROLL_X     (-16)      /* the layers' x scroll the last screen draws them with */
+#define TEXT_LOAD           1u         /* request_palette_sets: a set's load 0, the fixed layer's colours, */
+#define LAYER_A_LOAD        2u         /* its load 1, layer A's, */
+#define SPRITES_LOAD        8u         /* and its load 3, the sprites' */
+#define FAMILY_PALETTES     0u         /* the players' set */
+#define LOGO_PALETTES       12u        /* the last screen's: the logo's */
 #define BART_VOICE          0x3F12u    /* 3F 12: Bart standing still too long (sample 34, 0.90 s) */
 #define FAMILY              4
 #define FIRST_OBJECT        14         /* the objects the attract's scenes use */
-#define OBJECT_ON           0x80u
 #define OVER_LAYERS         0x10u      /* attributes: their sprites' priority over the layers (the title's logo's), facing
                                           right */
 #define FROM_FIRST_FRAME    0x80u      /* an animation's bit 7: from its first frame */
@@ -87,9 +85,9 @@ static struct
 	bool skipped;              /* START or attack pressed during it */
 } show;
 
-static uint16_t walker(int index)
+static struct object *walker(int index)
 {
-	return (uint16_t)OBJECT_ADDRESS(FIRST_OBJECT + index);
+	return &game.objects[FIRST_OBJECT + index];
 }
 
 static void start_family(void)
@@ -98,21 +96,21 @@ static void start_family(void)
 
 	for (int index = 0; index < FAMILY; index++)
 	{
-		const uint16_t object = walker(index);
+		struct object *object = walker(index);
 
 		x -= family[index].behind;
-		OBJECT(object)->kind = family[index].kind;
-		OBJECT(object)->animation = (uint8_t)(family[index].animation | FROM_FIRST_FRAME);
-		OBJECT(object)->animation_flags = 0u;
-		OBJECT(object)->frame_time = 0u;
-		OBJECT(object)->attributes = OVER_LAYERS;
-		OBJECT(object)->x = (uint16_t)(x + OBJECT_X_LEFT);
-		OBJECT(object)->y = (uint16_t)(GROUND + family[index].depth);
-		OBJECT(object)->z = 0u;
-		OBJECT(object)->x_speed = FAMILY_SPEED;
-		OBJECT(object)->y_speed = 0;
-		OBJECT(object)->z_speed = 0;
-		OBJECT(object)->flags = OBJECT_ON;
+		object->kind = family[index].kind;
+		object->animation = (uint8_t)(family[index].animation | FROM_FIRST_FRAME);
+		object->animation_flags = 0u;
+		object->frame_time = 0u;
+		object->attributes = OVER_LAYERS;
+		object->x = (uint16_t)(x + OBJECT_X_LEFT);
+		object->y = (uint16_t)(GROUND + family[index].depth);
+		object->z = 0u;
+		object->x_speed = FAMILY_SPEED;
+		object->y_speed = 0;
+		object->z_speed = 0;
+		object->flags = OBJECT_SHOWN;
 	}
 }
 
@@ -123,17 +121,17 @@ static bool family_walking(void)
 
 	for (int index = 0; index < FAMILY; index++)
 	{
-		const uint16_t object = walker(index);
-		const int x = (int16_t)OBJECT(object)->x - OBJECT_X_LEFT;
+		struct object *object = walker(index);
+		const int x = (int16_t)object->x - OBJECT_X_LEFT;
 
-		if (OBJECT(object)->flags == 0u)
+		if (object->flags == 0u)
 			continue;
 		if (x + LIGHT > show.lit_to)
 			show.lit_to = x + LIGHT;
-		if (x < SIMPSONS_VIDEO_WIDTH + 48)
+		if (x < SCREEN_WIDTH + 48)
 			walking = true;
 		else
-			OBJECT(object)->flags = 0u;
+			object->flags = 0u;
 	}
 	return walking;
 }
@@ -142,29 +140,25 @@ static bool family_walking(void)
    black, the family's colours and the logo's */
 static void set_up(void)
 {
-	uint16_t place = 0, sprite_place = 0, job = 0;
-
-	vector_clear_objects(&place, &sprite_place);
+	clear_objects();
 	clear_sprites();
-	queue_job(CLEAR_LAYERS);
-	palette_request_kind = BACKGROUND;
-	job = palette_request(job, 0u);
-	palette_request_kind = PALETTE_SETS;
-	job = palette_request(job, FAMILY_PALETTES);
-	palette_request(job, LOGO_PALETTES);
+	queue_job(JOB_CLEAR_SCREEN, 0u);
+	request_background_colour(0u);
+	request_palette_sets(TEXT_LOAD | SPRITES_LOAD, FAMILY_PALETTES);
+	request_palette_sets(LAYER_A_LOAD, LOGO_PALETTES);
 }
 
 /* Once the layers are clear: the logo drawn into layer A as the last screen draws it (the tile banks of the attract's
    maps, the layers' scroll) */
 static void draw_logo(void)
 {
-	map_scene = LOGO_SCENE;
-	map_area = 0u;
+	game.map_scene = MAP_ATTRACT;
+	game.map_area = 0u;
 	set_area_tile_banks();
 	attract_reset_layers();
-	layer_a_scroll_x = LAYERS_SCROLL_X;
-	layer_b_scroll_x = LAYERS_SCROLL_X;
-	map_area = LOGO_AREA;
+	game.layer_a_scroll_x = LAYERS_SCROLL_X;
+	game.layer_b_scroll_x = LAYERS_SCROLL_X;
+	game.map_area = LOGO_AREA;
 	attract_draw_layer_a();
 }
 
@@ -201,11 +195,11 @@ bool presentation_frame(uint32_t pressed)
 	{
 		case 0:
 			show.brightness = 0;
-			if (show.frame >= AT_FAMILY && layer_clear_pending == 0u)
+			if (show.frame >= AT_FAMILY && game.layer_clear_pending == 0u)
 			{
 				draw_logo();
 				start_family();
-				show.lit_to = -SIMPSONS_VIDEO_WIDTH;
+				show.lit_to = -SCREEN_WIDTH;
 				next_part(1);
 			}
 			break;
@@ -213,7 +207,7 @@ bool presentation_frame(uint32_t pressed)
 			show.brightness = show.part_frame >= FADE_FRAMES ? 256 : show.part_frame * 256 / FADE_FRAMES;
 			if (!family_walking())
 			{
-				show.lit_to = SIMPSONS_VIDEO_WIDTH;
+				show.lit_to = SCREEN_WIDTH;
 				next_part(2);
 			}
 			break;
@@ -228,9 +222,7 @@ bool presentation_frame(uint32_t pressed)
 			show.brightness = show.part_frame >= FADE_FRAMES ? 0 : 256 - show.part_frame * 256 / FADE_FRAMES;
 			if (show.part_frame >= FADE_FRAMES)
 			{
-				uint16_t place = 0, sprite_place = 0;
-
-				vector_clear_objects(&place, &sprite_place);
+				clear_objects();
 				if (show.skipped)
 				{
 					next_part(5);

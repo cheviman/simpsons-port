@@ -21,6 +21,7 @@
  */
 #include "console_internal.h"
 
+#include "game/view.h"
 #include "simpsons/state.h"
 
 #define MESSAGE_Y           186          /* under the pause's lines (menu.c's PAUSE_LINES_Y, PAUSE_LINE_STEP) */
@@ -36,6 +37,7 @@ void console_state_part(simpsons_state *state)
 	characters_state(state);
 	wide_state(state);
 	modes_state(state);
+	view_state(state);
 	if (simpsons_state_loading(state))
 		console_scores_state_loaded();
 }

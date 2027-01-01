@@ -19,16 +19,16 @@
    console.h has the same) */
 enum
 {
-	CONTROL_UP,
-	CONTROL_DOWN,
-	CONTROL_LEFT,
-	CONTROL_RIGHT,
-	CONTROL_ATTACK,
-	CONTROL_JUMP,
-	CONTROL_START,
-	CONTROLS
+	BINDING_UP,
+	BINDING_DOWN,
+	BINDING_LEFT,
+	BINDING_RIGHT,
+	BINDING_ATTACK,
+	BINDING_JUMP,
+	BINDING_START,
+	BINDINGS
 };
-#define CONTROL_PLAYERS 4
+#define BINDING_PLAYERS 4
 #endif
 
 #include <SDL.h>
@@ -53,7 +53,7 @@ typedef struct
 
 /* Each player's: their keys, and the buttons of their own game controller (the first one plugged in is player 1's,
    the second player 2's...) */
-extern control_binding control_bindings[CONTROL_PLAYERS][CONTROLS];
+extern control_binding control_bindings[BINDING_PLAYERS][BINDINGS];
 
 /* controls.ini at 'path': read (the defaults where it says nothing), or written when there is none */
 void controls_open(const char *path);

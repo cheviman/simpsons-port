@@ -15,14 +15,14 @@
  *    the letter and 2 its shadow, in one colour of
  *    the console's; with an '@', ':', '<' and '>' of its own in the font's manner. "@cheviman" goes in small letters of
  *    the console's own. Kenney Mini (Kenney, CC0: font.bmp beside the executable) loads too, for what the game's font
- *    has not. The letters come from the player's assets as the board has them (game/data.h's tile memory), the way
+ *    has not. The letters come from the player's assets as the board has them (game/pictures.h), the way
  *    runtime/src/video.c draws its tiles: nothing of the game's is in the console. As tmnt-port's console/draw.c.
  *    The splash is chevimanports.bmp beside the executable (console/art, Sebas's own), drawn at half its size centred
  *    on the board's 320 x 224 over black, as sunset-port's console/draw.c.
  */
 #include "console_internal.h"
 
-#include "game/data.h"
+#include "game/pictures.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,9 +39,8 @@
 #define SPACE_WIDTH     4
 #define SHADOW          0x000000u
 
-#define WIDTH           SIMPSONS_VIDEO_WIDTH
-#define HEIGHT          SIMPSONS_VIDEO_HEIGHT
-#define TILES           (GAME_TILES_SIZE / 32)
+#define WIDTH           SCREEN_WIDTH
+#define HEIGHT          SCREEN_HEIGHT
 #define TEXT_FIRST      0x30u       /* the tile of a character is it less this */
 #define LETTER_PEN      1           /* the font's pens: the letter, its shadow */
 #define SHADOW_PEN      2
@@ -244,14 +243,10 @@ void draw_outline(console_picture *frame, int x, int y, int width, int height, i
 
 /* ---- the game's own letters for the menus ---- */
 
-/* A tile's pen (the K052109's: four planes, a byte each for a row of 8, as runtime/src/video.c reads them) */
+/* A tile's pen */
 static int tile_pen(int code, int x, int y)
 {
-	const uint8_t *data = &game_tiles[(size_t)(code % TILES) * 32u + (size_t)y * 4u];
-	const int column = x & 7;
-
-	return ((data[3] >> (7 - column)) & 1) << 3 | ((data[2] >> (7 - column)) & 1) << 2
-		| ((data[1] >> (7 - column)) & 1) << 1 | ((data[0] >> (7 - column)) & 1);
+	return (int)(picture_tile((uint32_t)code)[y] >> (4 * (x & 7)) & 15u);
 }
 
 /* The fixed layer's tile of a character, as the game's texts write them; -1 for a space or one the font has not */

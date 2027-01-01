@@ -1,12 +1,13 @@
 """
 Name:        extract_assets.py
-Description: The Simpsons' assets from the player's ROM set into common formats, by subject, and back byte for byte
-Version:     0.1.0
+Description: The Simpsons' assets from the player's ROM set into common formats, by subject
+Version:     0.2.0
 Created:     06-11-2026
-Modified:    06-11-2026
+Modified:    01-01-2027
 Author:      Sebastian Toyos
 
-Usage: python tools/extract_assets.py [rom folder or .zip] [--check] [--out FOLDER]   (assets/ by default)
+Usage: python tools/extract_assets.py [rom folder or .zip] [--out FOLDER] [--version-of ASSETS] [--source FOLDER]
+       (rom/ and assets/ by default)
 
 Writes the assets the game loads (none of them goes into the repository):
   sprites/  the K053247's 16 x 16 cells in sheets by the objects whose animations show them (tools/data_walk.py: an
@@ -18,21 +19,23 @@ Writes the assets the game loads (none of them goes into the repository):
   tiles/    the K052109's 8 x 8 tiles in sheets by the scenes whose maps' blocks show them (the scene tables, with
             the character banks the scene's layer modes give), each tile in the first sheet that shows it; then
             the tiles nothing shows, by code. The same PNGs, 32 tiles a row. tiles.txt lists each sheet's codes.
-  data/     the 053248 program's data, every piece by name, as text by subject (tools/data_assets.py)
-  sound_data/  the Z80 sound program's data, every piece by name, as text by subject (tools/sound_data_assets.py:
-            the patches, the driver's tables), and its music as Standard MIDI Files, a song a file, in
-            sound_data/music (tools/sound_music.py; music.txt lists them)
-  sounds/   the K053260's samples as WAV files, by the Z80 driver's sample table (tools/sound_assets.py), and the
-            bytes no sample plays; samples.txt says where each goes.
-  eeprom.txt  the ER5911's 128 bytes as the board leaves the factory (simpsons.12c.nv: the settings the game starts
-            with; without them it boots upside down and reports the EEPROM bad), u8 lines in hex.
-With --check, the tile, sprite and sample ROM files are rebuilt from the assets and compared with the set's, byte for byte,
-and the programs' data bytes with the programs' (the sound program's music from the MIDI files; nothing is written),
-and the EEPROM's with the set's.
+  data/     the game's data: each table, record, list and text by its name, in files by subject (tools/data_files.py): what
+            the tables of the game's C lead to (src/, or --source FOLDER), and nothing else of the program
+  sound_data/  the sound's data: its instruments and its tables as lists by name (tools/sound_data_assets.py), and its songs as Standard
+            MIDI Files, a song a file, in sound_data/music (tools/sound_music.py; music.txt lists them)
+  sounds/   the samples as WAV files, and samples.txt: each number's WAV and its pitch (tools/sound_assets.py)
+  settings.txt  the settings the game starts with, as it leaves the factory (from the set's simpsons.12c.nv), by their names:
+            runtime/include/game/settings.h says what each is.
+  set.txt   the version of the game that the assets are of, by MAME's name of its set (simpsons, simpsons2p, simpsons2pj): the
+            rules that the game is played by come from it (runtime/include/game/rules.h)
+With --version-of ASSETS (a version, --set SET, whose graphics and samples are the same ROM files as the base's), only
+what the version has of its own goes to ASSETS/versions/SET: in data/ the tables that a rule of the game takes from it
+(runtime/include/game/rules.h), and sound_data/, settings.txt and set.txt.
 """
 import bisect
 import re
 import shutil
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -40,13 +43,34 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 sys.path[:0] = [str(TOOLS / "core"), str(TOOLS)]
 import game_profile  # noqa: E402  (the game's: its root, its ROM set)
+
+# the version a version's names were made from (tools/match_version.py), which has to be there before it
+MADE_FROM = {"simpsons2pj": "simpsons2p"}
+
+
+def name_version(version):
+    """A version's names (build/versions/SET/symbols.txt), from the base's and its own, if they are not there yet"""
+    before, folder = MADE_FROM.get(version), game_profile.ROOT / "rom"
+    if (game_profile.ROOT / "build" / "versions" / version / "symbols.txt").exists():
+        return
+    if before:
+        name_version(before)
+    if not (folder / f"{version}.zip").exists():
+        raise SystemExit(f"rom/{version}.zip is not there: the names of {game_profile.SET}'s data are made from it")
+    print(f"the names of {version}'s data...", flush=True)
+    subprocess.run([sys.executable, str(TOOLS / "match_version.py"), str(folder / f"{version}.zip"), *(["--from", before] if before else [])],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
+if game_profile.VERSION:
+    name_version(game_profile.SET)
 import asset_formats  # noqa: E402  (the core's PNG reader and writer)
 import data_walk  # noqa: E402
 import simpsons_graphics as graphics  # noqa: E402
 import sound_assets  # noqa: E402
 import data_assets  # noqa: E402
+import data_files  # noqa: E402
 import sound_data_assets  # noqa: E402
-from z80 import analysis as z80_analysis  # noqa: E402
 import coverage  # noqa: E402  (the core's: the byte classes of the program)
 from konami_cpu import analysis as konami_analysis  # noqa: E402
 
@@ -62,7 +86,7 @@ LAYER_PALETTES = 64             # the layers' (0800 on)
 # first frames); a set left out is kind_XX
 SET_NAMES = {0x00: "marge", 0x01: "homer", 0x02: "bart", 0x03: "lisa", 0x04: "hit_sparks", 0x07: "hammer",
              0x09: "food", 0x0A: "marge_portrait", 0x0B: "homer_portrait", 0x0C: "bart_portrait",
-             0x0D: "lisa_portrait", 0x0F: "police_car_and_doors", 0x11: "maggie", 0x14: "family", 0x80: "goon",
+             0x0D: "lisa_portrait", 0x0F: "stage_scenery", 0x11: "maggie", 0x14: "family", 0x80: "goon",
              0x81: "fat_goon", 0x82: "goon_with_umbrella", 0x83: "goon_with_shovel", 0x84: "goon_with_hat",
              0x86: "dog", 0x89: "squirrel",
              0x8B: "bird", 0x8D: "lumberjack", 0x8F: "robot", 0x92: "football_player", 0x94: "wrestler",
@@ -272,111 +296,45 @@ def write_sheets(folder, found, pens_of, size, columns, ram, palette_base):
     (folder / f"{folder.name}.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
 
 
-def read_sheets(folder, total, size, columns, to_bytes, cell_bytes):
-    """The ROM region the sheets in 'folder' and their list give back"""
-    region = bytearray(total * cell_bytes)
-    for line in (folder / f"{folder.name}.txt").read_text(encoding="ascii").splitlines():
-        name, *codes = line.split()
-        rows, _ = asset_formats.read_png_indexed(folder / f"{name}.png")
-        for index, code in enumerate(int(code, 16) for code in codes):
-            top, left = index // columns * size, index % columns * size
-            pens = [rows[top + row][left:left + size] for row in range(size)]
-            region[code * cell_bytes:(code + 1) * cell_bytes] = to_bytes(pens)
-    return bytes(region)
+SETTINGS_FILE = "settings.txt"
+SET_FILE = "set.txt"
+OFF_ON = ("off", "on")
+DIFFICULTIES = ("easy", "normal", "difficult", "very_difficult")
 
 
-def split_words(region, lanes):
-    """build_tiles' and build_sprites' interleaving undone: the chips' bytes"""
-    return [bytes(b for pair in zip(region[lane * 2::lanes * 2], region[lane * 2 + 1::lanes * 2]) for b in pair)
-            for lane in range(lanes)]
+def factory_settings(found_set, image):
+    """The lines of settings.txt (runtime/include/game/settings.h says what each is) from the bytes the set's .nv has of them and the
+    program's table of what its coin settings are worth, the coins in a byte's high digit and the credits in its low one"""
+    kept = rom.build_eeprom(found_set)
+    place = int(re.search(r"^([0-9A-Fa-f]+)\s+table\s+coinages\b", game_profile.SYMBOLS.read_text(encoding="utf-8"), re.M)[1], 16)
+    first, second = (divmod(image[place + kept[at]], 16) for at in (0x69, 0x6A))
+    return [f"coins {first[0]}", f"credits {first[1]}", f"second_slot_coins {second[0]}", f"second_slot_credits {second[1]}",
+            f"first_credit_extra_coins {kept[0x72]}", f"separate_coin_slots {OFF_ON[kept[0x70] == 0]}",
+            f"lives_per_credit {kept[0x6D] + 1}", f"difficulty {DIFFICULTIES[kept[0x6C]]}", f"attract_sound {OFF_ON[kept[0x6E]]}",
+            f"flip_screen {OFF_ON[kept[0x6F]]}", f"stereo {OFF_ON[kept[0x71]]}"]
 
 
-EEPROM_FILE = "eeprom.txt"
+def write_settings(path, lines):
+    path.write_text("\n".join(["# The game's settings as it leaves the factory", *lines]) + "\n", encoding="ascii")
 
 
-def write_eeprom(path, data):
-    lines = ["# The ER5911 EEPROM's 128 bytes as the board leaves the factory (the game's settings at its first start)"]
-    lines += ["u8 " + " ".join(f"{byte:02X}" for byte in data[at:at + 16]) for at in range(0, len(data), 16)]
-    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+def write_set(path, name):
+    path.write_text(f"# the version of the game that these assets are of\n{name}\n", encoding="ascii")
 
 
-def read_eeprom(path):
-    data = bytearray()
-    for line in path.read_text(encoding="ascii").splitlines():
-        line = line.split("#", 1)[0].split()
-        if line and line[0] == "u8":
-            data += bytes(int(item, 16) for item in line[1:])
-    return bytes(data)
-
-
-def main():
-    arguments = sys.argv[1:]
-    check = "--check" in arguments
-    if check:
-        arguments.remove("--check")
-    out = ROOT / "assets"
-    if "--out" in arguments:
-        position = arguments.index("--out")
-        out = Path(arguments[position + 1])
-        del arguments[position:position + 2]
-    source = Path(arguments[0]) if arguments else ROOT / "rom"
-    found_set = rom.load_set(source)
-    if check:
-        failures = 0
-        for folder, files, lanes, total, size, columns, to_bytes, cell_bytes in (
-                (out / "tiles", TILE_FILES, 2, graphics.TILES, 8, TILE_COLUMNS, graphics.tile_bytes, graphics.TILE_BYTES),
-                (out / "sprites", SPRITE_FILES, 4, graphics.SPRITES, 16, SPRITE_COLUMNS, graphics.sprite_bytes,
-                 graphics.SPRITE_BYTES)):
-            chips = split_words(read_sheets(folder, total, size, columns, to_bytes, cell_bytes), lanes)
-            for name, data in zip(files, chips):
-                same = data == found_set[name]
-                failures += not same
-                print(f"{name}: {'the same' if same else 'DIFFERENT'}")
-        program = rom.build_program(found_set)
-        data = data_assets.build(out / "data", len(program))
-        wrong = sum(1 for place, byte in data.items() if program[place] != byte)
-        failures += bool(wrong)
-        print(f"the program's data: {len(data)} bytes, {'the same' if not wrong else f'{wrong} DIFFERENT'}")
-        sound = rom.build_sound(found_set)
-        data = sound_data_assets.build(out / "sound_data")
-        wrong = sum(1 for place, byte in data.items() if sound[place] != byte)
-        failures += bool(wrong)
-        print(f"the sound program's data: {len(data)} bytes, {'the same' if not wrong else f'{wrong} DIFFERENT'}")
-        same = read_eeprom(out / EEPROM_FILE) == rom.build_eeprom(found_set)
-        failures += not same
-        print(f"the EEPROM: {'the same' if same else 'DIFFERENT'}")
-        region = sound_assets.read(out / "sounds", len(rom.build_samples(found_set)))
-        at = 0
-        for name in SAMPLE_FILES:
-            same = region[at:at + len(found_set[name])] == found_set[name]
-            at += len(found_set[name])
-            failures += not same
-            print(f"{name}: {'the same' if same else 'DIFFERENT'}")
-        return 1 if failures else 0
-    # (the folders this writes whole start empty: a sheet or a piece an earlier extraction named otherwise does not stay)
-    for folder in ("sprites", "tiles", "data", "sound_data", "sounds"):
-        if (out / folder).is_dir():
-            shutil.rmtree(out / folder)
-    image = rom.build_program(found_set)
-    analysis = konami_analysis.Analysis(image, konami_analysis.load_symbols(ROOT / "symbols.txt"))
+def read_program(image):
+    """What the tools know of a set's 053248 program: (what tools/data_walk.py walks, its data in pieces [(name, place, length, kind)],
+    the names that are of a piece and not of what leads to it)"""
+    analysis = konami_analysis.Analysis(image, konami_analysis.load_symbols(game_profile.SYMBOLS))
     analysis.run()
     walk = data_walk.Walk(analysis)
     walk.run()
-    ram = palette_ram(walk, image)
-    sprites, tiles = rom.build_sprites(found_set), rom.build_tiles(found_set)
-    found = sheets(sprite_subjects(walk, image), graphics.SPRITES)
-    write_sheets(out / "sprites", found, lambda code: graphics.sprite_pens(sprites, code), 16, SPRITE_COLUMNS, ram,
-                 SPRITE_PALETTES)
-    print(f"sprites: {len(found)} sheets, {sum(1 for name, _, _ in found if not name.startswith('unused_'))} by subject")
-    found = sheets(tile_subjects(walk, image), graphics.TILES)
-    write_sheets(out / "tiles", found, lambda code: graphics.tile_pens(tiles, code), 8, TILE_COLUMNS, ram,
-                 LAYER_PALETTES)
-    print(f"tiles: {len(found)} sheets, {sum(1 for name, _, _ in found if not name.startswith('unused_'))} by subject")
-    # the program's data: every byte that is not code, by the coverage's classes and the walk's kinds
-    reads, _ = coverage.load_reads([ROOT / "build" / "reads"]) if (ROOT / "build" / "reads").exists() else ({}, {})
+    # every byte that is not code, by the coverage's classes and the walk's kinds
+    reads, _ = coverage.load_reads([game_profile.READS]) if game_profile.READS.exists() else ({}, {})
     analysis.described.extend((first, stop) for first, (stop, _) in walk.spans.items())
     classes = coverage.classify(analysis, coverage.data_references(analysis, reads), reads)
-    names = {place: symbol.name for place, symbol in analysis.symbols.items()}
+    # (a fill line's third word is its length, no name: its piece is named as the fill after what comes before it)
+    names = {place: symbol.name for place, symbol in analysis.symbols.items() if symbol.kind != "fill"}
     names.update({place: name for name, (place, _, _) in data_walk.table_places().items()})
     # what names a piece in the program: the functions whose instructions name its place, by the function an
     # instruction is in (the nearest function before it in its bank, or in the fixed program)
@@ -399,7 +357,7 @@ def main():
                 readers[place].add(function)
     taken = set(names.values()) | set(functions.values()) | set(re.findall(
         r"^[0-9A-Fa-f]{4,6}\s+(?:var|io|table|data|func|code)\s+(\w+)",
-        (ROOT / "symbols.txt").read_text(encoding="utf-8"), re.M))
+        game_profile.SYMBOLS.read_text(encoding="utf-8"), re.M))
     # each object kind's animation table by its set's name (the fixed program reaches it through a bank and an offset,
     # which no ref line follows): its animations, their frames' sprite lists, take their names from it
     for (bank, offset), set_name in sorted(animation_set_names(walk, image).items()):
@@ -412,23 +370,84 @@ def main():
             name = f"{set_name}_animations_{count}"
         names[table] = name
         taken.add(name)
-    count, families = data_assets.export(image, set(analysis.owner), walk.spans,
-                                         {place for place, kind in classes.items() if kind == coverage.DESCRIBED},
-                                         {place for place, kind in classes.items() if kind == coverage.FILL}, names,
-                                         out / "data", set(analysis.instructions),
-                                         data_assets.Layouts(ROOT / "symbols.txt"), walk.code_reads,
-                                         readers=readers, taken=taken, function_at=function_at)
-    print(f"data: {count} pieces in {len(families)} files")
+    found = data_assets.named(image, set(analysis.owner), walk.spans,
+                              {place for place, kind in classes.items() if kind == coverage.DESCRIBED},
+                              {place for place, kind in classes.items() if kind == coverage.FILL}, names,
+                              data_assets.Layouts(game_profile.SYMBOLS), readers, taken, function_at)
+    return walk, found, set(names.values())
+
+
+def places_of_pieces():
+    """{name: place} of every piece of the program's data, for the decompiler: the C reads each table by its name"""
+    return {name: place for name, place, _, _ in read_program(rom.build_program(rom.load_set(game_profile.ROM)))[1]}
+
+
+def argument(arguments, name):
+    """The path after an option of the command line, both taken out of it, or None"""
+    if name not in arguments:
+        return None
+    position = arguments.index(name)
+    value = Path(arguments[position + 1])
+    del arguments[position:position + 2]
+    return value
+
+
+def main():
+    arguments = sys.argv[1:]
+    out, shared = argument(arguments, "--out"), argument(arguments, "--version-of")
+    source = argument(arguments, "--source") or game_profile.MERGED
+    declared = data_files.Declared(source)
+    if shared is not None:
+        if not game_profile.VERSION:
+            raise SystemExit("--version-of writes a version's own assets: give its --set")
+        missing = [name for name in TILE_FILES + SPRITE_FILES + SAMPLE_FILES if name not in rom.SHARED_FILES]
+        if missing:
+            raise SystemExit(f"--version-of: {', '.join(missing)} are not the base's files")
+    out = out or (game_profile.ASSETS if shared is None else shared / "versions" / game_profile.SET)
+    found_set = rom.load_set(Path(arguments[0]) if arguments else game_profile.ROM)
+    # (the folders this writes whole start empty: a sheet or a file an earlier extraction named otherwise does not stay)
+    for folder in ("sprites", "tiles", "data", "sound_data", "sounds"):
+        if (out / folder).is_dir():
+            shutil.rmtree(out / folder)
+    (out / "eeprom.txt").unlink(missing_ok=True)        # (the settings' file until 01-01-2027: settings.txt now)
+    image = rom.build_program(found_set)
+    walk, pieces, known = read_program(image)
+    out.mkdir(parents=True, exist_ok=True)
+    if shared is None:
+        ram = palette_ram(walk, image)
+        sprites, tiles = rom.build_sprites(found_set), rom.build_tiles(found_set)
+        found = sheets(sprite_subjects(walk, image), graphics.SPRITES)
+        write_sheets(out / "sprites", found, lambda code: graphics.sprite_pens(sprites, code), 16, SPRITE_COLUMNS, ram,
+                     SPRITE_PALETTES)
+        print(f"sprites: {len(found)} sheets, "
+              f"{sum(1 for name, _, _ in found if not name.startswith('unused_'))} by subject")
+        found = sheets(tile_subjects(walk, image), graphics.TILES)
+        write_sheets(out / "tiles", found, lambda code: graphics.tile_pens(tiles, code), 8, TILE_COLUMNS, ram,
+                     LAYER_PALETTES)
+        print(f"tiles: {len(found)} sheets, {sum(1 for name, _, _ in found if not name.startswith('unused_'))} by subject")
+    else:
+        print(f"sprites, tiles, sounds: {shared}'s")
+    # the game's data: what the tables that the C reads lead to. Of a version, those that a rule takes from it
+    there = {name for name, _, _, _ in pieces}
+    wanted = declared.of_rules[list(rom.SETS).index(game_profile.SET)] if shared is not None else set(declared.tables)
+    if missing := wanted - there - (set() if shared is not None else set().union(*declared.of_rules.values())):
+        raise SystemExit(f"data: the program has no {', '.join(sorted(missing))}")
+    data = data_files.Data(image, pieces, declared, data_files.Shapes(game_profile.SYMBOLS),
+                           {name: kind for name, kind in declared.tables.items() if name in wanted & there}, known)
+    files = data.write(out / "data")
+    print(f"data: {sum(files.values())} lists in {len(files)} files")
     sound = rom.build_sound(found_set)
-    program = z80_analysis.load_program(sound, ROOT / "sound_symbols.txt")
-    code = {byte for address, instruction in program.analysis.instructions.items()
-            for byte in range(address, address + instruction.length)}
-    count = sound_data_assets.export(sound, code, ROOT / "sound_symbols.txt", out / "sound_data")
-    print(f"sound data: {count} pieces")
-    samples, rest = sound_assets.write(rom.build_sound(found_set), rom.build_samples(found_set), out / "sounds")
-    print(f"sounds: {samples} samples, {rest} pieces no sample plays")
-    write_eeprom(out / EEPROM_FILE, rom.build_eeprom(found_set))
-    print("eeprom: the factory settings")
+    # (a folder that has the game's C alone goes with the sound's of src/)
+    sounds = source if (source / "sound").is_dir() else game_profile.MERGED
+    lists, songs = sound_data_assets.export(sound, sounds, game_profile.SOUND_SYMBOLS, out / "sound_data")
+    print(f"sound data: {lists} lists, {songs} songs")
+    if shared is None:
+        samples, numbers = sound_assets.write(sound, rom.build_samples(found_set), out / "sounds")
+        print(f"sounds: {samples} samples, by {numbers} numbers")
+    write_settings(out / SETTINGS_FILE, factory_settings(found_set, image))
+    print("settings: the factory's")
+    write_set(out / SET_FILE, rom.set_of(found_set))
+    print(f"set: {rom.set_of(found_set)}")
     return 0
 
 

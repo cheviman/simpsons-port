@@ -1,0 +1,349 @@
+# The Simpsons (2 Players World, MAME's simpsons2p): the version's own symbols. tools/match_version.py carries the base
+# set's symbols.txt over to this version's places (build/versions/simpsons2p/symbols.txt) and adds these lines after
+# them: the code the 2 players version has of its own, and the base's lines it does not take.
+#
+# The 2 players version has the base's board, graphics, samples and RAM places; its program is the base's moved, with
+# the code that two seats need instead of four: a character select (PLAYER SELECT, the seats choosing among the four
+# characters with the joystick, a countdown each), the characters' records by character and not by seat (a seat's
+# character at 4A38), the test mode's coin mechanism page and coin and game options by setting, and the stages'
+# setups and starts sharing their first steps (stage_setup_start, reset_scroll).
+
+# Where an entry past the end of story 1's actor steps and of the palette effects' commands would lead is another
+# place here (the analysis reads those tables past their ends as it does the base's): the base's two places are code
+# no table leads to in this version
+drop story_1_bart_steps_overrun
+drop palette_effects_overrun
+
+# --- the RAM the 2 players version uses its own way
+4A38  var  seat_characters[2]  u8
+4852  var  characters_taken  u8
+
+# --- the fixed program
+078484  func  boot_main_loop
+comment boot_main_loop The boot's end and the main loop: turns the sprite DMA's interrupt on (bit 4 of sprite_chip_control, 4855, and K053246 register 5 at 1FA5), lets the IRQ in and the K052109's interrupts (1D00 = FF), then runs the jobs the frames queue (job_queue, through the table at E42B) for ever
+0781C8  func  print_big_text_vector
+comment print_big_text_vector Goes to print_big_text (the ending's staff roll calls it here)
+078EDC  func  print_big_text
+comment print_big_text Prints the text at U (an address, its characters, '/' a new address, '#' the end) in characters of 2 x 2 tiles, in colour A + 2
+078EF5  func  print_big_character
+comment print_big_character Prints character B (its four tiles from (B - 30) x 4) in 2 x 2 tiles at X, in colour A
+078F47  func  print_two_digits
+comment print_two_digits Prints A's two BCD digits at X in colour B, a blank (tile 10) for a leading 0
+078CBD  func  test_mode_set_seat_characters
+comment test_mode_set_seat_characters Gives the first seat Marge (4A38 = 0) and the second Homer (4A39 = 1), then goes on into test_mode_run
+07918F  func  reset_for_game_from_dark
+comment reset_for_game_from_dark Clears the palette (clear_palette), then goes on into reset_for_game
+079EA4  func  coin_title_try_start
+comment coin_title_try_start Goes on into coin_title_start unless a layer clear is pending (layer_clear_pending, 485D), in which case it moves mode_phase (4802) on
+07B04E  func  stage_setup_start
+comment stage_setup_start What every stage's setup starts with: 486A cleared, the gauges hidden, the sprites and the scene's variables cleared, the sound stopped and the tile layers cleared
+07B0EA  func  reset_scroll
+comment reset_scroll Puts the scroll back to 0 across and down (set_scroll_x, set_scroll_y), as the stages' starts do
+07B1DB  func  request_absent_player_palettes
+comment request_absent_player_palettes For each of the four player slots players_playing (4850) has not, asks for palette 4D + slot on layer 2 (palette_request, 487E = 2)
+# palette_request reads U only for kind 1 (request_palette_effect_in_slot, the job's slot); this asks with kind 2 (request_palette_effect), so the U its callers leave (the object list runners' handlers') is no input of it
+unread request_absent_player_palettes u
+
+# --- code the carry could not name: the base's names where the code does the base's work (the base's line was not
+# carried: its first instructions changed), others for the version's own
+# player_team_fall's state handler (entry 52 of the players' states, 039D51) is 038579 here: its first part became a
+# routine of its own, 03853C, which the carry took for it
+drop player_team_fall
+038579  func  player_team_fall
+comment player_team_fall A team falling: steers and checks the attack (player_team_fall_steer_and_attack), then lands both on the floor, back to moving together; a team Marge leads bounces first
+param player_team_fall u player object.player
+03853C  func  player_team_fall_steer_and_attack
+comment player_team_fall_steer_and_attack The first part of a falling team's frame: steers both by their joined controls (player_steer); carry set while the attack it started goes on, or with no team move after setting the blow (damage 4, attack 11, a hit spark if one landed); carry clear with a team move of 2 or more, D the two players' pressed controls
+07AB76  func  stage_7_begin
+comment stage_7_begin Stage 7's start: the scroll (reset_scroll), then the rest of it in stage_7_begin_scene
+05E180  func  test_io_check_open
+comment test_io_check_open Prints the I/O page (text 0400), the first of test_io_check_page_steps; the base's adds the start buttons' row when the game has them
+038B6E  func  player_jump_attack_hit
+comment player_jump_attack_hit A jump attack's blow: goes on with player_jump_attack until the blow lands, then shows a hit spark in the air and ends the blow (player_jump_attack_end_blow)
+038B9A  func  player_jump_attack_end_blow
+comment player_jump_attack_end_blow Clears the player's damage and attack (the blow is over) and goes on falling (player_jump_attack_fall)
+038B9D  func  player_jump_attack_fall
+comment player_jump_attack_fall Pulls the jump-attacking player down by its attack gravity (z_speed); in the air it takes touches (player_take_touches), on the floor it ends the jump attack and lands (player_attack_land)
+020AB6  func  bonus_2_number_characters_and_set_up
+comment bonus_2_number_characters_and_set_up Numbers the characters in play (bonus_number_characters), then sets bonus 2 up (bonus_2_set_up): an entry of bonus 2's steps (021D00)
+0790E4  func  clear_objects_keeping_sprites
+comment clear_objects_keeping_sprites Clears cleared_objects_left (48E8) objects of 60 bytes from X but the ones whose flags are 1 (lending their sprites), keeping each one's sprite slots (field 59): the loop the base has in each of the clear_ functions
+05E2FD  func  test_options_open_by_coin_mechanism
+comment test_options_open_by_coin_mechanism Prints the options page: with setting 5A60 (the coin mechanism) on, the coinage and each seat's (test_print_seat_coinage), then the other settings (test_options_print_settings); otherwise as test_options_open
+05E32B  func  test_options_print_settings
+comment test_options_print_settings Prints the options page's settings after its coin lines: the players (5A5D) and the others' values, each on its line
+07B309  func  seat_choose_character
+comment seat_choose_character A seat choosing its character (on the select screen, or as it joins a game): its countdown ([07,X], a second each 60 frames), the joystick moving its cursor ([1D,X], the character) to the previous or the next character characters_taken (4852) has not, with sound 39, and a button or the countdown's end picking it
+07B433  func  seat_character_bit
+comment seat_character_bit The bit of the seat's character ([1D,X]) in B, through character_bit
+07B436  func  character_bit
+comment character_bit The bit of character A in B (1 shifted left A times), as characters_taken (4852) has them
+07B67B  func  check_seat_choosing
+comment check_seat_choosing When either of the first two play statuses (49F0, 49F1) is 2, clears objects_frozen (4879) and sets mode_phase (4802) to 1; no scenario reaches it
+07BB1E  func  clear_palette
+comment clear_palette Brings the palette RAM into view at 0000 (bit 0 of 1FC2 and its copy at 480F), clears its 256 words from 0C00, takes it out of view again, then goes on with the palette's reset (07BAFF)
+
+# --- bank 10: the bonus games
+020786  func  bonus_1_set_player_animation
+comment bonus_1_set_player_animation Gives bonus 1's object at Y character A's kind and animation (04: its word in the table at 7C00, bit 7 set) and sets bit 7 of its flags (00)
+02079F  func  bonus_1_place_player
+comment bonus_1_place_player Places character A's object for bonus 1: its 6 bytes at 7CA0 + 6 x A give the object, its x (0C) and its z (16); its y (11) is B0
+021176  func  bonus_put_player_portraits
+comment bonus_put_player_portraits Puts the bonus screens' four portrait objects (from 4F80, those whose byte 2F is clear) through bonus_show_player_portraits, each with its picture: its seat's (1847, plus 9) for a character in play (players_playing, 4850), 0EAE for the others
+021221  func  bonus_number_characters
+comment bonus_number_characters Numbers the four characters for the bonus games at 1847-184A: the first seat's character 1 and the second's 2 (the seats in play from 4853, their characters from seat_characters), the others the numbers left over, with each number's character at 184B + number
+02127C  func  bonus_character_seat_offset
+comment bonus_character_seat_offset Character A's number (1847 + A) times 48, through bonus_character_seat_times
+02127E  func  bonus_character_seat_times
+comment bonus_character_seat_times Character A's number (1847 + A) times B, in D
+
+# --- bank 17: the objects
+02E2C0  func  food_jump_out_start_vanish
+comment food_jump_out_start_vanish Sets the object's kind (04) to 4 and moves its state (02) on; no scenario reaches it
+
+# --- bank 20: the gauges
+040015  func  byte_to_bcd
+comment byte_to_bcd Bank 20's entry to gauges_at_most_99 for the other banks (coin_title_draw prints the credits with it)
+040BA2  func  gauge_print_two_digits
+comment gauge_print_two_digits Prints A's two BCD digits at U in colour B with bits 32 set (tile 41 for a leading 0), or two blanks (tile 10, colour 0) when B is FF
+040CB8  func  gauge_draw_character_picture
+comment gauge_draw_character_picture Draws the gauge picture of character A (bit 7 aside) in colour B, with no extra attribute
+040CD0  func  gauge_draw_seat_character_picture
+comment gauge_draw_seat_character_picture Draws the gauge picture of character A (bit 7 aside) in colour B, with the extra attribute the table at 730E gives for the character of the player record at X ([0F,X])
+
+# --- bank 2F: the test mode and the character select
+05E2BB  func  test_print_seat_coinage
+comment test_print_seat_coinage Prints a seat's coin setting: the coins (7AC9) and credits (7ADB) of its choice, with COIN (7B07) and CREDIT (7B0C)
+05E3BC  func  test_coin_setting_page_second_seat
+comment test_coin_setting_page_second_seat The second seat's coin setting page: 02 20 at 2127 (its title's 2P) and the page on its setting (5A5A), as test_coin_setting_page opens the first seat's (5A59)
+05EA1C  func  eeprom_long_delay
+comment eeprom_long_delay Waits a run of NOPs (the EEPROM's send and receive routines call it between the clock's edges)
+05EE8A  func  game_start_count_down
+comment game_start_count_down The select screen's countdown: while 49D7 or 49DF is 2 (a seat still choosing), counts the BCD time at 480A down a second each 60 frames and shows it at 4A00 and 4A07, and when it runs out sets 4A32 and 4A35 to 10; then moves step_subphase (4805) on with 4872 set
+05EED9  func  game_start_set_up_portraits
+comment game_start_set_up_portraits Sets up the select screen: each seat's cursor (game_start_set_up_seat, the records at 7E5B), the four characters' portraits (4F80 + C0 x character) cleared, then those seat_characters names marked chosen (01 = 1, or 2 when [06] of its seat's record is 3)
+05EF6D  func  game_start_set_up_seat
+comment game_start_set_up_seat For a seat (its record at X) with a character ([04,X]), starts the object its record points to (02,X: bytes 00 and 06 to 80) at that character's place (0C, from the table at 7E6F)
+05EFEF  func  portrait_run_state
+comment portrait_run_state Runs the portrait's state (02,X) through the table at 7E01
+05EFF8  func  portrait_animate_in
+comment portrait_animate_in The portrait's first animation: a frame each 2 (its frame 29,X up to 16, shown at 05), then 60,X set to 80 and its state (02,X) moved on
+05F01A  func  portrait_blink_now_and_then
+comment portrait_blink_now_and_then Now and then (at random) plays its idle animation
+05F02E  func  portrait_wait_animation
+comment portrait_wait_animation Waits for the idle animation's end, then waits for the next
+05F039  func  portrait_select_state
+comment portrait_select_state Runs the portrait's select state (31,X) through the table at 7E09
+
+# --- the data the carry could not take: its bytes changed (pointers to what moved) and no instruction names it; found
+# by what the version's code reads where the base's reads it (kref --rom-reads of both sets' scenarios)
+# the layers' records, and the fixed program's data after them, moved 4A on: the scene tables are their maps and
+# maps_high fields (07ECEB+06 = ED43, +10 = EE8B; 07ECFD+06 = ED63, +10 = EF1D), read by 07C221 "LDY A,Y" where the
+# base's 07C5C0 reads them
+07ECEB  table  layers[2]  layer_map
+07ED43  table  map_scenes_a[4]  u16 scene_area
+07ED63  table  map_scenes_b[4]  u16 scene_area
+07EE8B  table  map_scenes_a_high[15]  u16 scene_area
+07EF1D  table  map_scenes_b_high[15]  u16 scene_area
+# the game's texts by number: bank 12 keeps the table's address at 6021 (79E4) as the base does (078E72 "LDU B,X"
+# reads it where the base's 079331 does), with 21 texts, two more than the base's: the table ends where its first
+# text starts (7A0E)
+0259E4  table  game_texts[21]  u16
+# the stages' records, 6 bytes on: 02633E reads the first one's first byte at 027A81 (the base's at 027A7B)
+027A81  table  stage_records[489]  u8
+# the attract's demos are of two players, 8 bytes each: the characters that play (a bit each, Marge's first), then the
+# inputs of the first and of the second of them (079C2F-079C47: for each character in turn, when its bit is set,
+# "LDU ,X++" takes the next inputs' address)
+drop struct demo
+struct demo 08 rom
+field demo 00 players u8
+field demo 01 frames u16
+field demo 03 step u8
+field demo 04 first_inputs u16 demo_input
+field demo 06 second_inputs u16 demo_input
+
+# the fixed program's jump table: its empty slots and the slots nothing jumps through, moved with it (an LBRA's
+# offset changes when the table moves, so the carry finds none of them by its bytes)
+0780D8  table  vector_to_dead_dispatch[1]  vector
+0780F6  table  fixed_jump_table_spare_slot[1]  vector
+07815F  table  fixed_jump_table_spare_slot_2[1]  vector
+078114  func  unused_vector_no_op_2
+comment unused_vector_no_op_2 Unused: does nothing (an LBRA to the RTS after object_does_nothing, 07C8EE).
+# the base's third empty slot holds a jump to print_big_character here, which nothing takes (the staff roll calls
+# print_big_text_vector, 0781C8)
+078165  func  unused_vector_to_print_big_character
+comment unused_vector_to_print_big_character Unused: goes to print_big_character.
+# a byte between two routines, after an LBRA (the base has its own at 07D8B9, which another bank repeats)
+07D51A  fill  1
+
+# the seats' buttons: the IRQ reads player 1's and player 2's inputs (1F90, 1F91) into a record of 3 bytes each,
+# as player_input's first three (078C36-078C48 "LDU #$1F90; LDX #$4A30; CLRA; LBSR $8D6A", "LDU #$1F91; LDX #$4A33"):
+# a seat_input each, the bytes named as the base's player_controls are (the records by the pointers to them)
+struct seat_input 03
+field seat_input 00 now u8
+field seat_input 01 last u8
+field seat_input 02 pressed u8
+4A30  var  seat_inputs[6]  u8
+# the characters' records (player_records, 07E84B: Marge's, Homer's, Bart's, Lisa's) are the base's, and Marge's and
+# Homer's go on with 12 bytes of the seat of that number, which the character select reads through the same record
+# (seat_choose_character 07B33A "LDA [#$1B,X]; BITA #$30", 07B357 "LDA [#$1D,X]"; player_join 07B294 "LDA [#$25,X];
+# ...; LDX #$E84B; ASLA; LDX A,X" the record of the character the seat plays): its buttons (4A30, 4A33), the
+# character its cursor is on (seat_characters), the character the cursor starts from and its bit (Marge's for the
+# first seat, Lisa's for the second), the other seat's cursor, the character the seat plays (49F4, 49F5)
+struct player 27 rom
+field player 1B seat_pressed u16 byte_variable
+field player 1D seat_character u16 byte_variable
+field player 1F seat_controls u16 seat_input
+field player 21 seat_first_bit u8
+field player 22 seat_first_character u8
+field player 23 other_seat_character u16 byte_variable
+field player 25 seat_chosen_character u16 byte_variable
+07E853  table  player_variable_records[2]  player
+07E8A1  table  more_player_variable_records[2]  character_record
+struct character_record 1B rom
+
+# the test mode's texts and words, one more of each (the coin mechanism's page): each table ends where its first
+# text or word starts (75F4, 79CE)
+05F5C2  table  test_mode_texts[25]  u16
+05F95E  table  test_mode_words[56]  u16
+
+# unused routines the carry placed in the wrong code (the version's analysis does not reach them, so its instructions
+# there were paired by kind with others'): where their bytes are
+drop unused_stage_8_end_blink
+025365  func  unused_stage_8_end_blink
+comment unused_stage_8_end_blink Unused: would blink an object by the frame and play a sound (4500) every 32 frames.
+drop unused_obstacle_update
+02E1A9  func  unused_obstacle_update
+comment unused_obstacle_update Unused: runs the unused obstacle by its state, then takes a special hit.
+param unused_obstacle_update x object object
+param unused_obstacle_update d state
+drop unused_eeprom_send_ones
+05EA04  func  unused_eeprom_send_ones
+comment unused_eeprom_send_ones Unused: clocks eight 1 bits into the EEPROM.
+# the character each seat chose, kept (07B3EE "LDA [#$1D,X]; STA [#$25,X]" when the seat picks), and the seat of each
+# character (07B3EB "LDY #$4A3A" ... 07B3F7 "STB A,Y")
+49F4  var  seat_chosen_characters[2]  u8
+4A3A  var  character_seats[4]  u8
+
+# --- bank 20: the gauges, one a seat
+# a seat's gauge record (gauge_player_records' two entries, 041294: 7298, 72B1), 25 bytes: the base's without the
+# lives and the health (by character here: gauge_characters), with the seat's character, the other seat's and the
+# character to show when the seat has none (04091A "LDA [#$0F,X]; BPL", 04091F "LDA [#$11,X]; LDU #$13,X; LDA A,U"),
+# and where the character select's countdown goes (040A28 "LDU #$15,X; LDA [#$01,X]")
+drop struct gauge_player
+struct gauge_player 19 rom
+field gauge_player 00 number u8
+field gauge_player 01 counters u16 player_counters
+field gauge_player 03 lives_tiles u16 tile
+field gauge_player 05 continue_tiles u16 tile
+field gauge_player 07 gauge_tiles u16 tile
+field gauge_player 09 unused_09 u8
+field gauge_player 0A unused_0a u8
+field gauge_player 0B score_tiles u16 tile
+field gauge_player 0D status u16 byte_variable
+field gauge_player 0F seat_character u16 byte_variable
+field gauge_player 11 other_seat_character u16 byte_variable
+field gauge_player 13 shown_characters u16
+field gauge_player 15 countdown_tiles u16 tile
+field gauge_player 17 score u16 word_variable
+041294  table  gauge_player_records[2]  u16 gauge_player
+041298  table  gauge_players[2]  gauge_player
+# the characters' gauges, by the character the seat shows (040927 "ASLA; LDU #$72CA; LDU A,U; LBSR $6979"): the
+# addresses of its lives, health and score, its number and its bit
+struct gauge_character 08 rom
+field gauge_character 00 lives u16 player_values
+field gauge_character 02 health u16 byte_variable
+field gauge_character 04 score u16 word_variable
+field gauge_character 06 number u8
+field gauge_character 07 bit u8
+0412CA  table  gauge_character_records[4]  u16 gauge_character
+0412D2  table  gauge_characters[4]  gauge_character
+# the character a seat's gauge shows when the seat has none, by the other seat's character (from -1, none: the
+# records' shown_characters point at the entry of character 0)
+0412F2  table  seat_1_shown_characters[5]  u8
+0412F7  table  seat_2_shown_characters[5]  u8
+# the gauges' columns and colours are two tables of bytes (the base's are records of both): 040CE3 "LDX #$730E; LDA
+# A,X", 040CEB "LDX #$7312; LDA #$09,S; LDA A,X"
+drop gauge_player_columns
+04130E  table  gauge_player_columns[4]  u8
+041312  table  gauge_colours[6]  u8
+# the gauges' pictures, 20 (the table ends where its first picture starts, 7340)
+041318  table  gauge_pictures[20]  u16
+# the big characters: the digits, then nine letters (A to I: 040B7A "LDY #$7889; LDA ,S; ANDA #$0F; ADDA #$0A; ASLA;
+# ASLA; LEAY A,Y" reads past the digits), up to bcd_bit_values
+041889  table  big_digits[20]  big_digit
+
+# --- bank 10: the bonus games
+# the level object's offsets 8 bytes on from where the carry put them (the bytes are the base's, after the 20 moves),
+# and what is left of bonus_2_player_x: the 2 players version works out the players' x (020E50 "LDX #$0078; LEAX
+# D,X") and keeps the four words after them, which bonus_2_place_meter reads from 021D51 by field 04 (020E57 "LDX
+# #$7D51; LDA #$04,U; ASLA; LDD A,X": 10 to 13)
+drop bonus_2_level_object_offsets
+021D59  table  bonus_2_level_object_offsets[6]  xz_offset
+021D65  table  bonus_2_player_x[4]  u16
+
+# --- bank 17: the objects
+# the random figures' poses, 2 bytes on as the figures' records are (02F78B "LDU #$2A,X; ... LDA A,U")
+02FFBB  table  random_figure_poses[12]  u8
+
+# --- bank 2F: the character select's portraits
+# the portraits' records (the base's new_game_portraits: the four characters' portraits at the start) are at 05FE0B (the
+# carry put their address table where the seats' is), then the seats': for each seat its buttons, its cursor's
+# object, its character and the status of the character it plays (05EF17 "LDU #$7E5B; LDA <$F0; ASLA; LDU A,U;
+# LDA [#$06,U]; CMPA #$03"; game_start_set_up_seat 05EF6D "LDA [#$04,X]", 05EF72 "LDU #$02,X"), and the x a seat's
+# cursor takes over each character (05EF7E "LDY #$7E6F; LDA [#$04,X]; ASLA; LDD A,Y; STD #$0C,U")
+05FE0B  table  portrait_records[4]  u16 portrait_record
+struct portrait_seat 08 rom
+field portrait_seat 00 inputs u16 seat_input
+field portrait_seat 02 cursor u16 object
+field portrait_seat 04 character u16 byte_variable
+field portrait_seat 06 status u16 byte_variable
+05FE5B  table  portrait_seat_records[2]  u16 portrait_seat
+05FE5F  table  portrait_seats[2]  portrait_seat
+05FE6F  table  portrait_cursor_x[4]  u16
+
+# --- bank 11: the name entry, for two seats
+# a seat's record is the base's and 4 bytes more: the character it played (49F4, 49F5: seat_chosen_characters) and its
+# buttons' last state (4A31, 4A34: seat_inputs' last); controls_pressed and controls_held are the seat's (4A32, 4A30)
+struct name_entry_player 1D rom
+field name_entry_player 19 character u16 byte_variable
+field name_entry_player 1B controls_last u16 byte_variable
+02352E  table  name_entry_player_records[2]  u16 name_entry_player
+023532  table  name_entry_players[2]  name_entry_player
+# five pictures (the table ends where its first picture starts, 7586), their blocks and tiles up to the columns
+02357C  table  name_entry_pictures[5]  u16 name_entry_block
+023586  table  name_entry_picture_blocks[108]  u8
+
+# code nothing reaches: a routine after game_start_set_up_seat (the bit of the seat's character), and the base's
+# LEAX #$40,X in test_io_check_run, which this version jumps over (05E1D1 "BRA $61D6")
+05EF8B  func  unused_seat_character_bit
+comment unused_seat_character_bit Unused: B = the bit of the character at [#$04,X] (a seat's, as portrait_seats has it).
+05E1D3  code  test_io_check_run_skipped
+# six more entries of bank 27's animation table at 04E99C (the walk takes 54), which no kind's index reaches: up to
+# the first animation after it (04EA14)
+04EA08  table  unreached_animation_entries[6]  u16
+
+# --- fixed program: the hit reactions by kind (07CCC3 and 07CD2D "JMP [A,U]", U = #$F17E, A = (field 1E - 11) x 2):
+# enemy_take_hit leaves past its caller (07CC5C "CMPA #$03; LBHI", PULLS D,PC) for a kind past 3, so the four entries;
+# read on, the first four bytes of goon_hit_box ("92 94 8E 90") would be entries, 079294 and 078E90, which this
+# version's fixed program has at the start of instructions
+drop enemy_hit_kind_reactions
+07F17E  data  enemy_hit_kind_reactions  record=2 count=4 code=0
+
+# --- tables of code that have more entries here than in the 4 players version, which the carry gave that one's length:
+# the select screen's steps (the portraits set up once more after the count) and a portrait's (start, run, select), a
+# player's states (a seat that chooses, 2, and the one who joins again, now 6), the game's phases and what each checks
+# (5: the continue screen while who came back chooses a character), the food that jumps out
+
+drop game_start_portraits_steps
+05FDF5  data  game_start_portraits_steps  record=2 count=3 code=0
+drop portrait_run_steps
+05FDFB  data  portrait_run_steps  record=2 count=3 code=0
+drop food_jump_out_states
+02FA88  data  food_jump_out_states  record=2 count=8 code=0
+drop game_mode_phase_handlers
+07E6F7  data  game_mode_phase_handlers  record=2 count=6 code=0
+drop player_status_handlers
+07E831  data  player_status_handlers  record=2 count=7 code=0
+drop game_phase_checks
+07E83F  data  game_phase_checks  record=2 count=6 code=0

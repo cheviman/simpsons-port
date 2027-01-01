@@ -11,7 +11,7 @@
  *    MAME's sets are passed around as .7z as much as .zip (the Recomp Standards: the formats players have). The
  *    archive is read with the LZMA SDK's 7z decoder (ports/sdl2/lzma, public domain): each file, solid blocks and
  *    all, decoded in memory and written by its name alone into the folder the first run gives (the folder of what the
- *    game keeps), which the assets' loader then reads as a set's folder (game_load_rom_set), and which is taken away
+ *    game keeps), which the assets' loader then reads as a set's folder (game_assets_rom_set_take), and which is taken away
  *    after (rom_set_7z_remove). The files are taken as they are: whether they are the set is the loader's to say.
  */
 #include "rom_set_7z.h"

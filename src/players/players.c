@@ -3,1019 +3,928 @@
  *    Description: the four players run each frame with their controls, and how a player joins the stage
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Runs the four players' objects with their controls and records, adding their y scroll requests; at a
-   stage's end, once all four stand idle, says so in 184E and removes the objects they carry. */
+/* Runs the four players with their controls, adding up their scroll requests; when they are asked to
+   stop (at a stage's end or for a scene), once all four stand idle, says so and removes what they carry. */
 void CONSOLE_ORIGINAL(player_run_all)(void)
 {
-	uint8_t idle_players = 0, players_left = 0;
-	uint16_t bit_and_number = 0, controls = 0, held_object = 0, player = 0, player_2 = 0, record = 0;
-	uint8_t buttons_now = 0, pressed_buttons = 0;
-	uint8_t last_idle_players = 0, last_heavy_workers = 0, last_all_idle = 0, stage_is_over = 0, idle_count = 0, held_high = 0, players_before = 0;
-	uint16_t held = 0;
-
-	last_idle_players = io_read8(players_idle_count);
-	io_write8(players_idle_count, 0u);
-	last_heavy_workers = io_read8(heavy_object_workers);
-	io_write8(heavy_object_workers, 0u);
-	players_push_y = 0;
-	buttons_now = player_controls(0);
-	pressed_buttons = player_controls(2);
-	controls = ((uint32_t)buttons_now << 8) | pressed_buttons;
-	player = OBJECT_ADDRESS(0);
-	record = player_variables_ADDRESS;
-	io_write16(running_player_values, player_variables_ADDRESS);
-	bit_and_number = 0x100u;
-	player_run(record, controls, player, bit_and_number);
-	buttons_now = player_controls(4);
-	pressed_buttons = player_controls(6);
-	controls = ((uint32_t)buttons_now << 8) | pressed_buttons;
-	player = OBJECT_ADDRESS(2);
-	record = homer_lives_ADDRESS;
-	io_write16(running_player_values, homer_lives_ADDRESS);
-	bit_and_number = 0x201u;
-	player_run(record, controls, player, bit_and_number);
-	buttons_now = player_controls(8);
-	pressed_buttons = player_controls(10);
-	controls = ((uint32_t)buttons_now << 8) | pressed_buttons;
-	player = OBJECT_ADDRESS(4);
-	record = bart_lives_ADDRESS;
-	io_write16(running_player_values, bart_lives_ADDRESS);
-	bit_and_number = 0x402u;
-	player_run(record, controls, player, bit_and_number);
-	buttons_now = player_controls(12);
-	pressed_buttons = player_controls(14);
-	controls = ((uint32_t)buttons_now << 8) | pressed_buttons;
-	player = OBJECT_ADDRESS(6);
-	record = lisa_lives_ADDRESS;
-	io_write16(running_player_values, lisa_lives_ADDRESS);
-	bit_and_number = 0x803u;
-	player_run(record, controls, player, bit_and_number);
-	last_all_idle = io_read8(players_all_idle);
-	io_write8(players_all_idle, 0u);
-	stage_is_over = io_read8(players_stop_request);
-	if (stage_is_over != 0u)
+	game.players_idle_count = 0;
+	game.heavy_object_workers = 0;
+	game.players_push_y = 0;
+	uint8_t buttons_now = game.player_controls[0].now;
+	uint8_t pressed_buttons = game.player_controls[0].pressed;
+	game.running_player_values = &game.player_variables[0];
+	player_run(&game.player_variables[0], buttons_now, pressed_buttons, &game.objects[0], 1, 0);
+	buttons_now = game.player_controls[1].now;
+	pressed_buttons = game.player_controls[1].pressed;
+	game.running_player_values = &game.player_variables[1];
+	player_run(&game.player_variables[1], buttons_now, pressed_buttons, &game.objects[2], 2, 1);
+	buttons_now = game.player_controls[2].now;
+	pressed_buttons = game.player_controls[2].pressed;
+	game.running_player_values = &game.player_variables[2];
+	player_run(&game.player_variables[2], buttons_now, pressed_buttons, &game.objects[4], 4, 2);
+	buttons_now = game.player_controls[3].now;
+	pressed_buttons = game.player_controls[3].pressed;
+	game.running_player_values = &game.player_variables[3];
+	player_run(&game.player_variables[3], buttons_now, pressed_buttons, &game.objects[6], 8, 3);
+	game.players_all_idle = 0;
+	if (game.players_stop_request)
 	{
-		idle_count = io_read8(players_idle_count);
-		idle_players = idle_count;
-		if (idle_players != 4u)
+		uint8_t idle_players = game.players_idle_count;
+
+		if (idle_players != 4)
 			return;
-		io_write8(players_all_idle, idle_players);
-		player_2 = OBJECT_ADDRESS(0);
-		players_left = 4u;
-		do
+		game.players_all_idle = idle_players;
+		struct object *player = &game.objects[0];
+		for (uint8_t players_left = 4; players_left != 0; players_left--)
 		{
-			if (OBJECT(player_2)->flags != 0u)
+			if (player->flags != OBJECT_FREE)
 			{
-				held = OBJECT(player_2)->player.held;
-				held_object = held;
-				if (held != 0u)
-				{
-					held_high = (uint8_t)(OBJECT(player_2)->player.held >> 8u);
-					if (held_high != 0u)
-						OBJECT(held_object)->flags = 0u;
-				}
+				if (holds_object(player))
+					player->player.held->flags = OBJECT_FREE;
 			}
-			player_2 += 0xC0u;
-			players_before = players_left;
-			players_left = players_before - 1u;
-		} while (players_before != 1u);
+			player = player + 2;
+		}
 	}
 }
 
-/* Runs one player: when its record says it has not entered yet, sets it up afresh (full life unless it
-   rejoins) and brings it in, jumping in from the left or dropping from above in scenes 4 and 0B, or
-   blinking in place when it rejoins; then takes its controls (none at a stage's end, where its team-up
-   is undone) and runs its state. */
-void player_run(uint16_t record, uint16_t controls, uint16_t player, uint16_t bit_and_number)
+/* Runs one player: brings one that is not in yet in (full life unless it comes back from a story scene),
+   jumping in, dropping from above or blinking, and else takes its controls and runs its state. */
+void player_run(struct player_values *record, uint8_t buttons_now, uint8_t pressed_buttons, struct object *player, uint8_t bit, uint8_t number)
 {
-	bool L_038159 = false;
-	uint32_t negative = 0, wall = 0;
-	uint8_t clear_value = 0, drop_x_high = 0, drop_x_low = 0, floor_value = 0, player_number = 0, scene_number = 0, shadow_player = 0, status = 0;
-	uint16_t bytes_left = 0, command = 0, cursor = 0, floor_cell = 0, state_handlers = 0;
-	uint8_t saved_player_number = 0;
-	uint16_t saved_record = 0, saved_player = 0;
-	uint8_t idle_players = 0, entry_status = 0, all_idle = 0, status_2 = 0, shadow_player_2 = 0, kept_life = 0, status_3 = 0, status_4 = 0, tries_before = 0, kind = 0, second_tries_before = 0, kind_2 = 0, drop_tries_before = 0, state_frames = 0, stage_is_over = 0, blink_frames = 0, animation_flags = 0, teamed = 0, frames_since_press = 0, frames_since_press_2 = 0, player_state = 0;
-	uint16_t player_y = 0, entry_z = 0, kind_offset = 0, entry_x = 0, tried_y = 0, drop_offset = 0, drop_x = 0, player_x = 0, moved_x = 0, first_drop_x = 0, scan_x = 0, next_scan_x = 0, partner = 0;
-
-	player_number = (uint8_t)bit_and_number;
-	if (((bit_and_number >> 8) & players_playing) == 0u)
+	if (!(bit & game.players_playing))
 	{
-		idle_players = io_read8(players_idle_count);
-		io_write8(players_idle_count, idle_players + 1u);
+		game.players_idle_count++;
 		return;
 	}
-	entry_status = PLAYER_VALUES(record)->entry_status;
-	if (entry_status == 0u)
+	if (record->entry_status == 0)
 	{
-		all_idle = io_read8(players_all_idle);
-		if (all_idle != 0u)
+		if (game.players_all_idle)
 		{
-			idle_players = io_read8(players_idle_count);
-			io_write8(players_idle_count, idle_players + 1u);
+			game.players_idle_count++;
 			return;
 		}
-		saved_record = record;
-		saved_player_number = player_number;
-		status_2 = OBJECT(player)->player.status;
-		status = status_2;
-		OBJECT(player)->animation = 0x80u;
-		saved_player = player;
-		cursor = player + 0x1Cu;
-		bytes_left = 0x3Du;
-		clear_value = 0u;
-		while (bytes_left != 0u)
+		uint8_t status = player->player.status;
+		player->animation = ANIMATION_RESTART;
+		clear_object_doings(player);
+		player->player.status = status;
+		if (!(status & 2))
 		{
-			mem_write8(cursor, clear_value);
-			cursor++;
-			bytes_left--;
+			player->attributes = 0;
+			player->vitality = 40;
+			record->kept_life = 40;
 		}
-		player = saved_player;
-		OBJECT(player)->player.status = status;
-		if ((status & 2u) == 0u)
-		{
-			OBJECT(player)->attributes = 0u;
-			OBJECT(player)->vitality = 0x28u;
-			mem_write8(saved_record + 2u, 0x28u);
-		}
-		record = saved_record;
-		shadow_player_2 = OBJECT(player)->shadow_player;
-		shadow_player = (((((uint32_t)saved_player_number << 1) << 1) << 1) << 1) | shadow_player_2;
-		OBJECT(player)->shadow_player = shadow_player;
-		OBJECT(player + 0x60u)->shadow_player = shadow_player;
-		kept_life = PLAYER_VALUES(record)->kept_life;
-		OBJECT(player)->vitality = kept_life;
-		PLAYER_VALUES(record)->entry_status = 1u;
-		status_3 = OBJECT(player)->player.status;
-		if ((status_3 & 2u) != 0u)
+		player->shadow_player |= number << 4;
+		player[1].shadow_player = player->shadow_player;
+		player->vitality = record->kept_life;
+		record->entry_status = 1;
+		if (player->player.status & 2)
 		{
 			player_start_blinking(player);
-			OBJECT(player)->flags = 0xC4u;
-			status_4 = OBJECT(player)->player.status;
-			OBJECT(player)->player.status = status_4 & ~2u;
-			player_reset_box(player);
+			player_entered(player);
+			return;
 		}
-		else
+		uint8_t scene_number = game.scene;
+		if (scene_number == SCENE_CEMETERY || scene_number == SCENE_STAGE_8)
 		{
-			scene_number = scene;
-			if (scene_number == 4u || scene_number == 0xBu)
-				L_038159 = true;
-			else
-			{
-				OBJECT(player)->y = 0xB8u;
-				entry_tries_left = 4u;
-				wall = player_find_entry_floor(player);
-				for (;;)
-				{
-					if (wall)
-					{
-						player_y = OBJECT(player)->y;
-						OBJECT(player)->y = player_y - 8u;
-						tries_before = entry_tries_left;
-						entry_tries_left = tries_before - 1u;
-						if (tries_before != 1u)
-						{
-							wall = player_find_entry_floor(player);
-							continue;
-						}
-						entry_tries_left = 9u;
-						OBJECT(player)->y = 0xB8u;
-						wall = player_find_entry_floor(player);
-						for (;;)
-						{
-							if (wall == 0u)
-							{
-								entry_z = (uint8_t)entry_floor_height + 0x20u;
-								OBJECT(player)->z = entry_z;
-								OBJECT(player)->z_speed = 0x100;
-								kind = OBJECT(player)->kind;
-								kind_offset = (int8_t)((((((uint32_t)kind << 1) << 1) << 1) << 1) << 1);
-								entry_x = kind_offset - 0x10u;
-								OBJECT(player)->x = entry_x;
-								record = 0xE00u;
-								OBJECT(player)->x_speed = 0xE00;
-								OBJECT(player)->player.player_state = 0x26u;
-								OBJECT(player)->animation = 0xBAu;
-								command = 0x1601u;
-								vector_queue_sound(command);
-								break;
-							}
-							tried_y = OBJECT(player)->y;
-							OBJECT(player)->y = tried_y + 8u;
-							second_tries_before = entry_tries_left;
-							entry_tries_left = second_tries_before - 1u;
-							if (second_tries_before != 1u)
-							{
-								wall = player_find_entry_floor(player);
-								continue;
-							}
-							L_038159 = true;
-							break;
-						}
-						if (!L_038159)
-							break;
-					}
-					if (L_038159)
-						break;
-					entry_z = (uint8_t)entry_floor_height + 0x20u;
-					OBJECT(player)->z = entry_z;
-					OBJECT(player)->z_speed = 0x100;
-					kind = OBJECT(player)->kind;
-					kind_offset = (int8_t)((((((uint32_t)kind << 1) << 1) << 1) << 1) << 1);
-					entry_x = kind_offset - 0x10u;
-					OBJECT(player)->x = entry_x;
-					record = 0xE00u;
-					OBJECT(player)->x_speed = 0xE00;
-					OBJECT(player)->player.player_state = 0x26u;
-					OBJECT(player)->animation = 0xBAu;
-					command = 0x1601u;
-					vector_queue_sound(command);
-					break;
-				}
-			}
-			if (L_038159)
-			{
-				kind_2 = OBJECT(player)->kind;
-				drop_offset = (int8_t)((((((uint32_t)kind_2 << 1) << 1) << 1) << 1) << 1);
-				drop_x = drop_offset + 0xD0u;
-				drop_x_high = (uint8_t)(drop_x >> 8);
-				drop_x_low = (uint8_t)drop_x;
-				OBJECT(player)->x = ((uint32_t)drop_x_high << 8) | drop_x_low;
-				io_write16(player_drop_x, ((uint32_t)drop_x_high << 8) | drop_x_low);
-				OBJECT(player)->y = 0xC0u;
-				OBJECT(player)->z = 0xD0u;
-				entry_tries_left = 8u;
-				record = player;
-				vector_floor_ahead(record, &floor_cell, &negative);
-				floor_value = (uint8_t)(floor_cell >> 8);
-				for (;;)
-				{
-					if ((uint8_t)(floor_value + 1u) != 0u)
-					{
-						OBJECT(player)->z_speed = -0x400;
-						OBJECT(player)->attributes = 0x40u;
-						OBJECT(player)->player.player_state = 0x27u;
-						OBJECT(player)->animation = 0xBBu;
-						break;
-					}
-					player_x = OBJECT(player)->x;
-					moved_x = player_x - 0x10u;
-					OBJECT(player)->x = moved_x;
-					drop_tries_before = entry_tries_left;
-					entry_tries_left = drop_tries_before - 1u;
-					if (drop_tries_before != 1u)
-					{
-						record = player;
-						vector_floor_ahead(record, &floor_cell, &negative);
-						floor_value = (uint8_t)(floor_cell >> 8);
-						continue;
-					}
-					first_drop_x = io_read16(player_drop_x);
-					OBJECT(player)->x = first_drop_x;
-					do
-					{
-						scan_x = OBJECT(player)->x;
-						next_scan_x = scan_x + 0x10u;
-						OBJECT(player)->x = next_scan_x;
-						record = player;
-						vector_floor_ahead(record, &floor_cell, &negative);
-						floor_value = (uint8_t)(floor_cell >> 8);
-					} while ((uint8_t)(floor_value + 1u) == 0u);
-					OBJECT(player)->z_speed = -0x400;
-					OBJECT(player)->attributes = 0x40u;
-					OBJECT(player)->player.player_state = 0x27u;
-					OBJECT(player)->animation = 0xBBu;
-					break;
-				}
-				command = 0x1601u;
-				vector_queue_sound(command);
-			}
-			OBJECT(player)->flags = 0xC4u;
-			status_4 = OBJECT(player)->player.status;
-			OBJECT(player)->player.status = status_4 & ~2u;
-			player_reset_box(player);
+			player_start_drop_in(player);
+			return;
 		}
-		OBJECT(player)->box_height = 0x18u;
-		OBJECT(player)->box_dz = 0x18u;
-		state_frames = OBJECT(player)->player.state_frames;
-		OBJECT(player)->player.state_frames = state_frames + 1u;
-		OBJECT(player)->damage = 0u;
-		OBJECT(player)->attack = 0x13u;
-	}
-	else
-	{
-		stage_is_over = io_read8(players_stop_request);
-		if (stage_is_over == 0u)
-			OBJECT(player)->target_dy = controls;
-		else
+		player->y = 184;
+		for (uint8_t entry_tries_left = 4; entry_tries_left != 0; entry_tries_left--)
 		{
-			blink_frames = OBJECT(player)->player.blink_frames;
-			if (blink_frames != 0u)
+			if (!player_find_entry_floor(player))
 			{
-				OBJECT(player)->player.blink_frames = 0u;
-				OBJECT(player)->flags = 0x80u;
+				player_start_jump_in(player);
+				return;
 			}
-			OBJECT(player + 0x60u)->flags = 0u;
-			animation_flags = OBJECT(player + 0x60u)->animation_flags;
-			OBJECT(player + 0x60u)->animation_flags = animation_flags | 1u;
-			OBJECT(player)->player.controls = 0u;
-			OBJECT(player)->player.controls_pressed = 0u;
-			teamed = OBJECT(player)->player.teamed;
-			if ((int8_t)teamed < 0)
-			{
-				partner = OBJECT(player)->player.partner;
-				record = partner;
-				player_team_split(record, player);
-				OBJECT(player)->player.state_frames = 0u;
-				OBJECT(record)->player.state_frames = 0u;
-			}
+			player->y -= 8;
 		}
+		player->y = 184;
+		for (uint8_t entry_tries_left = 9; entry_tries_left != 0; entry_tries_left--)
+		{
+			if (!player_find_entry_floor(player))
+			{
+				player_start_jump_in(player);
+				return;
+			}
+			player->y += 8;
+		}
+		player_start_drop_in(player);
+		return;
 	}
-	frames_since_press = OBJECT(player)->player.frames_since_press;
-	if (frames_since_press < 0xEu)
+	if (!game.players_stop_request)
 	{
-		frames_since_press_2 = OBJECT(player)->player.frames_since_press;
-		OBJECT(player)->player.frames_since_press = frames_since_press_2 + 1u;
+		player->player.controls = buttons_now;
+		player->player.controls_pressed = pressed_buttons;
+		player_run_state(player);
+		return;
 	}
-	player_state = OBJECT(player)->player.player_state;
-	state_handlers = player_state_handlers_ADDRESS;
-	switch ((int16_t)(uint8_t)((uint32_t)player_state << 1))
+	if (player->player.blink_frames != 0)
 	{
-	case 0:
-		player_stand(state_handlers, player);
-		return;
-	case 2:
-	case 92:
-	case 114:
-	case 126:
-		player_keep_life(player);
-		return;
-	case 4:
-		player_jump(player);
-		return;
-	case 6:
-		player_fall(player);
-		return;
-	case 8:
-		player_throw_carried_4(state_handlers, player);
-		return;
-	case 10:
-		player_throw_carried_5(state_handlers, player);
-		return;
-	case 12:
-		player_swing_6(player);
-		return;
-	case 14:
-		player_swing_7(player);
-		return;
-	case 16:
-		player_throw_weapon_8(state_handlers, player);
-		return;
-	case 18:
-		player_attack_1(player);
-		return;
-	case 20:
-		player_attack_2(player);
-		return;
-	case 22:
-		player_attack_3(player);
-		return;
-	case 24:
-		player_attack_finish(player);
-		return;
-	case 26:
-		player_jump_kick(player);
-		return;
-	case 28:
-	case 46:
-	case 80:
-		player_drop_after_crash(state_handlers, player);
-		return;
-	case 30:
-		player_flung_back(player);
-		return;
-	case 32:
-	case 36:
-	case 38:
-	case 58:
-	case 60:
-	case 70:
-	case 72:
-		player_wait_for_animation(state_handlers, player);
-		return;
-	case 34:
-		player_squashed(player);
-		return;
-	case 40:
-		player_knocked_flying(player);
-		return;
-	case 42:
-		player_knocked_down(player);
-		return;
-	case 44:
-		player_lying_down(player);
-		return;
-	case 48:
-	case 50:
-		player_knocked_up(state_handlers, player);
-		return;
-	case 52:
-	case 54:
-		player_stunned(state_handlers, player);
-		return;
-	case 56:
-		player_grabbed(state_handlers, player);
-		return;
-	case 62:
-		player_lose_life(player);
-		return;
-	case 64:
-		player_game_over_start(player);
-		return;
-	case 66:
-		player_game_over_rise(player);
-		return;
-	case 68:
-		player_game_over_end(player);
-		return;
-	case 74:
-		player_idle(player);
-		return;
-	case 76:
-		player_jump_in(player);
-		return;
-	case 78:
-		player_drop_in(player);
-		return;
-	case 82:
-		player_choose_attack(player);
-		return;
-	case 84:
-		player_hold_pose(state_handlers, player);
-		return;
-	case 86:
-		player_throw_weapon_away(state_handlers, player);
-		return;
-	case 88:
-		player_work_heavy_object(state_handlers, player);
-		return;
-	case 90:
-		player_heave_heavy_object(state_handlers, player);
-		return;
-	case 94:
-		player_end_on_animation(state_handlers, player);
-		return;
-	case 96:
-		player_team_ready(state_handlers, player);
-		return;
-	case 98:
-		player_team_start(player);
-		return;
-	case 100:
-		player_team_move(player);
-		return;
-	case 102:
-		player_team_jump(player);
-		return;
-	case 104:
-		player_team_fall(player);
-		return;
-	case 106:
-	case 108:
-		player_attack_fall(state_handlers, player);
-		return;
-	case 110:
-		player_team_thrown(state_handlers, player);
-		return;
-	case 112:
-		player_team_attack_homer(record, state_handlers, player);
-		return;
-	case 116:
-		player_grabbed_and_hit(state_handlers, player);
-		return;
-	case 118:
-		player_escape(player);
-		return;
-	case 120:
-		player_stuck_on_back(player);
-		return;
-	case 122:
-		player_slide_down_back(player);
-		return;
-	case 124:
-		player_peel_off_back(player);
+		player->player.blink_frames = 0;
+		player->flags = OBJECT_SHOWN;
+	}
+	player[1].flags = OBJECT_FREE;
+	player[1].animation_flags |= ANIMATION_ENDED;
+	player->player.controls = 0;
+	player->player.controls_pressed = 0;
+	if (player->player.teamed >= 0)
+	{
+		player_run_state(player);
 		return;
 	}
+	struct object *partner_object = player->player.partner;
+	player_team_split(partner_object, player);
+	player->player.state_frames = 0;
+	partner_object->player.state_frames = 0;
+	player_run_state(player);
 }
 
-/* Checks the 8 places 8 pixels apart from x 40 at the player's depth for a way in: carry when one is a
-   wall; the highest floor met in F3. */
-uint32_t player_find_entry_floor(uint16_t player)
+/* Has the player come in falling from above, over the first place with a floor: to the left of where it comes in, then to the right as
+   far as the floor's map goes round, and then the same in the next row, nearer. (The arcade never came out of a row with none.) */
+void player_start_drop_in(struct object *player)
 {
-	uint32_t wall = 0;
-	uint16_t floor_height = 0;
-	uint8_t places_before = 0;
-	uint16_t player_x = 0;
+	int8_t drop_offset = player->kind * 32;
 
-	OBJECT(player)->x = 0x40u;
-	entry_floor_height = 0;
-	entry_places_left = 8u;
-	do
+	game.player_drop_x = drop_offset + 208;
+	player->z = 208;
+	for (uint8_t row = 0; row < LAYER_ROWS; row++)
 	{
-		player_floor_at_next_place(player, &floor_height, &wall);
+		player->x = game.player_drop_x;
+		player->y = 192 - 8 * row;
+		for (uint8_t entry_tries_left = 8; entry_tries_left != 0; entry_tries_left--)
+		{
+			if (floor_ahead(player) != 0xFF)
+			{
+				player_drop_in_here(player);
+				return;
+			}
+			player->x -= 16;
+		}
+		player->x = game.player_drop_x;
+		for (uint8_t entry_tries_left = LAYER_COLUMNS / 2; entry_tries_left != 0; entry_tries_left--)
+		{
+			player->x += 16;
+			if (floor_ahead(player) != 0xFF)
+			{
+				player_drop_in_here(player);
+				return;
+			}
+		}
+	}
+	player_drop_in_here(player);
+}
+
+/* Has the player fall in over the place it is at, with a sound. */
+void player_drop_in_here(struct object *player)
+{
+	player->z_speed = -PIXELS(4);
+	player->attributes = OBJECT_FACES_LEFT;
+	player->player.player_state = PLAYER_DROP_IN;
+	player->animation = ANIMATION_RESTART | 59;
+	queue_sound(SOUND_PLAYER_COMES_IN);
+	player_entered(player);
+}
+
+/* Looks for a way in at the player's depth, checking 8 places 8 pixels apart: reports a wall if one is
+   met and keeps the highest floor. */
+bool player_find_entry_floor(struct object *player)
+{
+	player->x = 64;
+	game.entry_floor_height = 0;
+	bool wall = false;
+	for (uint8_t entry_places_left = 8; entry_places_left != 0; entry_places_left--)
+	{
+		int8_t floor_height;
+
+		wall = player_floor_at_next_place(player, &floor_height);
 		if (wall)
-			return wall;
-		if (entry_floor_height < (int8_t)floor_height)
-			entry_floor_height = (uint8_t)floor_height;
-		player_x = OBJECT(player)->x;
-		OBJECT(player)->x = player_x + 8u;
-		places_before = entry_places_left;
-		entry_places_left = places_before - 1u;
-	} while (places_before != 1u);
-	wall = 0u;
+			return true;
+		if (game.entry_floor_height < floor_height)
+			game.entry_floor_height = floor_height;
+		player->x += 8;
+	}
 	return wall;
 }
 
-/* Player state 40: when its animation ends, the next state with bit 2 of its flags off; then takes its
-   touches. */
-void player_next_state_at_animation_end(uint16_t kind, uint16_t object)
+/* Has the player come in jumping from the left. */
+void player_start_jump_in(struct object *player)
 {
-	uint8_t animation_flags = 0, parameter = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) == 0u)
-	{
-		player_take_touches(kind, object);
-		return;
-	}
-	parameter = OBJECT(object)->parameter;
-	OBJECT(object)->parameter = parameter + 1u;
-	OBJECT(object)->flags &= ~4u;
-	player_take_touches(kind, object);
+	player->z = game.entry_floor_height + 32;
+	player->z_speed = PIXELS(1);
+	int8_t kind_offset = player->kind * 32;
+	player->x = kind_offset - 16;
+	player->x_speed = PIXELS(14);
+	player->player.player_state = PLAYER_JUMP_IN;
+	player->animation = ANIMATION_RESTART | 58;
+	queue_sound(SOUND_PLAYER_COMES_IN);
+	player_entered(player);
 }
 
-/* Player state 41: lands the player when its animation ends; until then takes its touches. */
-void player_land_at_animation_end(uint16_t kind, uint16_t object)
+/* The player is in: its box and flags, then its state. */
+void player_entered(struct object *player)
 {
-	uint8_t animation_flags = 0;
+	player->flags = OBJECT_SHOWN | OBJECT_HITTABLE | OBJECT_INVULNERABLE;
+	player->player.status &= ~2;
+	player_reset_box(player);
+	player->box_height = 24;
+	player->box_dz = 24;
+	player->player.state_frames++;
+	player->damage = 0;
+	player->attack = HIT_SEND_FLYING;
+	player_run_state(player);
+}
 
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) == 0u)
+/* Runs the player's state. */
+void player_run_state(struct object *player)
+{
+	if (player->player.frames_since_press >= 0 && player->player.frames_since_press < 14)
+		player->player.frames_since_press++;
+	switch (player->player.player_state)
 	{
-		player_take_touches(kind, object);
+	case PLAYER_STAND:
+		player_stand(player);
+		return;
+	case PLAYER_HOLDS_BALLOON:
+	case PLAYER_KEEP_LIFE:
+	case PLAYER_KEEP_LIFE_2:
+	case PLAYER_KEEP_LIFE_3:
+		player_keep_life(player);
+		return;
+	case PLAYER_JUMP:
+		player_jump(player);
+		return;
+	case PLAYER_FALL:
+		player_fall(player);
+		return;
+	case PLAYER_THROW_THROWABLE:
+		player_throw_throwable(player);
+		return;
+	case PLAYER_THROW_OBSTACLE:
+		player_throw_throwable(player);
+		return;
+	case PLAYER_BROOM_SWING:
+		player_attack_move(player);
+		return;
+	case PLAYER_HAMMER_SWING:
+		if (game_rules.player_balance)
+			player_attack_move(player);
+		else
+			player_hammer_swing(player);
+		return;
+	case PLAYER_SLINGSHOT_SHOT:
+		player_slingshot_shot(player);
+		return;
+	case PLAYER_ATTACK_1:
+		player_attack_walking(player);
+		return;
+	case PLAYER_ATTACK_2:
+		player_attack_walking(player);
+		return;
+	case PLAYER_ATTACK_3:
+		player_attack_move(player);
+		return;
+	case PLAYER_ATTACK_FINISH:
+		player_attack_move(player);
+		return;
+	case PLAYER_JUMP_KICK:
+		player_jump_kick(player);
+		return;
+	case PLAYER_DROP_AFTER_CRASH:
+	case PLAYER_CRASHED:
+	case PLAYER_DROP_AFTER_CRASH_2:
+		player_drop_after_crash(player);
+		return;
+	case PLAYER_FLUNG_AT_SCREEN:
+		player_flung_at_screen(player);
+		return;
+	case PLAYER_WAIT_FOR_ANIMATION:
+	case PLAYER_WAIT_FOR_ANIMATION_2:
+	case PLAYER_WAIT_FOR_ANIMATION_3:
+	case PLAYER_PICKS_UP:
+	case PLAYER_WAIT_FOR_ANIMATION_4:
+	case PLAYER_WAIT_FOR_ANIMATION_5:
+	case PLAYER_WAIT_FOR_ANIMATION_6:
+		player_wait_for_animation(player);
+		return;
+	case PLAYER_SQUASHED:
+		player_squashed(player);
+		return;
+	case PLAYER_KNOCKED_FLYING:
+		player_knocked_flying(player);
+		return;
+	case PLAYER_KNOCKED_DOWN:
+		player_knocked_down(player);
+		return;
+	case PLAYER_LYING_DOWN:
+		player_lying_down(player);
+		return;
+	case PLAYER_KNOCKED_UP:
+	case PLAYER_KNOCKED_UP_2:
+		player_knocked_up(player);
+		return;
+	case PLAYER_STUNNED:
+	case PLAYER_STUNNED_2:
+		player_stunned(player);
+		return;
+	case PLAYER_HELD:
+		player_grabbed(player);
+		return;
+	case PLAYER_LOSE_LIFE:
+		player_lose_life(player);
+		return;
+	case PLAYER_GAME_OVER_START:
+		player_game_over_start(player);
+		return;
+	case PLAYER_GAME_OVER_RISE:
+		player_game_over_rise(player);
+		return;
+	case PLAYER_GAME_OVER_END:
+		player_game_over_end(player);
+		return;
+	case PLAYER_IDLE:
+		player_keep_life(player);
+		return;
+	case PLAYER_JUMP_IN:
+		player_jump_in(player);
+		return;
+	case PLAYER_DROP_IN:
+		player_drop_in(player);
+		return;
+	case PLAYER_CHOOSE_ATTACK:
+		player_choose_attack(player);
+		return;
+	case PLAYER_HOLD_POSE:
+		player_hold_pose(player);
+		return;
+	case PLAYER_THROW_WEAPON_AWAY:
+		player_throw_weapon_away(player);
+		return;
+	case PLAYER_WORK_HEAVY_OBJECT:
+		player_work_heavy_object(player);
+		return;
+	case PLAYER_HEAVE_HEAVY_OBJECT:
+		player_heave_heavy_object(player);
+		return;
+	case PLAYER_END_ON_ANIMATION:
+		player_end_on_animation(player);
+		return;
+	case PLAYER_TEAM_READY:
+		player_team_ready(player);
+		return;
+	case PLAYER_TEAM_START:
+		player_team_start(player);
+		return;
+	case PLAYER_TEAM_MOVE:
+		player_team_move(player);
+		return;
+	case PLAYER_TEAM_JUMP:
+		player_team_jump(player);
+		return;
+	case PLAYER_TEAM_FALL:
+		player_team_fall(player);
+		return;
+	case PLAYER_ATTACK_FALL:
+	case PLAYER_ATTACK_FALL_2:
+		player_attack_fall(player);
+		return;
+	case PLAYER_TEAM_THROWN:
+		player_team_thrown(player);
+		return;
+	case PLAYER_TEAM_ATTACK_HOMER:
+		player_team_attack_homer(player);
+		return;
+	case PLAYER_GRABBED_AND_HIT:
+		player_grabbed_and_hit(player);
+		return;
+	case PLAYER_ESCAPE:
+		player_escape(player);
+		return;
+	case PLAYER_STUCK_ON_SCREEN:
+		player_stuck_on_screen(player);
+		return;
+	case PLAYER_SLIDE_DOWN_SCREEN:
+		player_slide_down_screen(player);
+		return;
+	case PLAYER_PEEL_OFF_SCREEN:
+		player_peel_off_screen(player);
+		return;
+	case PLAYER_NEXT_STATE_AT_ANIMATION_END:
+		player_next_state_at_animation_end(player);
+		return;
+	case PLAYER_LAND_AT_ANIMATION_END:
+		player_land_at_animation_end(player);
+		return;
+	}
+}
+
+/* Player state: when its animation ends, moves on to the next state and clears one of its flags;
+   meanwhile takes its touches. */
+void player_next_state_at_animation_end(struct object *object)
+{
+	if (object->animation_flags & ANIMATION_ENDED)
+	{
+		object->player.player_state++;
+		object->flags &= ~OBJECT_INVULNERABLE;
+	}
+	player_take_touches(object);
+}
+
+/* Player state: lands the player when its animation ends; until then takes its touches. */
+void player_land_at_animation_end(struct object *object)
+{
+	if (!(object->animation_flags & ANIMATION_ENDED))
+	{
+		player_take_touches(object);
 		return;
 	}
 	player_land(object);
 }
 
 /* Runs each player's state: out, joining, playing, the continue's countdown, game over */
-void update_players(uint16_t *p_player, uint16_t *p_slot, uint16_t *p_d, uint32_t *p_carry)
+void update_players(void)
 {
-	uint16_t d = (uint16_t)*p_d;
-	uint32_t carry = *p_carry;
-	uint8_t players_done = 0;
-	uint16_t d_2 = 0, player = 0, slot = 0;
-	uint8_t player_counter = 0;
-	uint16_t state = 0;
-
-	slot = slot_credits_ADDRESS;
-	player_counter = 0u;
-	do
+	if (game_rules.choose_character)
 	{
-		player = player_records[(int8_t)((uint8_t)((uint32_t)player_counter << 1)) / 2];
-		leftover_y = player_status_handlers_ADDRESS;
-		state = PLAYER(player)->state;
-		switch ((int8_t)(uint8_t)((uint32_t)mem_read8(state) << 1))
+		update_seats();
+		return;
+	}
+	struct coin_slot *coin = &game.coin_slots[0];
+
+	for (uint8_t player_counter = 0; player_counter < 4; player_counter++)
+	{
+		const struct player *player = player_records[player_counter];
+
+		switch (*player_state_of(player))
 		{
-		case 0:
-			d = player_out(player, slot);
+		case PLAYER_OUT:
+			player_out(player, coin);
 			break;
-		case 2:
-		case 10:
-			d = player_join(player, slot, (uint8_t)d);
+		case PLAYER_JOIN:
+		case PLAYER_JOIN_AGAIN:
+			player_join(player, coin);
 			break;
-		case 4:
-			d = player_playing(player, slot, (uint8_t)d);
+		case PLAYER_PLAYING:
+			player_playing(player, coin);
 			break;
-		case 6:
-			d = player_continue_countdown(player, slot);
+		case PLAYER_CONTINUE_COUNTDOWN:
+			player_continue_countdown(player, coin);
 			break;
-		case 8:
-			d = player_game_over(player, slot);
-			break;
-		case 12:
-		case 18:
-		case 20:
-			game_phase_check_none();
-			break;
-		case 14:
-			d = check_players_out((uint8_t)d);
-			break;
-		case 16:
-			continue_screen(&player, &slot, &d);
+		case PLAYER_GAME_OVER:
+			player_game_over(player, coin);
 			break;
 		}
-		slot += 8u;
-		player_counter = player_counter + 1u;
-		players_done = player_counter;
-		carry = players_done < 4u;
-	} while (players_done != 4u);
-	d_2 = (d & 0xFFu) | ((uint32_t)player_counter << 8);
-	*p_player = player;
-	*p_slot = slot;
-	*p_d = d_2;
-	*p_carry = carry;
+		coin = coin + 1;
+	}
 }
 
 /* A player out of the game: not playing; a credit (its slot's own with separate coin slots) lets it join */
-uint16_t player_out(uint16_t player, uint16_t slot)
+void player_out(const struct player *player, struct coin_slot *slot)
 {
-	uint8_t credits_high = 0, credits_low = 0;
-	uint16_t credits_word = 0;
-	uint16_t play_status = 0, own_credits = 0, state = 0, shared_credits = 0, state_2 = 0;
+	*player_play_status_of(player) = PLAY_STATUS_OUT;
+	if (game_settings.separate_coin_slots)
+	{
+		if (slot->own_credits != 0)
+			*player_state_of(player) = PLAYER_JOIN;
+		return;
+	}
+	if (game.credits != 0)
+		*player_state_of(player) = PLAYER_JOIN;
+}
 
-	play_status = PLAYER(player)->play_status;
-	mem_write8(play_status, 0u);
-	if (separate_coin_slots != 0u)
+/* Turns all the credits of the player's coin slot into lives, up to 255. */
+static void player_turn_credits_into_lives(const struct player *player, struct coin_slot *slot)
+{
+	uint8_t new_lives = *player_lives_of(player);
+	uint16_t coins = slot->own_credits;
+
+	do
 	{
-		own_credits = COIN_SLOT(slot)->own_credits;
-		credits_low = (uint8_t)own_credits;
-		credits_high = (uint8_t)(own_credits >> 8);
-		if (own_credits != 0u)
-		{
-			credits_high = 1u;
-			state = PLAYER(player)->state;
-			mem_write8(state, 1u);
-		}
-		credits_word = (credits_low & 0xFFu) | ((uint32_t)credits_high << 8);
-		return credits_word;
-	}
-	shared_credits = credits;
-	credits_low = (uint8_t)shared_credits;
-	credits_high = (uint8_t)(shared_credits >> 8);
-	if (shared_credits != 0u)
-	{
-		credits_high = 1u;
-		state_2 = PLAYER(player)->state;
-		mem_write8(state_2, 1u);
-	}
-	credits_word = (credits_low & 0xFFu) | ((uint32_t)credits_high << 8);
-	return credits_word;
+		uint8_t lives_added = game_settings.lives_per_credit;
+		uint8_t lives_before = new_lives;
+
+		new_lives += lives_added;
+		if (lives_before + lives_added > 0xFF)
+			new_lives = 0xFF;
+		coins--;
+	} while (coins != 0);
+	*player_lives_of(player) = new_lives;
+	slot->own_credits = 0;
 }
 
 /* A player who may join: start or a button with a credit gives it its lives, its place in
-   players_in_game and a full life; a new player's last score goes into the high scores first; then it
-   plays */
-uint16_t player_join(uint16_t player, uint16_t slot, uint8_t d)
+   players_playing and a full life; a new player's last score goes into the high scores first; then it
+   plays. */
+void player_join(const struct player *player, struct coin_slot *slot)
 {
-	uint32_t in_high_scores = 0;
-	uint8_t a = 0, b = 0, new_lives = 0;
-	uint16_t coins = 0, d_2 = 0;
-	uint8_t high_score_place = 0;
-	uint8_t start_pressed = 0, lives_added = 0, lives_before = 0, start_buttons = 0, bit = 0, initial_3 = 0, number = 0;
-	uint16_t play_status = 0, lives = 0, coins_left = 0, lives_2 = 0, shared_credits = 0, state = 0, credits_before = 0, credits_left = 0, lives_3 = 0, lives_4 = 0, life = 0, object_life = 0, countdown = 0, state_2 = 0, play_status_2 = 0, state_3 = 0, score = 0, last_score = 0, score_2 = 0, initial = 0;
-
-	b = (uint8_t)d;
-	play_status = PLAYER(player)->play_status;
-	mem_write8(play_status, 0u);
-	if (separate_coin_slots != 0u)
+	*player_play_status_of(player) = PLAY_STATUS_OUT;
+	if (game_settings.separate_coin_slots)
 	{
-		start_pressed = mem_read8(PLAYER(player)->pressed) & 0xB0u;
-		a = start_pressed;
-		if (start_pressed == 0u)
-		{
-			d_2 = ((uint32_t)a << 8) | b;
-			return d_2;
-		}
-		lives = PLAYER(player)->lives;
-		new_lives = mem_read8(lives);
-		coins = COIN_SLOT(slot)->own_credits;
-		do
-		{
-			lives_added = lives_per_credit;
-			lives_before = new_lives;
-			new_lives = lives_before + lives_added;
-			if ((uint8_t)(lives_before + lives_added) < lives_before)
-				new_lives = 0xFFu;
-			coins_left = coins - 1u;
-			coins = coins_left;
-			leftover_y = coins;
-		} while (coins_left != 0u);
-		lives_2 = PLAYER(player)->lives;
-		mem_write8(lives_2, new_lives);
-		COIN_SLOT(slot)->own_credits = 0u;
+		if (!(*player_pressed_of(player) & BUTTONS_START_ATTACK_JUMP))
+			return;
+		player_turn_credits_into_lives(player, slot);
 	}
 	else
 	{
-		shared_credits = credits;
-		a = (uint8_t)(shared_credits >> 8);
-		b = (uint8_t)shared_credits;
-		if (shared_credits == 0u)
+		if (game.credits == 0)
 		{
-			state = PLAYER(player)->state;
-			mem_write8(state, 0u);
-			d_2 = ((uint32_t)a << 8) | b;
-			return d_2;
+			*player_state_of(player) = PLAYER_OUT;
+			return;
 		}
-		start_buttons = mem_read8(PLAYER(player)->pressed) & 0xB0u;
-		a = start_buttons;
-		if (start_buttons == 0u)
+		if (!(*player_pressed_of(player) & BUTTONS_START_ATTACK_JUMP))
+			return;
+		game.credits--;
+		*player_lives_of(player) += game_settings.lives_per_credit;
+	}
+	game.players_playing |= player->bit;
+	*player_life_of(player) = 40;
+	player_object_of(player)->vitality = 40;
+	player_countdown_of(player)->seconds = 0;
+	player_countdown_of(player)->game_over_frames = 0;
+	player_countdown_of(player)->frames = 0;
+	if (*player_state_of(player) != PLAYER_JOIN_AGAIN)
+	{
+		uint16_t last_score = *player_score_of(player);
+
+		game.new_high_score_points = last_score;
+		*player_score_of(player) = 0;
+		if (high_score_rank(last_score))
 		{
-			d_2 = ((uint32_t)a << 8) | b;
-			return d_2;
+			game.new_high_score_initial_1 = player->initial_1;
+			game.new_high_score_initial_2 = player->initial_2;
+			game.new_high_score_initial_3 = player->initial_3;
+			game.new_high_score_player = player->number;
+			insert_high_score(game.high_score_place_found);
 		}
-		credits_before = credits;
-		credits_left = credits_before - 1u;
-		credits = credits_left;
-		lives_3 = PLAYER(player)->lives;
-		lives_4 = PLAYER(player)->lives;
-		mem_write8(lives_4, mem_read8(lives_3) + lives_per_credit);
 	}
-	bit = PLAYER(player)->bit;
-	players_playing |= bit;
-	life = PLAYER(player)->life;
-	mem_write8(life, 0x28u);
-	object_life = PLAYER(player)->object_life;
-	mem_write8(object_life, 0x28u);
-	b = 0u;
-	countdown = PLAYER(player)->countdown;
-	PLAYER_COUNTERS(countdown)->seconds = 0u;
-	PLAYER_COUNTERS(countdown)->frames = 0u;
-	state_2 = PLAYER(player)->state;
-	if (mem_read8(state_2) == 5u)
-	{
-		play_status_2 = PLAYER(player)->play_status;
-		mem_write8(play_status_2, 2u);
-		a = 2u;
-		state_3 = PLAYER(player)->state;
-		mem_write8(state_3, 2u);
-		d_2 = ((uint32_t)a << 8) | b;
-		return d_2;
-	}
-	score = PLAYER(player)->score;
-	last_score = mem_read16(score);
-	a = (uint8_t)(last_score >> 8);
-	b = (uint8_t)last_score;
-	new_high_score_points = ((uint32_t)a << 8) | b;
-	score_2 = PLAYER(player)->score;
-	mem_write16(score_2, 0u);
-	d_2 = ((uint32_t)a << 8) | b;
-	high_score_rank(&d_2, &in_high_scores);
-	a = (uint8_t)(d_2 >> 8);
-	b = (uint8_t)d_2;
-	if (in_high_scores == 0u)
-	{
-		play_status_2 = PLAYER(player)->play_status;
-		mem_write8(play_status_2, 2u);
-		a = 2u;
-		state_3 = PLAYER(player)->state;
-		mem_write8(state_3, 2u);
-		d_2 = ((uint32_t)a << 8) | b;
-		return d_2;
-	}
-	high_score_place = a;
-	initial = (((uint32_t)PLAYER(player)->initial_1 << 8u) | PLAYER(player)->initial_2);
-	b = (uint8_t)initial;
-	new_high_score = ((uint32_t)(initial >> 8) << 8) | b;
-	initial_3 = PLAYER(player)->initial_3;
-	new_high_score_initial_3 = initial_3;
-	number = PLAYER(player)->number;
-	new_high_score_player = number;
-	d_2 = ((uint32_t)high_score_place << 8) | b;
-	d_2 = insert_high_score(d_2);
-	b = (uint8_t)d_2;
-	play_status_2 = PLAYER(player)->play_status;
-	mem_write8(play_status_2, 2u);
-	a = 2u;
-	state_3 = PLAYER(player)->state;
-	mem_write8(state_3, 2u);
-	d_2 = ((uint32_t)a << 8) | b;
-	return d_2;
+	*player_play_status_of(player) = PLAY_STATUS_PLAYING;
+	*player_state_of(player) = PLAYER_PLAYING;
 }
 
-/* A player playing: when its lives run out it leaves players_in_game and its continue's countdown starts
-   at 20 seconds, which the continue screen shows; with separate coin slots its slot's coins add lives */
-uint16_t player_playing(uint16_t player, uint16_t slot, uint8_t d)
+/* A player playing: when its lives run out it leaves players_playing and its continue's countdown starts
+   at 20 seconds, which the continue screen shows; with separate coin slots its slot's credits add lives. */
+void player_playing(const struct player *player, struct coin_slot *slot)
 {
-	uint8_t a = 0, b = 0, new_lives = 0;
-	uint16_t coins = 0, d_2 = 0;
-	uint8_t bit = 0, number = 0, own_slots = 0, lives_added = 0, lives_before = 0;
-	uint16_t play_status = 0, lives = 0, countdown = 0, countdown_2 = 0, play_status_2 = 0, state = 0, own_credits = 0, lives_2 = 0, coins_left = 0, lives_3 = 0;
-
-	b = (uint8_t)d;
-	play_status = PLAYER(player)->play_status;
-	mem_write8(play_status, 2u);
-	lives = PLAYER(player)->lives;
-	if (mem_read8(lives) == 0u)
+	*player_play_status_of(player) = PLAY_STATUS_PLAYING;
+	if (*player_lives_of(player) == 0)
 	{
-		bit = PLAYER(player)->bit;
-		players_playing &= ~bit;
-		number = PLAYER(player)->number;
-		continue_player = number;
-		countdown = PLAYER(player)->countdown;
-		PLAYER_COUNTERS(countdown)->seconds = 0u;
-		PLAYER_COUNTERS(countdown)->frames = 0u;
-		countdown_2 = PLAYER(player)->countdown;
-		PLAYER_COUNTERS(countdown_2)->seconds = 0x20u;
-		continue_seconds = 0x20u;
-		continue_frames = 0u;
-		play_status_2 = PLAYER(player)->play_status;
-		mem_write8(play_status_2, 1u);
-		state = PLAYER(player)->state;
-		mem_write8(state, 3u);
-		d_2 = 0x300u;
-		return d_2;
+		game.players_playing &= ~player->bit;
+		game.continue_player = player->number;
+		player_countdown_of(player)->seconds = 0;
+		player_countdown_of(player)->frames = 0;
+		player_countdown_of(player)->seconds = 20;
+		game.continue_seconds = 20;
+		game.continue_frames = 0;
+		*player_play_status_of(player) = PLAY_STATUS_CONTINUING;
+		*player_state_of(player) = PLAYER_CONTINUE_COUNTDOWN;
+		return;
 	}
-	own_slots = separate_coin_slots;
-	a = own_slots;
-	if (own_slots != 0u)
-	{
-		own_credits = COIN_SLOT(slot)->own_credits;
-		a = (uint8_t)(own_credits >> 8);
-		b = (uint8_t)own_credits;
-		if (own_credits == 0u)
-		{
-			d_2 = ((uint32_t)a << 8) | b;
-			return d_2;
-		}
-		lives_2 = PLAYER(player)->lives;
-		new_lives = mem_read8(lives_2);
-		coins = COIN_SLOT(slot)->own_credits;
-		do
-		{
-			lives_added = lives_per_credit;
-			lives_before = new_lives;
-			new_lives = lives_before + lives_added;
-			if ((uint8_t)(lives_before + lives_added) < lives_before)
-				new_lives = 0xFFu;
-			coins_left = coins - 1u;
-			coins = coins_left;
-			leftover_y = coins;
-		} while (coins_left != 0u);
-		lives_3 = PLAYER(player)->lives;
-		mem_write8(lives_3, new_lives);
-		a = 0u;
-		b = 0u;
-		COIN_SLOT(slot)->own_credits = 0u;
-	}
-	d_2 = ((uint32_t)a << 8) | b;
-	return d_2;
+	if (!game_settings.separate_coin_slots || slot->own_credits == 0)
+		return;
+	player_turn_credits_into_lives(player, slot);
 }
 
 /* A player whose lives ran out: a credit lets it join again; else its countdown loses a second each 60
-   frames while the gauges are shown, and at 0 it is game over */
-uint16_t player_continue_countdown(uint16_t player, uint16_t slot)
+   frames while the gauges are shown, and when it would go below 0 it is game over. */
+void player_continue_countdown(const struct player *player, struct coin_slot *slot)
 {
-	uint32_t carry = 0, half_carry = 0;
-	uint8_t d = 0, seconds_left = 0;
-	uint16_t countdown_digits = 0, d_2 = 0;
-	uint8_t gauges_on = 0, frames_before = 0, frames_now = 0, seconds_now = 0, seconds_sum = 0;
-	uint16_t play_status = 0, own_credits = 0, play_status_2 = 0, state = 0, shared_credits = 0, play_status_3 = 0, state_2 = 0, countdown = 0, credit_given = 0, play_status_4 = 0, state_3 = 0;
+	*player_play_status_of(player) = PLAY_STATUS_CONTINUING;
+	if (game_settings.separate_coin_slots)
+	{
+		if (slot->own_credits != 0)
+		{
+			*player_play_status_of(player) = PLAY_STATUS_OUT;
+			*player_state_of(player) = PLAYER_JOIN_AGAIN;
+			return;
+		}
+	}
+	else if (game.credits != 0)
+	{
+		*player_play_status_of(player) = PLAY_STATUS_OUT;
+		*player_state_of(player) = PLAYER_JOIN_AGAIN;
+		return;
+	}
+	if (game.gauges_shown)
+	{
+		struct player_counters *countdown = player_countdown_of(player);
 
-	play_status = PLAYER(player)->play_status;
-	mem_write8(play_status, 1u);
-	if (separate_coin_slots != 0u)
-	{
-		own_credits = COIN_SLOT(slot)->own_credits;
-		d = (uint8_t)own_credits;
-		if (own_credits != 0u)
+		if (++countdown->frames == 60)
 		{
-			play_status_2 = PLAYER(player)->play_status;
-			mem_write8(play_status_2, 0u);
-			state = PLAYER(player)->state;
-			mem_write8(state, 5u);
-			d_2 = (d & 0xFFu) | 0x500u;
-			return d_2;
-		}
-	}
-	else
-	{
-		shared_credits = credits;
-		d = (uint8_t)shared_credits;
-		if (shared_credits != 0u)
-		{
-			play_status_3 = PLAYER(player)->play_status;
-			mem_write8(play_status_3, 0u);
-			state_2 = PLAYER(player)->state;
-			mem_write8(state_2, 5u);
-			d_2 = (d & 0xFFu) | 0x500u;
-			return d_2;
-		}
-	}
-	gauges_on = gauges_shown;
-	seconds_left = gauges_on;
-	if (gauges_on != 0u)
-	{
-		countdown = PLAYER(player)->countdown;
-		countdown_digits = countdown;
-		leftover_y = countdown_digits;
-		frames_before = PLAYER_COUNTERS(countdown_digits)->frames;
-		PLAYER_COUNTERS(countdown_digits)->frames = frames_before + 1u;
-		frames_now = PLAYER_COUNTERS(countdown_digits)->frames;
-		seconds_left = frames_now;
-		if (seconds_left == 0x3Cu)
-		{
-			PLAYER_COUNTERS(countdown_digits)->frames = 0u;
-			seconds_now = PLAYER_COUNTERS(countdown_digits)->seconds;
-			seconds_sum = 0x99u + seconds_now;
-			half_carry = ((0x99u ^ seconds_now ^ seconds_sum) >> 4) & 1u;
-			carry = (uint8_t)(0x99u + seconds_now) < 0x99u;
-			seconds_left = konami_daa(seconds_sum, half_carry, carry);
-			PLAYER_COUNTERS(countdown_digits)->seconds = seconds_left;
-			if (seconds_left == 0x99u)
+			countdown->frames = 0;
+			if (countdown->seconds != 0)
+				countdown->seconds--;
+			else
 			{
-				PLAYER_COUNTERS(countdown_digits)->seconds = 0u;
-				PLAYER_COUNTERS(countdown_digits)->frames = 0u;
-				credit_given = PLAYER(player)->credit_given;
-				mem_write8(credit_given, 0u);
-				play_status_4 = PLAYER(player)->play_status;
-				mem_write8(play_status_4, 0u);
-				seconds_left = 4u;
-				state_3 = PLAYER(player)->state;
-				mem_write8(state_3, 4u);
+				*player_credit_given_of(player) = 0;
+				*player_play_status_of(player) = PLAY_STATUS_OUT;
+				*player_state_of(player) = PLAYER_GAME_OVER;
 			}
 		}
 	}
-	d_2 = (d & 0xFFu) | ((uint32_t)seconds_left << 8);
-	return d_2;
 }
 
-/* A player's game over: C0 frames during which a credit still lets it in, then out of the game */
-uint16_t player_game_over(uint16_t player, uint16_t slot)
+/* A player's game over: 192 frames during which a credit still lets it in, then it is out of the game. */
+void player_game_over(const struct player *player, struct coin_slot *slot)
 {
-	uint16_t d = 0;
-	uint16_t play_status = 0, countdown = 0, countdown_2 = 0, countdown_3 = 0, state = 0;
-
-	play_status = PLAYER(player)->play_status;
-	mem_write8(play_status, 0u);
-	COIN_SLOT(slot)->credit_given = 0u;
-	countdown = PLAYER(player)->countdown;
-	PLAYER_COUNTERS(countdown)->seconds++;
-	countdown_2 = PLAYER(player)->countdown;
-	if (PLAYER_COUNTERS(countdown_2)->seconds < 0xC0u)
-		return player_out(player, slot);
-	d = 0u;
-	countdown_3 = PLAYER(player)->countdown;
-	PLAYER_COUNTERS(countdown_3)->seconds = 0u;
-	PLAYER_COUNTERS(countdown_3)->frames = 0u;
-	state = PLAYER(player)->state;
-	mem_write8(state, 0u);
-	return d;
+	*player_play_status_of(player) = PLAY_STATUS_OUT;
+	slot->credit_given = false;
+	player_countdown_of(player)->game_over_frames++;
+	if (player_countdown_of(player)->game_over_frames < 0xC0)
+	{
+		player_out(player, slot);
+		return;
+	}
+	player_countdown_of(player)->game_over_frames = 0;
+	player_countdown_of(player)->frames = 0;
+	*player_state_of(player) = PLAYER_OUT;
 }
 
-/* Counts the players in players_in_game into player_count, at least 1 */
+/* Counts the players in players_playing into player_count, at least 1. */
 void CONSOLE_ORIGINAL(count_players_in_game)(void)
 {
-	uint8_t players_left = 0, playing_bits = 0;
-	uint8_t players_before = 0;
-
-	player_count = 0u;
-	playing_bits = players_playing;
-	players_left = 4u;
-	do
+	game.player_count = 0;
+	uint8_t playing_bits = game.players_playing;
+	for (uint8_t players_left = 4; players_left != 0; players_left--)
 	{
-		if ((playing_bits & 1u) != 0u)
-			player_count++;
-		playing_bits = playing_bits >> 1;
-		players_before = players_left;
-		players_left = players_before - 1u;
-	} while (players_before != 1u);
-	if (player_count == 0u)
-		player_count++;
+		if (playing_bits & 1)
+			game.player_count++;
+		playing_bits >>= 1;
+	}
+	if (game.player_count == 0)
+		game.player_count++;
 }
 
 /* Outside the attract, gives the points of each beaten enemy to the player who beat it, through the
    score jobs */
 void award_enemy_points(void)
 {
-	uint8_t points_code = 0;
-	uint16_t job = 0, object = 0;
-	uint8_t points = 0, objects_before = 0;
-
-	if (in_attract != 0u)
+	if (game.in_attract)
 		return;
-	object = OBJECT_ADDRESS(14);
-	points_objects_left = 8u;
-	do
+	struct object *object = &game.objects[14];
+	for (uint8_t points_objects_left = 8; points_objects_left != 0; points_objects_left--)
 	{
-		points = OBJECT(object)->points;
-		points_code = points;
-		if ((int8_t)points < 0 && (points_code & 0x40u) == 0u)
+		uint8_t points = object->points;
+
+		if ((points & 0x80) && !(points & 0x40))
 		{
-			enemy_points = points_code;
-			job = ((uint32_t)(uint8_t)((((((enemy_points & 0x30u) >> 1) >> 1) >> 1) >> 1) + 3u) << 8) | (points_code & 0xFu);
-			queue_job(job);
-			OBJECT(object)->points = 0u;
+			uint8_t winner = (points & 0x30) >> 4;
+			if (game_rules.choose_character)
+				winner = game.seats.of_characters[winner];
+			if (winner != NO_SEAT)
+			{
+				queue_job(winner + 3, points & 0xF);
+				object->points = 0;
+			}
 		}
-		object += 0x60u;
-		objects_before = points_objects_left;
-		points_objects_left = objects_before - 1u;
-	} while (objects_before != 1u);
+		object = object + 1;
+	}
+}
+
+/* Runs the two seats, by the state of each; before it the characters nobody plays go to grey, for the faces of the gauges
+   and of the screen where they are chosen. */
+void update_seats(void)
+{
+	for (uint8_t character = 0; character < 4; character++)
+		if (!(game.players_playing & 1 << character))
+			request_palette_effect(character + 0x4D);
+	for (uint8_t seat = 0; seat < SEATS; seat++)
+	{
+		struct coin_slot *slot = &game.coin_slots[seat];
+
+		switch (game.player_variables[seat].state)
+		{
+		case PLAYER_OUT:
+			seat_out(seat, slot);
+			break;
+		case PLAYER_JOIN:
+		case PLAYER_JOIN_AGAIN:
+			seat_join(seat);
+			break;
+		case PLAYER_CHOOSING:
+			seat_choose_character(seat, slot);
+			break;
+		case PLAYER_PLAYING:
+			seat_playing(seat, slot);
+			break;
+		case PLAYER_CONTINUE_COUNTDOWN:
+			seat_continue_countdown(seat, slot);
+			break;
+		case PLAYER_GAME_OVER:
+			seat_game_over(seat, slot);
+			break;
+		}
+	}
+}
+
+/* A seat out of the game: a credit (its slot's own with separate coin slots) lets it join. */
+void seat_out(uint8_t seat, const struct coin_slot *slot)
+{
+	game.play_statuses[seat] = PLAY_STATUS_OUT;
+	if (game_settings.separate_coin_slots ? slot->own_credits != 0 : game.credits != 0)
+		game.player_variables[seat].state = PLAYER_JOIN;
+}
+
+/* Puts the score a seat left in the high scores, if it is one of them, with the initials its character entered. */
+static void seat_keep_last_score(uint8_t seat)
+{
+	uint16_t last_score = game.player_variables[seat].score;
+
+	game.new_high_score_points = last_score;
+	game.player_variables[seat].score = 0;
+	if (!high_score_rank(last_score))
+		return;
+	uint8_t character = game.seats.chosen_characters[seat];
+	const struct player *player = player_records[character];
+	game.new_high_score_player = character;
+	game.new_high_score_initial_1 = player->initial_1;
+	game.new_high_score_initial_2 = player->initial_2;
+	game.new_high_score_initial_3 = player->initial_3;
+	insert_high_score(game.high_score_place_found);
+}
+
+/* A seat that may join: start, with a credit, has it choose its character, from the one it had last or the next one free, for 5
+   seconds; the last score of one who does not go on with its game goes into the high scores first. */
+void seat_join(uint8_t seat)
+{
+	game.play_statuses[seat] = PLAY_STATUS_OUT;
+	if (!game_settings.separate_coin_slots && game.credits == 0)
+	{
+		game.player_variables[seat].state = PLAYER_OUT;
+		return;
+	}
+	if (!(game.seats.inputs[seat].pressed & BUTTON_START))
+		return;
+	if (!game_settings.separate_coin_slots)
+		game.credits--;
+	game.player_gauges[seat].seconds = 0;
+	game.player_gauges[seat].game_over_frames = 0;
+	game.player_gauges[seat].frames = 0;
+	if (game.player_variables[seat].state != PLAYER_JOIN_AGAIN)
+		seat_keep_last_score(seat);
+	uint8_t character = game.seats.chosen_characters[seat];
+	for (uint8_t tries_left = 4; tries_left != 0; tries_left--)
+	{
+		if (!((game.players_playing | game.seats.characters_taken) & 1 << character))
+			break;
+		character = (character + 1) % 4;
+	}
+	game.seats.characters[seat] = character;
+	game.seats.characters_taken |= 1 << character;
+	game.player_gauges[seat].seconds = 5;
+	game.player_gauges[seat].frames = 0;
+	game.play_statuses[seat] = PLAY_STATUS_CONTINUING;
+	game.player_variables[seat].state = PLAYER_CHOOSING;
+}
+
+/* Moves a seat's cursor to the next character that is free, to one side or the other, with a sound. */
+static void seat_move_cursor(uint8_t seat, int8_t step)
+{
+	uint8_t character = game.seats.characters[seat];
+
+	queue_sound(SOUND_CURSOR);
+	game.seats.characters_taken &= ~(1 << character);
+	do
+		character = (character + step) & 3;
+	while (game.seats.characters_taken & 1 << character);
+	game.seats.characters_taken |= 1 << character;
+	game.seats.characters[seat] = character;
+}
+
+/* A seat starts playing with the character it has its cursor on: the character's colours and its voice, a full life and the
+   lives of a credit, or of all its slot has. */
+static void seat_take_character(uint8_t seat, struct coin_slot *slot)
+{
+	uint8_t character = game.seats.characters[seat];
+
+	request_palette_effect(character + 0x49);
+	queue_sound(SOUND_CHARACTER_CHOSEN + character);
+	game.players_playing |= 1 << character;
+	game.seats.playing |= 1 << seat;
+	game.play_statuses[seat] = PLAY_STATUS_PLAYING;
+	game.player_variables[seat].state = PLAYER_PLAYING;
+	game.seats.chosen_characters[seat] = character;
+	game.seats.of_characters[character] = seat;
+	const struct player *player = player_records[character];
+	*player_life_of(player) = 40;
+	player_object_of(player)->vitality = 40;
+	if (game_settings.separate_coin_slots)
+		player_turn_credits_into_lives(player, slot);
+	else
+		*player_lives_of(player) += game_settings.lives_per_credit;
+}
+
+/* A seat choosing its character, on the screen of the game's start or by its gauge as it joins later (there with a count of its
+   own): the joystick moves its cursor over the characters that are free, and a button, or the end of the count, takes the one it
+   is on. */
+void seat_choose_character(uint8_t seat, struct coin_slot *slot)
+{
+	struct player_counters *count = &game.player_gauges[seat];
+
+	game.play_statuses[seat] = PLAY_STATUS_CONTINUING;
+	if (!game.gauges_shown)
+		return;
+	if (game.game_mode != MODE_GAME || game.game_step != STEP_PORTRAITS)
+	{
+		if (++count->frames == 60)
+		{
+			if (count->seconds == 0)
+			{
+				seat_take_character(seat, slot);
+				return;
+			}
+			count->seconds--;
+			count->frames = 0;
+		}
+	}
+	uint8_t pressed = game.seats.inputs[seat].pressed;
+	if (pressed & BUTTONS_ATTACK_JUMP)
+		seat_take_character(seat, slot);
+	else if (pressed & JOYSTICK_LEFT)
+		seat_move_cursor(seat, -1);
+	else if (pressed & JOYSTICK_RIGHT)
+		seat_move_cursor(seat, 1);
+}
+
+/* A seat playing: when its character's lives run out the character is free again and the seat's count to continue starts, 20
+   seconds that the continue screen shows; with separate coin slots its slot's credits add lives. */
+void seat_playing(uint8_t seat, struct coin_slot *slot)
+{
+	uint8_t character = game.seats.characters[seat];
+
+	game.play_statuses[seat] = PLAY_STATUS_PLAYING;
+	if (*player_lives_of(player_records[character]) == 0)
+	{
+		game.players_playing &= ~(1 << character);
+		game.seats.characters_taken &= ~(1 << character);
+		game.seats.playing &= ~(1 << seat);
+		game.continue_player = seat;
+		game.player_gauges[seat].seconds = 20;
+		game.player_gauges[seat].game_over_frames = 0;
+		game.player_gauges[seat].frames = 0;
+		game.continue_seconds = 20;
+		game.continue_frames = 0;
+		game.seats.characters[seat] = NO_CHARACTER;
+		game.play_statuses[seat] = PLAY_STATUS_OUT;
+		game.player_variables[seat].state = PLAYER_CONTINUE_COUNTDOWN;
+		return;
+	}
+	if (game_settings.separate_coin_slots && slot->own_credits != 0)
+		player_turn_credits_into_lives(player_records[character], slot);
+}
+
+/* A seat whose character's lives ran out: a credit lets it join again; else its count loses a second each 60 frames while the
+   gauges are shown, and when it would go below 0 it is game over. */
+void seat_continue_countdown(uint8_t seat, struct coin_slot *slot)
+{
+	struct player_counters *count = &game.player_gauges[seat];
+
+	game.play_statuses[seat] = PLAY_STATUS_OUT;
+	if (game_settings.separate_coin_slots ? slot->own_credits != 0 : game.credits != 0)
+	{
+		game.player_variables[seat].state = PLAYER_JOIN_AGAIN;
+		return;
+	}
+	if (!game.gauges_shown || ++count->frames != 60)
+		return;
+	count->frames = 0;
+	if (count->seconds != 0)
+	{
+		count->seconds--;
+		return;
+	}
+	slot->credit_given = false;
+	game.player_variables[seat].state = PLAYER_GAME_OVER;
+}
+
+/* A seat's game over: 192 frames during which a credit still lets it in, then it is out of the game. */
+void seat_game_over(uint8_t seat, const struct coin_slot *slot)
+{
+	struct player_counters *count = &game.player_gauges[seat];
+
+	game.play_statuses[seat] = PLAY_STATUS_OUT;
+	if (++count->game_over_frames < 0xC0)
+	{
+		seat_out(seat, slot);
+		return;
+	}
+	count->game_over_frames = 0;
+	count->frames = 0;
+	game.player_variables[seat].state = PLAYER_OUT;
+}
+
+/* Finds the seat of each character, at each frame, by the characters the seats have. */
+void find_seats_of_characters(void)
+{
+	memset(game.seats.of_characters, NO_SEAT, sizeof(game.seats.of_characters));
+	for (uint8_t seat = 0; seat < SEATS; seat++)
+		if (game.seats.characters[seat] != NO_CHARACTER)
+			game.seats.of_characters[game.seats.characters[seat]] = seat;
 }

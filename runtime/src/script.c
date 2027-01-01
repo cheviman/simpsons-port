@@ -3,15 +3,12 @@
  *    Description: scripted controls for test runs (format in simpsons/script.h)
  *    Version:     0.1.0
  *    Created:     05-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    30-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
  */
 #include "simpsons/script.h"
-
-#include "simpsons/machine.h"
-#include "simpsons/state.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -26,8 +23,19 @@ enum
 	ACTION_PRESS,
 	ACTION_HOLD,
 	ACTION_RELEASE,
-	ACTION_POKE,
+	ACTION_SET,
 	ACTION_END
+};
+
+/* What a script can put in the game */
+static const struct
+{
+	const char *name;
+	enum simpsons_script_what what;
+	bool of_player;
+} SETTINGS[] =
+{
+	{ "step", SCRIPT_STEP, false }, { "lives", SCRIPT_LIVES, true }, { "attackers", SCRIPT_ATTACKERS, true },
 };
 
 /* The controls: their port (0 the coins, 1-4 the players, 5 the test port) and bit, active low */
@@ -40,17 +48,17 @@ typedef struct control
 
 /* a player's controls: leftN rightN upN downN attackN jumpN startN */
 #define PLAYER_CONTROLS(n) \
-	{ "left" #n, n, SIMPSONS_LEFT }, { "right" #n, n, SIMPSONS_RIGHT }, { "up" #n, n, SIMPSONS_UP }, \
-	{ "down" #n, n, SIMPSONS_DOWN }, { "attack" #n, n, SIMPSONS_ATTACK }, { "jump" #n, n, SIMPSONS_JUMP }, \
-	{ "start" #n, n, SIMPSONS_START }
+	{ "left" #n, n, CONTROL_LEFT }, { "right" #n, n, CONTROL_RIGHT }, { "up" #n, n, CONTROL_UP }, \
+	{ "down" #n, n, CONTROL_DOWN }, { "attack" #n, n, CONTROL_ATTACK }, { "jump" #n, n, CONTROL_JUMP }, \
+	{ "start" #n, n, CONTROL_START }
 
-static const control controls[] =
+static const control k_controls[] =
 {
-	{ "coin1", 0, SIMPSONS_COIN1 }, { "coin2", 0, SIMPSONS_COIN2 }, { "coin3", 0, SIMPSONS_COIN3 },
-	{ "coin4", 0, SIMPSONS_COIN4 }, { "service", 5, SIMPSONS_TEST_SERVICE },
+	{ "coin1", 0, CONTROL_COIN_1 }, { "coin2", 0, CONTROL_COIN_2 }, { "coin3", 0, CONTROL_COIN_3 },
+	{ "coin4", 0, CONTROL_COIN_4 }, { "service", 5, CONTROL_TEST },
 	PLAYER_CONTROLS(1), PLAYER_CONTROLS(2), PLAYER_CONTROLS(3), PLAYER_CONTROLS(4)
 };
-#define CONTROL_COUNT (sizeof(controls) / sizeof(controls[0]))
+#define CONTROL_COUNT (sizeof(k_controls) / sizeof(k_controls[0]))
 
 typedef struct script_event
 {
@@ -59,8 +67,7 @@ typedef struct script_event
 	int action;
 	int target;            /* control index */
 	uint32_t frames;       /* press: frames held */
-	uint32_t address;      /* poke */
-	uint8_t value;         /* poke: byte */
+	uint8_t player, value;  /* set */
 } script_event;
 
 struct simpsons_script
@@ -72,21 +79,19 @@ struct simpsons_script
 	uint64_t release_at[CONTROL_COUNT];   /* frame a press ends; 0 = not pressed by 'press' */
 };
 
-static uint8_t *control_port(int port)
+static void set_control(struct controls *controls, int index, bool pressed)
 {
-	return port == 0 ? &simpsons_board.coins : port == 5 ? &simpsons_board.test : &simpsons_board.players[port - 1];
-}
+	const control *moved = &k_controls[index];
+	uint8_t *port = moved->port == 0 ? &controls->coins : moved->port == 5 ? &controls->test
+		: &controls->players[moved->port - 1];
 
-static void set_control(int index, bool pressed)
-{
-	uint8_t *port = control_port(controls[index].port);
-	*port = pressed ? (uint8_t)(*port & ~controls[index].bit) : (uint8_t)(*port | controls[index].bit);
+	*port = pressed ? (uint8_t)(*port & ~moved->bit) : (uint8_t)(*port | moved->bit);
 }
 
 static int find_control(const char *name)
 {
 	for (size_t index = 0; index < CONTROL_COUNT; index++)
-		if (strcmp(controls[index].name, name) == 0)
+		if (strcmp(k_controls[index].name, name) == 0)
 			return (int)index;
 	return -1;
 }
@@ -155,21 +160,24 @@ static bool parse_event(const char *line, uint64_t previous, script_event *event
 		}
 		return true;
 	}
-	if (strcmp(words[1], "poke") == 0)
-	{
-		uint64_t value;
-
-		event->action = ACTION_POKE;
-		if (fields != 4 || !parse_unsigned(words[2], 16, &number) || number > 0xffff
-			|| !parse_unsigned(words[3], 16, &value) || value > 0xff)
+	for (size_t what = 0; what < sizeof(SETTINGS) / sizeof(SETTINGS[0]); what++)
+		if (strcmp(words[1], SETTINGS[what].name) == 0)
 		{
-			snprintf(error, error_size, "expected 'poke ADDRESS VALUE' in hexadecimal, a 16-bit address and a byte");
-			return false;
+			const int numbers = SETTINGS[what].of_player ? 2 : 1;
+			uint64_t player = 1;
+
+			event->action = ACTION_SET;
+			if (fields != 2 + numbers || (numbers == 2 && (!parse_unsigned(words[2], 10, &player) || player < 1 || player > 4))
+				|| !parse_unsigned(words[1 + numbers], 10, &number) || number > 0xff)
+			{
+				snprintf(error, error_size, "expected '%s%s NUMBER'", words[1], numbers == 2 ? " PLAYER" : "");
+				return false;
+			}
+			event->target = (int)what;
+			event->player = (uint8_t)(player - 1);
+			event->value = (uint8_t)number;
+			return true;
 		}
-		event->address = (uint32_t)number;
-		event->value = (uint8_t)value;
-		return true;
-	}
 	if (strcmp(words[1], "end") == 0)
 	{
 		event->action = ACTION_END;
@@ -278,60 +286,42 @@ void simpsons_script_free(simpsons_script *script)
 	free(script);
 }
 
-static void run_event(simpsons_script *script, const script_event *event, uint64_t frame)
+static void run_event(simpsons_script *script, const script_event *event, uint64_t frame, struct controls *controls,
+	simpsons_script_set set)
 {
 	switch (event->action)
 	{
 	case ACTION_PRESS:
-		set_control(event->target, true);
+		set_control(controls, event->target, true);
 		script->release_at[event->target] = frame + event->frames;
 		break;
 	case ACTION_HOLD:
-		set_control(event->target, true);
+		set_control(controls, event->target, true);
 		script->release_at[event->target] = 0;
 		break;
 	case ACTION_RELEASE:
-		set_control(event->target, false);
+		set_control(controls, event->target, false);
 		script->release_at[event->target] = 0;
 		break;
-	case ACTION_POKE:
-		simpsons_write((uint16_t)event->address, event->value);
+	case ACTION_SET:
+		set(SETTINGS[event->target].what, event->player, event->value);
 		break;
 	default:
 		break;
 	}
 }
 
-void simpsons_script_apply(simpsons_script *script, uint64_t frame)
+void simpsons_script_apply(simpsons_script *script, uint64_t frame, struct controls *controls,
+	simpsons_script_set set)
 {
 	if (!script)
 		return;
 	for (size_t index = 0; index < CONTROL_COUNT; index++)
 		if (script->release_at[index] && script->release_at[index] <= frame)
 		{
-			set_control((int)index, false);
+			set_control(controls, (int)index, false);
 			script->release_at[index] = 0;
 		}
 	while (script->next < script->count && script->events[script->next].frame <= frame)
-		run_event(script, &script->events[script->next++], frame);
-}
-
-/* Its place: the next event and the presses' ends (what it did on the board is the board's part); a run with no
-   script keeps the same bytes */
-void simpsons_script_state(simpsons_script *script, simpsons_state *state)
-{
-	uint64_t next = script ? script->next : 0, release_at[CONTROL_COUNT];
-
-	simpsons_state_part(state, "script");
-	if (script)
-		memcpy(release_at, script->release_at, sizeof(release_at));
-	else
-		memset(release_at, 0, sizeof(release_at));
-	simpsons_state_bytes(state, &next, sizeof(next));
-	simpsons_state_bytes(state, release_at, sizeof(release_at));
-	if (script && simpsons_state_loading(state))
-	{
-		script->next = next <= script->count ? (size_t)next : script->count;
-		memcpy(script->release_at, release_at, sizeof(release_at));
-	}
+		run_event(script, &script->events[script->next++], frame, controls, set);
 }

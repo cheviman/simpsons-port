@@ -21,7 +21,7 @@
 #        -DSIMPSONS_ANBERNIC=ON -DSIMPSONS_REFERENCE_TOOLS=OFF [-DSIMPSONS_BIN_DIR=...]
 #        cmake --build build/anbernic --target simpsons_anbernic_games --parallel 16
 
-target_compile_definitions(simpsons_console_program PUBLIC SIMPSONS_HANDHELD SIMPSONS_HANDHELD_KEYS)
+target_compile_definitions(simpsons_console_game PUBLIC SIMPSONS_HANDHELD SIMPSONS_HANDHELD_KEYS)
 
 set(SIMPSONS_SDL2_INCLUDE "" CACHE PATH "SDL2's headers (the folder with SDL.h)")
 if(NOT SIMPSONS_SDL2_INCLUDE)
@@ -44,7 +44,7 @@ set(SIMPSONS_ANBERNIC_OUT ${SIMPSONS_BIN_DIR}/anbernic)    # (PORTS's files, bes
 function(simpsons_anbernic_game target name program)
 	add_executable(${target} ports/sdl2/main.c ports/sdl2/controls.c)
 	target_include_directories(${target} PRIVATE ports/sdl2 ${SIMPSONS_SDL2_INCLUDE})
-	# (the game's own pack and ROM set reader, simpsons_assets_pack in 'program': the assets out of the player's
+	# (the game's own pack and ROM set reader, in 'program': the assets out of the player's
 	# simpsons.zip in PORTS/simpsons/ at the first start, for the release's package, which carries no pack)
 	target_link_libraries(${target} PRIVATE ${program} SDL2_device m)
 	target_compile_definitions(${target} PRIVATE SIMPSONS_HANDHELD SIMPSONS_HANDHELD_KEYS)

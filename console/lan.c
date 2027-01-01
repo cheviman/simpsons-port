@@ -9,10 +9,10 @@
  *
  *    license:BSD-3-Clause
  *    As tmnt-port's console/lan.c. A room's devices, up to four, each with its player: HOST makes one, JOIN finds them
- *    on the network, the host's START begins the game. Every device then starts from the same state: the board as at
+ *    on the network, the host's START begins the game. Every device then starts from the same state: the game as at
  *    power-on (the port leaves the program, game_reset, and runs it again from its start: console_lan_reset_wanted,
  *    console_lan_begin), the console as at power-on (console_lan_power_on: every file's own state the game sees), the
- *    host's settings that change the play (DIFFICULTY, LIVES, CONTINUES, DEMO SOUND, SCREEN into the EEPROM's
+ *    host's settings that change the play (DIFFICULTY, LIVES, CONTINUES, DEMO SOUND, SCREEN into the game's
  *    settings, and the WIDE in effect on the host, which moves the spawns and the players' limits), no high scores of
  *    a device's own (the boot's table on every one), and ARCADE's game started for the host, its character choice on
  *    the game's portraits. Each frame on, every device gives its player's controls (his stick and buttons, and START
@@ -30,18 +30,19 @@
 #include "console_internal.h"
 
 #ifdef SIMPSONS_LAN
-#include "arcade_lan.h"    /* (before game.h: ram.h's names are macros) */
+#include "arcade_lan.h"
 #endif
 #include "game.h"
-#include "simpsons/machine.h"
+#include "game/play_record.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #ifdef SIMPSONS_LAN
 
-#define LAN_GAME_VERSION    2          /* the game's datagrams and play: another version's devices are not heard (2:
-                                          the host's CREDITS, which a device of 1 would not keep to) */
+#define LAN_GAME_VERSION    3          /* the game's datagrams and play: another version's devices are not heard (2:
+                                          the host's CREDITS, which a device of 1 would not keep to; 3: the game of
+                                          01-01-2027, whose state's hash is another, and the host's VERSION) */
 #define LAN_BEACON_PORT     27780      /* (OutRunners' 27720, TMNT's 27740, SegaSonic's 27760) */
 #define LAN_DELAY           3          /* frames: a player's controls play 3 frames after they are given */
 #define LAN_BYTES           2          /* a player's input: his stick and buttons (SIMPSONS_* bits), and START */
@@ -49,7 +50,8 @@
 
 /* The host's settings that change the play, as its START sends them: by number, the list growing at its end only (a
    change of what they mean takes another LAN_GAME_VERSION) */
-enum { SET_DIFFICULTY, SET_LIVES, SET_CONTINUES, SET_DEMO_SOUND, SET_SCREEN, SET_WIDE, SET_FREE_PLAY, SETTINGS_BYTES };
+enum { SET_DIFFICULTY, SET_LIVES, SET_CONTINUES, SET_DEMO_SOUND, SET_SCREEN, SET_WIDE, SET_FREE_PLAY, SET_JAPAN,
+	SETTINGS_BYTES };
 
 static struct
 {
@@ -213,6 +215,7 @@ void console_lan_start(void)
 	settings[SET_SCREEN] = console_settings.upside_down ? 1u : 0u;
 	settings[SET_WIDE] = (uint8_t)console_wide_in_effect();    /* (AUTO as the host's screen has it) */
 	settings[SET_FREE_PLAY] = console_settings.lan_free_play ? 1u : 0u;    /* (MULTIPLAYER > CREDITS) */
+	settings[SET_JAPAN] = console_japan() ? 1u : 0u;    /* (OPTIONS > VERSION) */
 	if (console_lan_can_start())
 		lan_start(lan.device, settings, sizeof(settings));
 }
@@ -235,8 +238,23 @@ void console_lan_update(void)
 		return;
 	lan_update(lan.device);
 	take_problem();
-	if (lan_game_started(lan.device, lan.settings, &lan.settings_size, &lan.first_slot))
-		lan.reset_wanted = true;
+	if (!lan_game_started(lan.device, lan.settings, &lan.settings_size, &lan.first_slot))
+		return;
+	if (lan.settings_size >= SETTINGS_BYTES && lan.settings[SET_JAPAN] != 0u && !console_japan_there())
+	{
+		lan_leave(lan.device);    /* (the others play on without this one) */
+		lan.problem = "JAPAN: SIMPSONS2PJ.ZIP IS NEEDED";
+		return;
+	}
+	lan.reset_wanted = true;
+}
+
+bool console_lan_version(bool *japan)
+{
+	if (!lan.reset_wanted && !lan.playing)
+		return false;
+	*japan = lan.settings_size >= SETTINGS_BYTES && lan.settings[SET_JAPAN] != 0u;
+	return true;
 }
 
 /* ---- the game ---- */
@@ -249,6 +267,11 @@ bool console_lan_reset_wanted(void)
 bool console_lan_playing(void)
 {
 	return lan.playing;
+}
+
+int console_lan_first_slot(void)
+{
+	return lan.first_slot;
 }
 
 void console_lan_begin(void)
@@ -296,7 +319,7 @@ static void lan_game_end(const char *problem)
 	settings->demo_sound = lan.own.demo_sound;
 	settings->upside_down = lan.own.upside_down;
 	settings->wide = lan.own.wide;
-	console_settings_into_game();    /* (into the EEPROM and the game's copies, which held the host's: the attract mode's
+	console_settings_into_game();    /* (into the game's settings, which held the host's: the attract mode's
 	                                    DEMO SOUND until the next game took OPTIONS' again) */
 	settings->changed = true;
 	console_scores_lan(false);
@@ -333,7 +356,7 @@ bool console_lan_frame(uint8_t pressed, bool start)
 		return true;
 	if (lan.frame_given)
 	{
-		lan_frame_hash(lan.device, lan.frame, simpsons_state_hash());
+		lan_frame_hash(lan.device, lan.frame, play_state_hash());
 		lan.frame_given = false;
 	}
 	lan_update(lan.device);
@@ -365,6 +388,11 @@ bool console_lan_frame(uint8_t pressed, bool start)
 	}
 	console_controls(players, starts);
 	return true;
+}
+
+bool console_lan_poll(void)
+{
+	return lan.playing && lan_poll(lan.device);
 }
 
 uint32_t console_lan_frame_number(void)
@@ -399,12 +427,15 @@ const char *console_lan_problem(void) { return "NO NETWORK"; }
 void console_lan_problem_seen(void) { }
 void console_lan_update(void) { }
 bool console_lan_reset_wanted(void) { return false; }
+bool console_lan_version(bool *japan) { (void)japan; return false; }
 bool console_lan_playing(void) { return false; }
+int console_lan_first_slot(void) { return 0; }
 void console_lan_begin(void) { }
 void console_lan_game_over(void) { }
 void console_lan_quit(void) { }
 bool console_lan_back_to_page(void) { return false; }
 bool console_lan_frame(uint8_t pressed, bool start) { (void)pressed; (void)start; return true; }
+bool console_lan_poll(void) { return false; }
 uint32_t console_lan_frame_number(void) { return 0; }
 const char *console_lan_waiting(void) { return NULL; }
 

@@ -1,49 +1,116 @@
 /**
  *    Name:        objects/woman_in_apron.c
- *    Description: the kind 87 character of stage 1 and its device
+ *    Description: stage 1's woman in an apron and her device
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Sets up the device. */
-uint16_t woman_in_apron_device_start(uint16_t object)
+/* Runs the woman in an apron, who wanders near her device and runs to it when it is hit; she turns back
+   when she strays too far from home. */
+void woman_in_apron_update(struct object *object, uint8_t state)
 {
-	uint16_t setup = 0;
-	uint8_t state = 0;
+	switch (state)
+	{
+	case WOMAN_IN_APRON_START:
+		woman_in_apron_start(object);
+		break;
+	case WOMAN_IN_APRON_STOP:
+		woman_in_apron_stop(object);
+		break;
+	case WOMAN_IN_APRON_WANDER:
+		woman_in_apron_wander(object);
+		break;
+	case WOMAN_IN_APRON_RUN_TO_DEVICE:
+		woman_in_apron_run_to_device(object);
+		break;
+	case WOMAN_IN_APRON_REACH_DEVICE:
+		woman_in_apron_reach_device(object);
+		break;
+	case WOMAN_IN_APRON_IN_FRONT_OF_DEVICE:
+		woman_in_apron_in_front_of_device(object);
+		break;
+	case WOMAN_IN_APRON_COME_BACK:
+		woman_in_apron_come_back(object);
+		break;
+	case WOMAN_IN_APRON_BACK:
+		woman_in_apron_back(object);
+		break;
+	}
+	if (!X_BETWEEN(object->x, PAST_LEFT(64), PAST_RIGHT(64)))
+	{
+		object->flags = OBJECT_FREE;
+		return;
+	}
+	int16_t home_distance = object->x + game.camera_x - object->woman_in_apron.home_x;
+	uint16_t apart = home_distance < 0 ? -home_distance : home_distance;
+	if (apart < 52)
+	{
+		object->blocked = 0;
+		return;
+	}
+	if (object->blocked != 0)
+		return;
+	object->blocked++;
+	object->x_speed = -object->x_speed;
+	face_movement(object);
+}
 
-	setup = woman_in_apron_device_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->attributes = 0u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return setup;
+/* Runs the device of the woman in an apron, which strikes when she works it. */
+void woman_in_apron_device_update(struct object *object, uint8_t state)
+{
+	switch (state)
+	{
+	case WOMAN_IN_APRON_DEVICE_START:
+		woman_in_apron_device_start(object);
+		break;
+	case WOMAN_IN_APRON_DEVICE_WAIT_HIT:
+		woman_in_apron_device_wait_hit(object);
+		break;
+	case WOMAN_IN_APRON_DEVICE_IDLE:
+		woman_in_apron_device_idle();
+		break;
+	case WOMAN_IN_APRON_DEVICE_STRIKE:
+		woman_in_apron_device_strike(object);
+		break;
+	case WOMAN_IN_APRON_DEVICE_STRIKE_END:
+		woman_in_apron_device_strike_end(object);
+		break;
+	case WOMAN_IN_APRON_DEVICE_RESET:
+		woman_in_apron_device_reset(object);
+		break;
+	case WOMAN_IN_APRON_DEVICE_RESET_END:
+		woman_in_apron_device_reset_end(object);
+		break;
+	case WOMAN_IN_APRON_DEVICE_REST:
+		woman_in_apron_device_rest(object);
+		break;
+	}
+	remove_off_screen(object, false);
+}
+
+/* Sets up the device. */
+void woman_in_apron_device_start(struct object *object)
+{
+	start_object_from_setup(object, woman_in_apron_device_setup);
+	object->attributes = 0;
+	object->state++;
 }
 
 /* Checks every 16 frames whether a player hit the device, and then calls its keeper over. */
-uint16_t woman_in_apron_device_wait_hit(uint16_t object, uint16_t states)
+void woman_in_apron_device_wait_hit(struct object *object)
 {
-	uint16_t keeper = 0;
-	uint8_t state = 0;
-	uint16_t keeper_2 = 0;
-
-	if ((frame_count & 0xFu) != 0u || (OBJECT(object)->flags & 0x20u) == 0u)
+	if (!(game.frame_count & 0xF) && (object->flags & OBJECT_WAS_HIT))
 	{
-		woman_in_apron_device_idle();
-		return states;
+		object->woman_in_apron_device.keeper->state = WOMAN_IN_APRON_RUN_TO_DEVICE;
+		object->state++;
 	}
-	keeper_2 = OBJECT(object)->woman_in_apron_device.keeper;
-	keeper = keeper_2;
-	OBJECT(keeper)->state = 3u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
 	woman_in_apron_device_idle();
-	return keeper;
 }
 
 /* Does nothing. */
@@ -51,272 +118,177 @@ void woman_in_apron_device_idle(void)
 {
 }
 
-/* Worked by its keeper: strikes (sound 6000), harder every other time. */
-void woman_in_apron_device_strike(uint16_t object)
+/* Worked by its keeper: the device strikes with a sound, harder every other time. */
+void woman_in_apron_device_strike(struct object *object)
 {
-	uint16_t command = 0;
-	uint8_t strike_frames = 0, strike_frames_2 = 0, state = 0;
-
-	leftover_y = woman_in_apron_device_strike_box_ADDRESS;
-	vector_set_hit_box(object);
-	strike_frames = OBJECT(object)->woman_in_apron_device.strike_frames;
-	OBJECT(object)->woman_in_apron_device.strike_frames = strike_frames - 1u;
-	strike_frames_2 = OBJECT(object)->woman_in_apron_device.strike_frames;
-	if (strike_frames_2 & 1u)
-		OBJECT(object)->attack = 8u;
-	command = 0x6000u;
-	vector_queue_sound(command);
-	OBJECT(object)->animation = 0x87u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	take_hit_box(object, woman_in_apron_device_strike_box);
+	if (--object->woman_in_apron_device.strikes_left & 1)
+		object->attack = HIT_FLING;
+	queue_sound(SOUND_DOOR_OPENS);
+	object->animation = ANIMATION_RESTART | 7;
+	object->state++;
 }
 
 /* When the strike's animation ends, takes its standing hit box back. */
-void woman_in_apron_device_strike_end(uint16_t object)
+void woman_in_apron_device_strike_end(struct object *object)
 {
-	uint8_t animation_flags = 0, state = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) == 0u)
+	if (!(object->animation_flags & ANIMATION_ENDED))
 		return;
-	leftover_y = woman_in_apron_body_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->timer = 0x20u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	take_hit_box(object, woman_in_apron_device_body_box);
+	object->timer = 32;
+	object->state++;
 }
 
 /* After 32 frames, starts its reset animation. */
-void woman_in_apron_device_reset(uint16_t object)
+void woman_in_apron_device_reset(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->animation = 0x88u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->animation = ANIMATION_RESTART | 8;
+		object->state++;
 	}
 }
 
 /* When the reset ends, waits 64 frames. */
-void woman_in_apron_device_reset_end(uint16_t object)
+void woman_in_apron_device_reset_end(struct object *object)
 {
-	uint8_t animation_flags = 0, state = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
+	if (object->animation_flags & ANIMATION_ENDED)
 	{
-		OBJECT(object)->timer = 0x40u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->timer = 64;
+		object->state++;
 	}
 }
 
 /* After its rest, waits for the next hit. */
-void woman_in_apron_device_rest(uint16_t object)
+void woman_in_apron_device_rest(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
-		OBJECT(object)->state = 1u;
+	if (--object->timer == 0)
+		object->state = WOMAN_IN_APRON_DEVICE_WAIT_HIT;
 }
 
-/* Sets up the kind 87 character with its device, walking in from the right edge. */
-uint16_t woman_in_apron_start(uint16_t object)
+/* Sets up the woman in an apron with her device, walking in from the right edge. */
+void woman_in_apron_start(struct object *object)
 {
-	uint32_t carry = 0;
-	uint16_t device = 0, ignored16 = 0, ignored16_2 = 0, setup = 0;
-	uint8_t attributes = 0, state = 0;
-	uint16_t screen_x = 0, world_x = 0, home_place = 0, old_y = 0, new_y = 0;
-
-	setup = woman_in_apron_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->flags = 0x80u;
-	attributes = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes & 0xCFu) | 0x20u;
-	screen_x = OBJECT(object)->x;
-	world_x = screen_x + camera_x;
-	home_place = world_x - 0x30u;
-	OBJECT(object)->woman_in_apron.home_x = home_place;
-	leftover_y = woman_in_apron_child_ADDRESS;
-	vector_spawn_child(object, &ignored16, &device, &ignored16_2, &carry);
-	OBJECT(object)->woman_in_apron.device = device;
-	OBJECT(object)->x = 0x18Eu;
-	old_y = OBJECT(object)->y;
-	new_y = old_y - 6u;
-	OBJECT(object)->y = new_y;
-	OBJECT(object)->x_speed = -0x100;
-	OBJECT(object)->timer = 0x40u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	start_object_from_setup(object, woman_in_apron_setup);
+	object->flags = OBJECT_SHOWN;
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_2;
+	object->woman_in_apron.home_x = object->x + game.camera_x - 48;
+	struct object *child = spawn_child_object(object, woman_in_apron_child);
+	/* (she waits for there to be room for it) */
+	if (child == NULL)
+		return;
+	object->woman_in_apron.device = child;
+	object->x = 398;
+	object->y -= 6;
+	object->x_speed = -PIXELS(1);
+	object->timer = 64;
+	object->state++;
 	face_movement(object);
-	return device;
 }
 
 /* After 64 frames stops. */
-void woman_in_apron_stop(uint16_t object)
+void woman_in_apron_stop(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->timer = 0x20u;
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->animation = 0x80u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->timer = 32;
+		object->x_speed = 0;
+		object->animation = ANIMATION_RESTART;
+		object->state++;
 	}
 }
 
 /* After a random wait, walks a random way, or back towards its home. */
-void woman_in_apron_wander(uint16_t object)
+void woman_in_apron_wander(struct object *object)
 {
-	uint8_t timer = 0, blocked = 0, state = 0;
-	uint16_t x_speed = 0, screen_x = 0, world_x = 0, home_x = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer != 0)
 		return;
-	OBJECT(object)->timer = (random_number & 0x3Fu) + 0x10u;
-	blocked = OBJECT(object)->blocked;
-	if (blocked == 0u)
+	object->timer = (random_byte() & 0x3F) + 16;
+	if (object->blocked == 0)
 	{
-		OBJECT(object)->x_speed = -0x100;
-		if ((int8_t)random_number >= 0)
-		{
-			x_speed = OBJECT(object)->x_speed;
-			OBJECT(object)->x_speed = 0u - x_speed;
-		}
+		object->x_speed = -PIXELS(1);
+		if (!(random_byte() & 0x80))
+			object->x_speed = -object->x_speed;
 	}
 	else
 	{
-		screen_x = OBJECT(object)->x;
-		world_x = screen_x + camera_x;
-		home_x = OBJECT(object)->woman_in_apron.home_x;
-		if (home_x <= world_x)
-			OBJECT(object)->x_speed = -0x100;
+		uint16_t world_x = object->x + game.camera_x;
+
+		if (object->woman_in_apron.home_x <= world_x)
+			object->x_speed = -PIXELS(1);
 		else
-			OBJECT(object)->x_speed = 0x100;
+			object->x_speed = PIXELS(1);
 	}
-	OBJECT(object)->animation = 0x81u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state - 1u;
+	object->animation = ANIMATION_RESTART | 1;
+	object->state--;
 	face_movement(object);
 }
 
 /* Runs to its device. */
-uint16_t woman_in_apron_run_to_device(uint16_t object)
+void woman_in_apron_run_to_device(struct object *object)
 {
-	uint16_t device = 0;
-	uint8_t blocked = 0, state = 0;
-	uint16_t device_2 = 0, own_x = 0, device_x = 0, x_speed = 0;
-
-	OBJECT(object)->x_speed = 0x400;
-	device_2 = OBJECT(object)->woman_in_apron.device;
-	device = device_2;
-	own_x = OBJECT(object)->x;
-	device_x = OBJECT(device)->x;
-	if (device_x <= own_x)
+	object->x_speed = PIXELS(4);
+	if (object->woman_in_apron.device->x <= object->x)
 	{
-		x_speed = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed;
-		blocked = OBJECT(object)->blocked;
-		OBJECT(object)->blocked = blocked + 1u;
+		object->x_speed = -object->x_speed;
+		object->blocked++;
 	}
-	OBJECT(object)->animation = 0x81u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->animation = ANIMATION_RESTART | 1;
+	object->state++;
 	face_movement(object);
-	return device;
 }
 
-/* At the device, steps behind it and works it. */
-uint16_t woman_in_apron_reach_device(uint16_t object)
+/* At the device, steps in front of it and works it. */
+void woman_in_apron_reach_device(struct object *object)
 {
-	uint16_t device = 0;
-	uint8_t attributes = 0, state = 0;
-	uint16_t device_2 = 0, own_x = 0, device_x = 0, x_difference = 0, signed_x_difference = 0, x_distance = 0, device_3 = 0;
+	int16_t x_difference = object->x - object->woman_in_apron.device->x;
+	uint16_t x_distance = x_difference < 0 ? -x_difference : x_difference;
 
-	device_2 = OBJECT(object)->woman_in_apron.device;
-	device = device_2;
-	own_x = OBJECT(object)->x;
-	device_x = OBJECT(device)->x;
-	x_difference = own_x - device_x;
-	signed_x_difference = x_difference;
-	x_distance = signed_x_difference >> 15 ? 0u - signed_x_difference : signed_x_difference;
-	if (x_distance < 4u)
+	if (x_distance < 4)
 	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->y_speed = -0x100;
-		OBJECT(object)->timer = 8u;
-		device_3 = OBJECT(object)->woman_in_apron.device;
-		device = device_3;
-		OBJECT(device)->state = 3u;
-		OBJECT(object)->animation = 0x81u;
-		attributes = OBJECT(object)->attributes;
-		OBJECT(object)->attributes = (attributes & 0xCFu) | 0x10u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
-	}
-	return device;
-}
-
-/* Stands behind the device for 32 frames. */
-void woman_in_apron_behind_device(uint16_t object)
-{
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
-	{
-		OBJECT(object)->y_speed = 0;
-		OBJECT(object)->timer = 0x20u;
-		OBJECT(object)->animation = 0x80u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->x_speed = 0;
+		object->y_speed = -PIXELS(1);
+		object->timer = 8;
+		object->woman_in_apron.device->state = WOMAN_IN_APRON_DEVICE_STRIKE;
+		object->animation = ANIMATION_RESTART | 1;
+		object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_1;
+		object->state++;
 	}
 }
 
-/* Steps back out from behind the device. */
-void woman_in_apron_come_back(uint16_t object)
+/* After the 8 frames of that step, stands in front of the device for 32 frames. */
+void woman_in_apron_in_front_of_device(struct object *object)
 {
-	uint8_t timer = 0, attributes = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		attributes = OBJECT(object)->attributes;
-		OBJECT(object)->attributes = (attributes & 0xCFu) | 0x20u;
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->y_speed = 0x100;
-		OBJECT(object)->timer = 8u;
-		OBJECT(object)->animation = 0x81u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->y_speed = 0;
+		object->timer = 32;
+		object->animation = ANIMATION_RESTART;
+		object->state++;
 	}
 }
 
-/* Back in front of the device: wanders again. */
-void woman_in_apron_back(uint16_t object)
+/* After the wait, steps back from in front of the device. */
+void woman_in_apron_come_back(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->y_speed = 0;
-		OBJECT(object)->state = 1u;
-		OBJECT(object)->timer = 1u;
+		object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_2;
+		object->x_speed = 0;
+		object->y_speed = PIXELS(1);
+		object->timer = 8;
+		object->animation = ANIMATION_RESTART | 1;
+		object->state++;
+	}
+}
+
+/* Back at the depth she left, just behind the device: wanders again. */
+void woman_in_apron_back(struct object *object)
+{
+	if (--object->timer == 0)
+	{
+		object->y_speed = 0;
+		object->state = WOMAN_IN_APRON_STOP;
+		object->timer = 1;
 	}
 }

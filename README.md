@@ -47,9 +47,9 @@ The first time, the game takes what it needs out of your ROM set in under a seco
   go to the applications menu and to Steam, so they show up in Game Mode. `uninstall.sh` takes them out again.
 - **A launcher**: [RecompLauncher](https://recomplauncher.com) sets The Simpsons Mr. Plow Edition up for you.
 
-Only that ROM set works: MAME's other sets of the game (the 2 Players ones, the Japanese and Asian ones) have
-program ROMs of their own, which the decompilation does not cover, and the game refuses them. `simpsons.7z`, the set
-packed by 7-Zip, works too.
+That ROM set is the one the games need; `simpsons.7z`, the set packed by 7-Zip, works too. A second one is optional:
+`simpsons2pj.zip` (2 Players Japan), put beside it or dropped on the window of The Simpsons Mr. Plow Edition, lets OPTIONS >
+VERSION play by the **Japanese version's rules**. The games refuse MAME's other sets (2 Players World, Asia).
 
 ### On other devices
 
@@ -93,6 +93,12 @@ What a tool makes has the game in it: it is yours alone, never share it.
   (HOST), the others find it (JOIN), and the host's START begins ARCADE's game on all of them with the host's
   settings. The host's CREDITS line picks how it is played: ON, with OPTIONS' continues, or FREE PLAY, a START a
   continue as long as you like. Built on [arcade-lan](https://github.com/cheviman/arcade-lan); Escape or Back leaves the game.
+- **VERSION**, in OPTIONS: WORLD, or JAPAN, the game by the Japanese version's rules: the strength of its enemies and
+  bosses, a score for each enemy, points for the health left, hidden items and bombs, its bonus rounds and a longer
+  ending; still for four players and with the character choice. JAPAN needs your own `simpsons2pj.zip`, and keeps its
+  high scores and its saved state apart. In MULTIPLAYER it is the host's, and every device needs that set.
+- **VIBRATION**, in OPTIONS: the game controllers vibrate when your blows land, when you are hurt and when the
+  screen shakes.
 - **OPTIONS**: controls for four players, difficulty, lives, ARCADE's continues, demo sound, screen, video (window,
   full screen, sharp, smooth, bilinear or CRT pixels, integer scale, WIDE AUTO, 16:10, 16:9 or 20:9, VSYNC, FPS),
   volume, and SOUND: MONO, as the cabinet wires it, or STEREO, the music's channels where the program pans them. The

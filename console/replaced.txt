@@ -1,4 +1,4 @@
-# The game's functions the console build (The Simpsons) puts its own in place of (console/*.c): tools/decompile.py
+# The game's functions the console build (The Simpsons) puts its own in place of (console/*.c): tools/console_hooks.py
 # writes their definitions as CONSOLE_ORIGINAL(name), which is original_name there and the game's own elsewhere.
 attract                  # the console's front end over the attract mode: its presentation, its menus on the TV, the
                          # game started from ARCADE
@@ -9,10 +9,8 @@ gauge_draw_picture       # no coins at home: PRESS START where a player's box sh
 draw_layer_columns       # WIDE (wide.c): a whole layer drawn, what its ring holds from then
 draw_layer_columns_with_floor_map
 spawn_stage_objects      # WIDE: the spawns past the wider screen's sides
-enemy_remove_off_screen  # WIDE: the objects out, stopped and on the screen by the wider screen's sides
-remove_off_screen
-stop_beyond_screen_edge
-enemy_on_screen
+remove_off_screen        # WIDE: not what a goon still holds past the wider screen's sides (the objects' other limits are
+                         # the game's own, moved by screen_more_left and screen_more_right: game/support.h)
 enemy_wait_while_target_down    # WIDE: the enemies' moves 9 and 3 stop them past the wider screen's sides (a player's
 enemy_back_off                   # report, Sebas: "hay un enemigo ahí fijo"), not in them
 ninja_rush_leap          # WIDE: the leaping ninja bounces off the wider screen's sides, the clown on his ball hops on
@@ -20,8 +18,6 @@ clown_on_ball_hop        # in them and Krusty's balloon, knocked up, bounces off
 krusty_balloon_fly_up    # the picture's sides' sight)
 prop_leave               # WIDE: a prop taken away past its leave x less the wider screen's left side
 carried_obstacle_update  # WIDE: a fat goon's obstacle removed past the wider screen's sides, not while he holds it
-obstacle_start           # WIDE: an obstacle (stage 2's mailbox) put up and shown once in the wider screen's sight
-                         # (the players' issue 29: unseen as stage 2 begins, past the board's right side)
 cemetery_obstacle_raise_floor    # WIDE: stage 3's barrels in the wider screen's right side wait for the floor under
                                  # them (the players' issue 45: broken by themselves as the elevator stopped)
 story_actor_finish_frame # WIDE: a scene's actor taken off past the wider screen's sides, not in them (stage 1's opening:
@@ -33,6 +29,7 @@ player_run_all           # the Konami code's REPEAT CHARACTERS (same_character.c
                          # that character's kind while the players run, its team-ups' player bits back to the slots
 players_update_second_sprites    # and its second sprite (what is over its head, its balloons, what it throws)
 draw_object              # and drawn with that character's sprites (its object's set of animations)
+player_show_hit_spark    # OPTIONS > VIBRATION (rumble.c): a player's blow that lands, for his game controller
 insert_high_score        # REPEAT CHARACTERS: a slot's score goes in the high score table as the character it plays
 name_entry_draw_picture  # and its face in the name entry
 player_flash_palette     # and the box that flashes when a player is hit is his slot's, not his character's slot's

@@ -8,19 +8,17 @@
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
- *    The cabinet keeps its high score table in the work RAM alone (high_scores, 4980: ten records of 8 bytes, best
- *    first: three initials, the score in four BCD digits, the character, two bytes the game leaves 0), which its boot
- *    fills from default_high_scores (07893E, BAT HOM LIS MAR MAG INC SIM MAT FOX ...) and loses at power-off: the
- *    EEPROM holds its test pattern and the settings alone. The Simpsons keeps the table in simpsons.scores, in the
- *    folder of what the game keeps (apart from simpsons.ini: the settings are OPTIONS' and written whole whenever they
- *    change, the table is the game's own memory, as The Simpsons Arcade Game's simpsons.nv is the EEPROM's, and a broken
- *    table leaves the settings alone). The file (little endian): "SMHS", u32 the format, the table's 80 bytes as the
- *    game keeps them, u32 FNV-1a of the format and the table; a file that is not that (or a table whose scores are no
- *    BCD, whose characters are none of the four, or not best first) is not taken, and the boot's table stays.
+ *    The cabinet loses its high score table at power-off: the game starts with the factory's (game_high_scores: BAT HOM
+ *    LIS MAR MAG INC SIM MAT FOX ...). The Simpsons keeps the table in simpsons.scores, in the folder of what the game
+ *    keeps (apart from simpsons.ini: the settings are OPTIONS' and written whole whenever they change, and a broken
+ *    table leaves the settings alone). The file (little endian): "SMHS", u32 the format, the table, u32 FNV-1a of the
+ *    format and the table; a file that is not that (or a table whose scores are no BCD, whose characters are none of
+ *    the four, or not best first) is not taken, and the game's table stays. The table is as the cabinet's program has
+ *    it, which the versions until 1.0.6 took from its memory: ten records of 8 bytes, best first: three initials, the
+ *    score in four BCD digits, the character, two bytes 0. Here it is kept and compared in that form.
  *
- *    The kept table goes into the game's at the end of the first frame the program waits for in its main loop: the boot
- *    has set its table by then (boot: the queues, the table, the settings, then the loop), and nothing has read it (the
- *    console's presentation runs first). Only insert_high_score writes the table after the boot, at the name entry's
+ *    The kept table goes into the game's at the end of the first frame the game waits for in its main loop: nothing has
+ *    read it by then (the console's presentation runs first). Only insert_high_score writes the table after the boot, at the name entry's
  *    end (name_entry_save: each player who made the table, in one frame): at the end of a frame in which the game's
  *    table has changed, the kept one takes what came in, and the file is written. A save state loaded (states.c) puts
  *    the state's table in the game, perhaps an older one than kept: the kept table goes back into the game once the
@@ -31,18 +29,17 @@
 #include "console_internal.h"
 
 #include "game.h"
-#include "simpsons/frame.h"
-#include "simpsons/machine.h"
-#include "simpsons/program.h"
+#include "game/settings.h"
+#include "game/state.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #define SCORES_MAGIC        "SMHS"
 #define SCORES_FORMAT       1u
-#define ENTRIES             10u
+#define ENTRIES             HIGH_SCORES
 #define ENTRY_SIZE          8u
-#define TABLE_SIZE          (ENTRIES * ENTRY_SIZE)    /* high_scores[80] */
+#define TABLE_SIZE          (ENTRIES * ENTRY_SIZE)
 #define SCORE_AT            3u                        /* an entry's score, a big-endian word of four BCD digits */
 #define CHARACTER_AT        5u
 #define FILE_SIZE           (4u + 4u + TABLE_SIZE + 4u)
@@ -50,6 +47,7 @@
 static char g_path[1100];
 static bool g_kept_from_file;         /* the kept table is the file's */
 static bool g_restored;               /* the boot is over: the kept table is in the game, or the boot's kept */
+static bool g_lan, g_lan_over;        /* (console_scores_lan) */
 static bool g_state_loaded;           /* a save state put its table in the game: the kept one back once out of a game */
 static uint8_t g_kept[TABLE_SIZE];    /* the table as kept */
 static uint8_t g_seen[TABLE_SIZE];    /* the game's table at the last frame's end */
@@ -96,14 +94,31 @@ static bool table_valid(const uint8_t *table)
 
 static void table_of_game(uint8_t *table)
 {
-	for (unsigned offset = 0; offset < TABLE_SIZE; offset++)
-		table[offset] = *simpsons_work_ram_byte((uint16_t)(high_scores_ADDRESS + offset));
+	memset(table, 0, TABLE_SIZE);
+	for (unsigned entry = 0; entry < ENTRIES; entry++)
+	{
+		const struct high_score_record *score = &game_high_scores[entry];
+		uint8_t *record = &table[entry * ENTRY_SIZE];
+
+		memcpy(record, score->initials, sizeof(score->initials));
+		record[SCORE_AT] = (uint8_t)(score->score / 1000u % 10u << 4 | score->score / 100u % 10u);
+		record[SCORE_AT + 1u] = (uint8_t)(score->score / 10u % 10u << 4 | score->score % 10u);
+		record[CHARACTER_AT] = score->icon;
+	}
 }
 
 static void into_game(const uint8_t *table)
 {
-	for (unsigned offset = 0; offset < TABLE_SIZE; offset++)
-		*simpsons_work_ram_byte((uint16_t)(high_scores_ADDRESS + offset)) = table[offset];
+	for (unsigned entry = 0; entry < ENTRIES; entry++)
+	{
+		struct high_score_record *score = &game_high_scores[entry];
+		const uint8_t *record = &table[entry * ENTRY_SIZE];
+
+		memcpy(score->initials, record, sizeof(score->initials));
+		score->score = (uint16_t)((record[SCORE_AT] >> 4) * 1000u + (record[SCORE_AT] & 0x0Fu) * 100u
+			+ (record[SCORE_AT + 1u] >> 4) * 10u + (record[SCORE_AT + 1u] & 0x0Fu));
+		score->icon = record[CHARACTER_AT];
+	}
 }
 
 static void write_file(void)
@@ -130,7 +145,7 @@ void console_scores_open(const char *path)
 	size_t got;
 
 	g_path[0] = 0;
-	g_kept_from_file = g_restored = g_state_loaded = false;
+	g_kept_from_file = g_restored = g_state_loaded = g_lan = g_lan_over = false;
 	if (!path || !path[0])
 		return;
 	snprintf(g_path, sizeof(g_path), "%s", path);
@@ -186,8 +201,6 @@ void console_scores_state_loaded(void)
 
 /* A LAN game (lan.c): the boot's table on every device of it (the board reset), none of a device's own, nothing of
    it kept; once it is over and out of a game, the kept table in the game again */
-static bool g_lan, g_lan_over;
-
 void console_scores_lan(bool playing)
 {
 	if (playing)
@@ -207,7 +220,7 @@ void console_scores_frame(void)
 		return;
 	if (g_lan_over)
 	{
-		if (game_mode == GAME_MODE_GAME || program_waiting_at() != SIMPSONS_FRAME_WAIT)
+		if (game.game_mode == GAME_MODE_GAME || !game_state_possible())
 			return;
 		if (g_restored)
 		{
@@ -219,8 +232,8 @@ void console_scores_frame(void)
 	}
 	if (!g_restored)
 	{
-		if (program_waiting_at() != SIMPSONS_FRAME_WAIT)
-			return;    /* (the boot: its table to come) */
+		if (!game_state_possible())
+			return;    /* (the game's start) */
 		if (g_kept_from_file)
 			into_game(g_kept);
 		else
@@ -251,7 +264,7 @@ void console_scores_frame(void)
 		memcpy(g_seen, table, TABLE_SIZE);
 		write_file();
 	}
-	if (g_state_loaded && game_mode != GAME_MODE_GAME)
+	if (g_state_loaded && game.game_mode != GAME_MODE_GAME)
 	{
 		into_game(g_kept);
 		memcpy(g_seen, g_kept, TABLE_SIZE);

@@ -3,291 +3,247 @@
  *    Description: stage 5's gorge: the falling boulders and the rocks
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Sets a boulder up, hidden: whether it bounces away, its floor height and its wait, by its spawn's
-   state. */
-uint16_t boulder_start(uint16_t object)
+/* Runs a rock of stage 5's gorge that breaks when hit. */
+void gorge_rock_update(struct object *object, uint8_t state)
 {
-	uint32_t negative = 0;
-	uint8_t cell = 0, drop_number = 0;
-	uint16_t boulder_drop = 0, floor_cell = 0, setup = 0;
-	uint8_t parameter = 0, wait = 0, state = 0;
-	uint16_t bounces = 0;
-
-	setup = boulder_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->flags = 4u;
-	OBJECT(object)->shadow_player = 0x40u;
-	parameter = OBJECT(object)->parameter;
-	drop_number = parameter;
-	OBJECT(object)->boulder.wait_count = drop_number;
-	boulder_drop = boulder_drops_ADDRESS + (int8_t)(((uint32_t)drop_number << 1) << 1);
-	bounces = (((uint32_t)BOULDER_DROP(boulder_drop)->bounces << 8u) | BOULDER_DROP(boulder_drop)->floor);
-	OBJECT(object)->parameter = bounces >> 8;
-	OBJECT(object)->floor_z = (OBJECT(object)->floor_z & 0xFF00u) | (bounces & 0xFFu);
-	wait = BOULDER_DROP(boulder_drop)->wait;
-	OBJECT(object)->timer = wait;
-	OBJECT(object)->zoom_x = 0x40u;
-	OBJECT(object)->zoom_y = 0x40u;
-	floor_cell = 0u;
-	vector_floor_at_offset(object, &floor_cell, &negative);
-	cell = (uint8_t)(floor_cell >> 8);
-	if ((int8_t)cell >= 0)
-		OBJECT(object)->floor_z = (OBJECT(object)->floor_z & 0xFF00u) | ((((cell & 0xFu) << 1) << 1) << 1 & 0xFFu);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return boulder_drop;
+	switch (state)
+	{
+	case GORGE_ROCK_START:
+		gorge_rock_start(object);
+		break;
+	case GORGE_ROCK_WAIT_HIT:
+		gorge_rock_wait_hit(object);
+		break;
+	case GORGE_ROCK_BREAK_END:
+		gorge_rock_break_end(object);
+		break;
+	}
+	remove_off_screen(object, false);
 }
 
-/* Waits, showing the boulder 16 frames before it falls; a boulder with state bit 7 falls in front. */
-void boulder_wait(uint16_t object)
+/* Runs a boulder of stage 5's gorge that falls and bounces through the stage. */
+void boulder_update(struct object *object, uint8_t state)
 {
-	uint8_t timer = 0, wait_count = 0, timer_2 = 0, wait_count_2 = 0, attributes = 0, state = 0, attributes_2 = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	switch (state)
 	{
-		wait_count = OBJECT(object)->boulder.wait_count;
-		if ((int8_t)wait_count >= 0)
+	case BOULDER_START:
+		boulder_start(object);
+		break;
+	case BOULDER_WAIT:
+		boulder_wait(object);
+		break;
+	case BOULDER_FALL:
+		boulder_fall(object);
+		break;
+	case BOULDER_BOUNCE:
+		boulder_bounce(object);
+		break;
+	case BOULDER_FALL_AWAY:
+		boulder_fall_away(object);
+		break;
+	}
+	remove_off_screen(object, false);
+}
+
+/* Sets a boulder up, hidden: whether it bounces toward the front, its floor height and its wait, by its
+   spawn's state. */
+void boulder_start(struct object *object)
+{
+	start_object_from_setup(object, boulder_setup);
+	object->flags = OBJECT_HIDDEN;
+	object->shadow_player = OF_NO_PLAYER;
+	object->boulder.wait_count = object->parameter;
+	const struct boulder_drop *boulder_drop = &boulder_drops[object->parameter];
+	object->parameter = boulder_drop->bounces;
+	object->floor_z = boulder_drop->floor;
+	object->timer = boulder_drop->wait;
+	object->zoom_x = NORMAL_SIZE;
+	object->zoom_y = NORMAL_SIZE;
+	uint8_t cell = floor_at_offset(object, 0);
+	if (!(cell & 0x80))
+		object->floor_z = FLOOR_HEIGHT(cell);
+	object->state++;
+}
+
+/* Waits, showing the boulder 16 frames before it falls; one with 128 added to its parameter is not shown
+   early and falls past the floor, drawn further back. */
+void boulder_wait(struct object *object)
+{
+	if (--object->timer != 0)
+	{
+		if (object->boulder.wait_count >= 0 && object->timer == 16)
 		{
-			timer_2 = OBJECT(object)->timer;
-			if (timer_2 == 0x10u)
-			{
-				OBJECT(object)->flags = 0x88u;
-				OBJECT(object)->animation_flags = 0x80u;
-			}
+			object->flags = OBJECT_SHOWN | OBJECT_IN_AIR;
+			object->animation_flags = ANIMATION_DRAW_NOW;
 		}
 		return;
 	}
-	wait_count_2 = OBJECT(object)->boulder.wait_count;
-	if ((int8_t)wait_count_2 >= 0)
+	if (object->boulder.wait_count >= 0)
 	{
-		OBJECT(object)->timer = 0x60u;
-		attributes = OBJECT(object)->attributes;
-		OBJECT(object)->attributes = (attributes & 0xCFu) | 0x10u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->timer = 96;
+		object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_1;
+		object->state++;
 		return;
 	}
-	OBJECT(object)->timer = 0x60u;
-	attributes_2 = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes_2 & 0xCFu) | 0x20u;
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->state = 4u;
+	object->timer = 96;
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_2;
+	object->flags = OBJECT_SHOWN;
+	object->state = BOULDER_FALL_AWAY;
 }
 
-/* Falls; on landing (sound 6500) bounces, far into the distance or a little. */
-void boulder_fall(uint16_t object)
+/* The boulder falls; on landing, with a sound, it bounces toward the front, far or a little, by its
+   parameter. */
+void boulder_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t command = 0;
-	uint8_t state = 0, parameter = 0;
-	uint16_t z_speed = 0;
-
-	z_speed = OBJECT(object)->z_speed;
-	OBJECT(object)->z_speed = z_speed - 0x30u;
-	landed = vector_check_landing(object);
-	if (landed == 0u)
+	object->z_speed -= PIXELS(3) / 16;
+	if (!land_if_falling(object))
 	{
 		boulder_hurt(object);
 		return;
 	}
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	command = 0x6500u;
-	vector_queue_sound(command);
-	parameter = OBJECT(object)->parameter;
-	if (parameter == 0u)
+	object->state++;
+	queue_sound(SOUND_CRASH);
+	if (object->parameter == 0)
 	{
-		OBJECT(object)->flags = 0xC0u;
-		OBJECT(object)->y_speed = -0x80;
-		OBJECT(object)->z_speed = 0x200;
-		boulder_hurt(object);
-		return;
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+		object->y_speed = -PIXELS(1) / 2;
+		object->z_speed = PIXELS(2);
 	}
-	OBJECT(object)->y_speed = -0x300;
-	OBJECT(object)->z_speed = 0x400;
-	OBJECT(object)->flags = 0xD8u;
+	else
+	{
+		object->y_speed = -PIXELS(3);
+		object->z_speed = PIXELS(4);
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE | OBJECT_ZOOMED | OBJECT_IN_AIR;
+	}
 	boulder_hurt(object);
 }
 
 /* Hurts the players and the enemies it touches on alternate frames. */
-void boulder_hurt(uint16_t object)
+void boulder_hurt(struct object *object)
 {
-	if (((uint8_t)frame_count & 1u) == 0u)
+	if (!(game.frame_count & 1))
 	{
-		OBJECT(object)->flags |= 0x40u;
-		OBJECT(object)->attack = 0xAu;
+		object->flags |= OBJECT_HITTABLE;
+		object->attack = HIT_KNOCK_UP;
 		return;
 	}
-	OBJECT(object)->flags &= 0xBFu;
-	OBJECT(object)->attack = 0x14u;
+	object->flags &= ~OBJECT_HITTABLE;
+	object->attack = HIT_KNOCK_BACK;
 	check_hits_with_enemies(object);
 }
 
-/* Bounces along (shrinking into the distance for one that bounces away) until it falls off the floor. */
-void boulder_bounce(uint16_t object)
+/* Bounces along (one that bounces far grows as it comes toward the front) until it falls off the floor. */
+void boulder_bounce(struct object *object)
 {
-	uint32_t negative = 0, landed = 0;
-	uint8_t cell = 0, new_zoom_x = 0, new_zoom_y = 0, z_speed_high = 0;
-	uint16_t command = 0, floor_cell = 0;
-	uint8_t parameter = 0, timer = 0;
-	uint16_t zoom_x = 0, smaller_zoom = 0, boulder_y = 0, z_speed = 0, dropping_z_speed = 0, kept_z_speed = 0, z_speed_2 = 0, next_z_speed = 0;
-	uint32_t zoom_x_halfword = 0;
-
-	OBJECT(object)->flags = 0u;
-	parameter = OBJECT(object)->parameter;
-	if (parameter != 0u)
+	object->flags = OBJECT_FREE;
+	if (object->parameter != 0)
 	{
-		OBJECT(object)->flags = 0x10u;
-		zoom_x = (((uint32_t)OBJECT(object)->zoom_x << 8u) | OBJECT(object)->zoom_y);
-		smaller_zoom = zoom_x - 0x101u;
-		new_zoom_y = (uint8_t)smaller_zoom;
-		new_zoom_x = (uint8_t)(smaller_zoom >> 8);
-		if ((uint16_t)(((uint32_t)new_zoom_x << 8) | (new_zoom_y & 0xFFu)) >= 0x2020u)
+		object->flags = OBJECT_ZOOMED;
+		uint8_t smaller_zoom = object->zoom_x - 1;
+		if (smaller_zoom >= NORMAL_SIZE / 2)
 		{
-			zoom_x_halfword = ((uint32_t)new_zoom_x << 8) | (new_zoom_y & 0xFFu);
-			OBJECT(object)->zoom_x = (uint8_t)(zoom_x_halfword >> 8u);
-			OBJECT(object)->zoom_y = (uint8_t)zoom_x_halfword;
+			object->zoom_x = smaller_zoom;
+			object->zoom_y = smaller_zoom;
 		}
 	}
-	floor_cell = 0u;
-	vector_floor_at_offset(object, &floor_cell, &negative);
-	cell = (uint8_t)(floor_cell >> 8);
-	if ((int8_t)cell < 0)
+	uint8_t cell = floor_at_offset(object, 0);
+	if (cell & 0x80)
 	{
-		boulder_y = OBJECT(object)->y;
-		if (boulder_y < 0x40u)
-			OBJECT(object)->y_speed = 0;
-		OBJECT(object)->floor_z &= 0xFF00u;
-		OBJECT(object)->flags |= 0x80u;
-		timer = OBJECT(object)->timer;
-		OBJECT(object)->timer = timer - 1u;
-		if (timer != 1u)
+		if (object->y >= 0 && object->y < 64)
+			object->y_speed = 0;
+		object->floor_z = 0;
+		object->flags |= OBJECT_SHOWN;
+		if (--object->timer != 0)
 		{
-			z_speed = OBJECT(object)->z_speed;
-			dropping_z_speed = z_speed - 0x20u;
-			z_speed_high = (uint8_t)(dropping_z_speed >> 8);
-			kept_z_speed = ((uint32_t)z_speed_high << 8) | (dropping_z_speed & 0xFFu);
-			OBJECT(object)->z_speed = kept_z_speed;
-			if ((int16_t)kept_z_speed >= 0 || z_speed_high >= 0xFCu)
+			int16_t dropping_z_speed = object->z_speed - PIXELS(1) / 8;
+
+			object->z_speed = dropping_z_speed;
+			if (dropping_z_speed >= -PIXELS(4))
 				return;
-			OBJECT(object)->z_speed = (OBJECT(object)->z_speed & 0xFFu) | 0xFC00u;
+			object->z_speed = -PIXELS(4) + PART_OF_PIXEL(object->z_speed);
 			return;
 		}
-		command = 0x6500u;
-		vector_queue_sound(command);
-		OBJECT(object)->flags = 0u;
+		queue_sound(SOUND_CRASH);
+		object->flags = OBJECT_FREE;
 		return;
 	}
-	OBJECT(object)->floor_z = (OBJECT(object)->floor_z & 0xFF00u) | ((((cell & 0xFu) << 1) << 1) << 1 & 0xFFu);
-	OBJECT(object)->flags |= 0xC8u;
-	z_speed_2 = OBJECT(object)->z_speed;
-	next_z_speed = z_speed_2 - 0x20u;
-	OBJECT(object)->z_speed = next_z_speed;
-	landed = vector_check_landing(object);
-	if (landed == 0u)
+	object->floor_z = FLOOR_HEIGHT(cell);
+	object->flags |= OBJECT_SHOWN | OBJECT_HITTABLE | OBJECT_IN_AIR;
+	object->z_speed -= PIXELS(1) / 8;
+	if (land_if_falling(object))
 	{
-		boulder_hurt(object);
-		return;
+		queue_sound(SOUND_CRASH);
+		object->y_speed = -PIXELS(1);
+		object->z_speed = PIXELS(2);
 	}
-	command = 0x6500u;
-	vector_queue_sound(command);
-	OBJECT(object)->y_speed = -0x100;
-	OBJECT(object)->z_speed = 0x200;
 	boulder_hurt(object);
 }
 
-/* Falls past the floor growing bigger, as if towards the screen, and goes away with sound 6500. */
-void boulder_fall_in_front(uint16_t object)
+/* The boulder falls past the floor, shrinking to half its size as it goes down, and goes away with a
+   sound. */
+void boulder_fall_away(struct object *object)
 {
-	uint16_t command = 0, height = 0, z_speed = 0, zoom_x = 0;
-	uint8_t timer = 0, timer_2 = 0;
-	uint16_t z = 0, zoom_x_2 = 0, z_speed_2 = 0;
-
-	z = OBJECT(object)->z;
-	height = z;
-	if ((int16_t)z < 0 && height < 0xFF80u)
+	if (object->z < -128)
 	{
-		command = 0x6500u;
-		vector_queue_sound(command);
-		OBJECT(object)->flags = 0u;
+		queue_sound(SOUND_CRASH);
+		object->flags = OBJECT_FREE;
 		return;
 	}
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	timer_2 = OBJECT(object)->timer;
-	if ((uint16_t)((uint32_t)timer_2 << 8) >> 8 < 0x20u)
+	if (--object->timer < 32)
 	{
-		OBJECT(object)->flags = 0x90u;
-		zoom_x_2 = (((uint32_t)OBJECT(object)->zoom_x << 8u) | OBJECT(object)->zoom_y);
-		zoom_x = zoom_x_2 + 0x202u;
-		if (zoom_x < 0x8080u)
+		object->flags = OBJECT_SHOWN | OBJECT_ZOOMED;
+		uint8_t zoom = object->zoom_x + 2;
+		if (zoom < NORMAL_SIZE * 2)
 		{
-			OBJECT(object)->zoom_x = (uint8_t)(zoom_x >> 8u);
-			OBJECT(object)->zoom_y = (uint8_t)zoom_x;
+			object->zoom_x = zoom;
+			object->zoom_y = zoom;
 		}
 	}
-	z_speed_2 = OBJECT(object)->z_speed;
-	z_speed = z_speed_2 - 0x20u;
-	OBJECT(object)->z_speed = z_speed;
-	if ((int16_t)z_speed >= 0 || z_speed >> 8 >= 0xFCu)
+	int16_t z_speed = object->z_speed - PIXELS(1) / 8;
+	object->z_speed = z_speed;
+	if (z_speed >= -PIXELS(4))
 		return;
-	OBJECT(object)->z_speed = (OBJECT(object)->z_speed & 0xFFu) | 0xFC00u;
+	object->z_speed = -PIXELS(4) + PART_OF_PIXEL(object->z_speed);
 }
 
-/* Sets a rock up; the first also sets the four players' field 44 to 97. */
-uint16_t gorge_rock_start(uint16_t object)
+/* Sets a rock up; the first rock also gives each of the four players a new pose animation. */
+void gorge_rock_start(struct object *object)
 {
-	uint16_t setup = 0;
-	uint8_t parameter = 0, attributes = 0, state = 0;
-
-	setup = gorge_rock_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	parameter = OBJECT(object)->parameter;
-	if (parameter == 0u)
+	start_object_from_setup(object, gorge_rock_setup);
+	if (object->parameter == 0)
 	{
-		OBJECT(OBJECT_ADDRESS(0))->player.pose_animation = 0x97u;
-		OBJECT(OBJECT_ADDRESS(2))->player.pose_animation = 0x97u;
-		OBJECT(OBJECT_ADDRESS(4))->player.pose_animation = 0x97u;
-		OBJECT(OBJECT_ADDRESS(6))->player.pose_animation = 0x97u;
+		game.objects[0].player.pose_animation = ANIMATION_RESTART | 23;
+		game.objects[2].player.pose_animation = ANIMATION_RESTART | 23;
+		game.objects[4].player.pose_animation = ANIMATION_RESTART | 23;
+		game.objects[6].player.pose_animation = ANIMATION_RESTART | 23;
 	}
-	attributes = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes & 0xCFu) | 0x10u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return setup;
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_1;
+	object->state++;
 }
 
 /* Waits until something hits the rock, then starts its breaking animation. */
-void gorge_rock_wait_hit(uint16_t object)
+void gorge_rock_wait_hit(struct object *object)
 {
-	uint8_t state = 0;
-
-	if ((OBJECT(object)->flags & 0x20u) != 0u)
+	if (object->flags & OBJECT_WAS_HIT)
 	{
-		OBJECT(object)->flags = 0x80u;
-		OBJECT(object)->animation = 0x81u;
-		OBJECT(object)->timer = 0x40u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->flags = OBJECT_SHOWN;
+		object->animation = ANIMATION_RESTART | 1;
+		object->timer = 64;
+		object->state++;
 	}
 }
 
 /* Takes the rock away when its breaking animation ends. */
-void gorge_rock_break_end(uint16_t object)
+void gorge_rock_break_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }

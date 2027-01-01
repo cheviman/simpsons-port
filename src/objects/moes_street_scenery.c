@@ -1,119 +1,124 @@
 /**
  *    Name:        objects/moes_street_scenery.c
- *    Description: stage 4's kind 10 scenery: what rises at the end and what comes down
+ *    Description: stage 4's scenery of Moe's street: what rises at the end and what comes down
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Sets up the kind 10 scenery that will rise, behind the players. */
-uint16_t moes_street_scenery_riser_start(uint16_t object)
+/* Runs the scenery of stage 4 that comes down and rewrites the floor under it. */
+void moes_street_scenery_dropper_update(struct object *object, uint8_t state)
 {
-	uint16_t setup = 0;
-	uint8_t animation_flags = 0, parameter = 0, animation = 0, attributes = 0, state = 0;
-	uint16_t old_x = 0, new_x = 0;
-
-	setup = moes_street_scenery_riser_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	old_x = OBJECT(object)->x;
-	new_x = old_x + 0x10u;
-	OBJECT(object)->x = new_x;
-	animation_flags = OBJECT(object)->animation_flags;
-	OBJECT(object)->animation_flags = animation_flags | 0x80u;
-	parameter = OBJECT(object)->parameter;
-	if (parameter != 0u)
+	switch (state)
 	{
-		animation = OBJECT(object)->animation;
-		OBJECT(object)->animation = (animation + 1u) | 0x80u;
+	case MOES_STREET_SCENERY_DROPPER_START:
+		moes_street_scenery_dropper_start(object);
+		return;
+	case MOES_STREET_SCENERY_DROPPER_WAIT:
+		moes_street_scenery_dropper_wait(object);
+		return;
+	case MOES_STREET_SCENERY_DROPPER_COME_DOWN:
+		moes_street_scenery_dropper_come_down(object);
+		return;
+	case MOES_STREET_SCENERY_DROPPER_LAND:
+		moes_street_scenery_dropper_land(object);
+		return;
+	case MOES_STREET_SCENERY_DROPPER_IDLE:
+		moes_street_scenery_dropper_idle();
+		return;
 	}
-	OBJECT(object)->flags = 0x80u;
-	attributes = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes & 0xCFu) | 0x20u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return setup;
+	unreachable();
 }
 
-/* Waits until the stage's boss is beaten, then starts rising (sound 1500 for the second one). */
-void moes_street_scenery_riser_wait_boss(uint16_t object)
+/* Runs the scenery of stage 4 that rises away once the boss is beaten. */
+void moes_street_scenery_riser_update(struct object *object, uint8_t state)
 {
-	uint16_t command = 0;
-	uint8_t parameter = 0, state = 0;
-
-	if (boss_beaten == 0u)
-		return;
-	parameter = OBJECT(object)->parameter;
-	if (parameter != 0u)
+	switch (state)
 	{
-		command = 0x1500u;
-		vector_queue_sound(command);
+	case MOES_STREET_SCENERY_RISER_START:
+		moes_street_scenery_riser_start(object);
+		return;
+	case MOES_STREET_SCENERY_RISER_WAIT_BOSS:
+		moes_street_scenery_riser_wait_boss(object);
+		return;
+	case MOES_STREET_SCENERY_RISER_RISE_SLOWLY:
+		moes_street_scenery_riser_rise_slowly(object);
+		return;
+	case MOES_STREET_SCENERY_RISER_RISE_FASTER:
+		moes_street_scenery_riser_rise_faster(object);
+		return;
+	case MOES_STREET_SCENERY_RISER_STOP:
+		moes_street_scenery_riser_stop(object);
+		return;
+	case MOES_STREET_SCENERY_RISER_IDLE:
+		moes_street_scenery_riser_idle();
+		return;
 	}
-	OBJECT(object)->z_speed = 0x40;
-	OBJECT(object)->timer = 4u;
-	OBJECT(object)->moes_street_scenery_riser.rise_steps = 8u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	unreachable();
+}
+
+/* Sets up the scenery that will rise, behind the players. */
+void moes_street_scenery_riser_start(struct object *object)
+{
+	start_object_from_setup(object, moes_street_scenery_riser_setup);
+	object->x += 16;
+	object->animation_flags |= ANIMATION_DRAW_NOW;
+	if (object->parameter != 0)
+		object->animation = (object->animation + 1) | ANIMATION_RESTART;
+	object->flags = OBJECT_SHOWN;
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_2;
+	object->state++;
+}
+
+/* Waits until the stage's boss is beaten, then starts rising (with a sound for the second one). */
+void moes_street_scenery_riser_wait_boss(struct object *object)
+{
+	if (!game.boss_beaten)
+		return;
+	if (object->parameter != 0)
+		queue_sound(SOUND_SCENERY_RISES);
+	object->z_speed = PIXELS(1) / 4;
+	object->timer = 4;
+	object->moes_street_scenery_riser.rise_steps = 8;
+	object->state++;
 }
 
 /* Rises slowly for 32 frames. */
-void moes_street_scenery_riser_rise_slowly(uint16_t object)
+void moes_street_scenery_riser_rise_slowly(struct object *object)
 {
-	uint8_t timer = 0, rise_steps = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->timer = 4u;
-		rise_steps = OBJECT(object)->moes_street_scenery_riser.rise_steps;
-		OBJECT(object)->moes_street_scenery_riser.rise_steps = rise_steps - 1u;
-		if (rise_steps == 1u)
+		object->timer = 4;
+		if (--object->moes_street_scenery_riser.rise_steps == 0)
 		{
-			OBJECT(object)->timer = 0x40u;
-			OBJECT(object)->z_speed = 0x40;
-			state = OBJECT(object)->state;
-			OBJECT(object)->state = state + 1u;
+			object->timer = 64;
+			object->z_speed = PIXELS(1) / 4;
+			object->state++;
 		}
 	}
 }
 
 /* Rises faster and faster for 64 frames. */
-void moes_street_scenery_riser_rise_faster(uint16_t object)
+void moes_street_scenery_riser_rise_faster(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-	uint16_t z_speed = 0;
-
-	z_speed = OBJECT(object)->z_speed;
-	OBJECT(object)->z_speed = z_speed + 4u;
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
-	{
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
-	}
+	object->z_speed += PIXELS(1) / 64;
+	if (--object->timer == 0)
+		object->state++;
 }
 
 /* Stops rising once high enough. */
-void moes_street_scenery_riser_stop(uint16_t object)
+void moes_street_scenery_riser_stop(struct object *object)
 {
-	uint8_t state = 0;
-	uint16_t z = 0;
-
-	z = OBJECT(object)->z;
-	if (z < 0x80u)
+	if (object->z < 0 || object->z >= 128)
 	{
-		moes_street_scenery_riser_idle();
-		return;
+		object->z_speed = 0;
+		object->state++;
 	}
-	OBJECT(object)->z_speed = 0;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
 	moes_street_scenery_riser_idle();
 }
 
@@ -122,106 +127,62 @@ void moes_street_scenery_riser_idle(void)
 {
 }
 
-/* Sets up the kind 10 scenery that comes down, taking the floor map's row and column under it. */
-uint16_t moes_street_scenery_dropper_start(uint16_t object)
+/* Sets up the scenery that comes down, taking the floor map's row and column under it. */
+void moes_street_scenery_dropper_start(struct object *object)
 {
-	uint8_t floor_cell_2 = 0, floor_place_low = 0;
-	uint16_t floor_cell = 0, floor_start = 0;
-	uint16_t floor_place = 0;
-	uint8_t animation_flags = 0, parameter = 0, animation = 0, attributes = 0, state = 0;
-	uint16_t old_x = 0, new_x = 0;
-
-	floor_start = moes_street_scenery_dropper_setup_ADDRESS;
-	vector_object_setup(object, floor_start);
-	OBJECT(object)->flags = 0x80u;
-	old_x = OBJECT(object)->x;
-	new_x = old_x + 0x10u;
-	OBJECT(object)->x = new_x;
-	animation_flags = OBJECT(object)->animation_flags;
-	OBJECT(object)->animation_flags = animation_flags | 0x80u;
-	parameter = OBJECT(object)->parameter;
-	if (parameter == 0u)
+	start_object_from_setup(object, moes_street_scenery_dropper_setup);
+	object->flags = OBJECT_SHOWN;
+	object->x += 16;
+	object->animation_flags |= ANIMATION_DRAW_NOW;
+	if (object->parameter == 0)
 	{
-		animation = OBJECT(object)->animation;
-		OBJECT(object)->animation = (animation - 1u) | 0x80u;
-		floor_cell_under(object, &floor_start, &floor_cell);
-		floor_cell_2 = (uint8_t)(floor_cell >> 8);
-		OBJECT(object)->moes_street_scenery_dropper.floor_start = floor_start;
-		OBJECT(object)->moes_street_scenery_dropper.floor_cell = floor_cell_2;
-		floor_place = floor_start;
-		floor_place_low = (uint8_t)floor_place;
-		scenery_floor_column = floor_place_low;
-		OBJECT(object)->moes_street_scenery_dropper.floor_row = ((uint32_t)(floor_place >> 8) << 8) | (floor_place_low & 0xC0u);
+		object->animation = (object->animation - 1) | ANIMATION_RESTART;
+		uint8_t row = floor_cell_under(object);
+		object->moes_street_scenery_dropper.floor_start = game.floor_cell_column;
+		object->moes_street_scenery_dropper.floor_row = row;
 	}
-	OBJECT(object)->floor_z = 0u;
-	attributes = OBJECT(object)->attributes;
-	OBJECT(object)->attributes = (attributes & 0xCFu) | 0x20u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return floor_start;
+	object->floor_z = 0;
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | OBJECT_PRIORITY_2;
+	object->state++;
 }
 
-/* Waits until direct page 92 is clear, then 32 frames more. */
-void moes_street_scenery_dropper_wait(uint16_t object)
+/* Waits until the stage no longer scrolls on, then 32 frames more. */
+void moes_street_scenery_dropper_wait(struct object *object)
 {
-	uint8_t state = 0;
-
-	if (stage_scrolls_on == 0u)
+	if (!game.stage_scrolls_on)
 	{
-		OBJECT(object)->timer = 0x20u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->timer = 32;
+		object->state++;
 	}
 }
 
-/* Starts coming down for 64 frames (sound 1300 for the first). */
-void moes_street_scenery_dropper_come_down(uint16_t object)
+/* After its wait, starts coming down for 64 frames, with a sound for the first. */
+void moes_street_scenery_dropper_come_down(struct object *object)
 {
-	uint16_t command = 0;
-	uint8_t timer = 0, parameter = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer != 0)
 		return;
-	parameter = OBJECT(object)->parameter;
-	if (parameter == 0u)
-	{
-		command = 0x1300u;
-		vector_queue_sound(command);
-	}
-	OBJECT(object)->timer = 0x40u;
-	OBJECT(object)->z_speed = -0x80;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	if (object->parameter == 0)
+		queue_sound(SOUND_MACHINE_MOVES);
+	object->timer = 64;
+	object->z_speed = -PIXELS(1) / 2;
+	object->state++;
 }
 
-/* Stops when down; the first counts itself in 184A and rewrites the floor. */
-uint16_t moes_street_scenery_dropper_land(uint16_t object, uint16_t states)
+/* Stops when down; the first counts itself in object_group_count and rewrites the floor. */
+void moes_street_scenery_dropper_land(struct object *object)
 {
-	uint8_t timer = 0, parameter = 0, animation_flags = 0, droppers_down = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer == 0)
 	{
-		moes_street_scenery_dropper_idle();
-		return states;
+		object->z_speed = 0;
+		if (object->parameter == 0)
+		{
+			object->animation_flags |= ANIMATION_DRAW_NOW;
+			game.object_group_count++;
+			moes_street_scenery_dropper_write_floor(object);
+		}
+		object->state++;
 	}
-	OBJECT(object)->z_speed = 0;
-	parameter = OBJECT(object)->parameter;
-	if (parameter == 0u)
-	{
-		animation_flags = OBJECT(object)->animation_flags;
-		OBJECT(object)->animation_flags = animation_flags | 0x80u;
-		droppers_down = io_read8(object_group_count);
-		io_write8(object_group_count, droppers_down + 1u);
-		states = moes_street_scenery_dropper_write_floor(object);
-	}
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
 	moes_street_scenery_dropper_idle();
-	return states;
 }
 
 /* Does nothing once down. */
@@ -229,51 +190,25 @@ void moes_street_scenery_dropper_idle(void)
 {
 }
 
-/* Rewrites 32 columns of the floor map from its place, six cells each, the last columns as edges. */
-uint16_t moes_street_scenery_dropper_write_floor(uint16_t object)
+/* Rewrites 32 columns of the floor map from its place, six cells each, the first two columns as edges. */
+void moes_street_scenery_dropper_write_floor(struct object *object)
 {
-	uint8_t control = 0, floor_column = 0;
-	uint16_t column = 0, floor_place = 0;
-	uint8_t start_place_low = 0;
-	uint8_t row = 0, row_2 = 0, row_3 = 0, row_4 = 0, row_5 = 0, columns_to_write = 0;
-	uint16_t floor_start = 0, floor_row = 0;
-
-	control = board_control | 2u;
-	board_control = control;
-	io_write8(board_control_register, control);
-	floor_columns_left = 0x20u;
-	floor_start = OBJECT(object)->moes_street_scenery_dropper.floor_start;
-	start_place_low = floor_start;
-	floor_column = start_place_low;
-	OBJECT(object)->moes_street_scenery_dropper.floor_column = floor_column;
-	floor_column -= 5u;
-	do
+	uint8_t floor_column = object->moes_street_scenery_dropper.floor_start - 5;
+	uint8_t row = object->moes_street_scenery_dropper.floor_row;
+	for (uint8_t floor_columns_left = 32; floor_columns_left != 0; floor_columns_left--)
 	{
-		if (moes_street_scenery_floor_edge_flags[(int8_t)floor_columns_left] != 0u)
-			column = moes_street_scenery_edge_floor_cells_ADDRESS;
+		const struct floor_column *column;
+
+		if (moes_street_scenery_floor_edge_flags[floor_columns_left] != 0)
+			column = moes_street_scenery_edge_floor_cells;
 		else
-			column = moes_street_scenery_floor_cells_ADDRESS;
-		floor_row = OBJECT(object)->moes_street_scenery_dropper.floor_row;
-		floor_column &= 0x3Fu;
-		floor_place = floor_row + floor_column;
-		mem_write8(floor_place, FLOOR_COLUMN(column)->row_0);
-		row = FLOOR_COLUMN(column)->row_1;
-		mem_write8(floor_place + 0x40u, row);
-		row_2 = FLOOR_COLUMN(column)->row_2;
-		mem_write8(floor_place + 0x80u, row_2);
-		row_3 = FLOOR_COLUMN(column)->row_3;
-		mem_write8(floor_place + 0xC0u, row_3);
-		row_4 = FLOOR_COLUMN(column)->row_4;
-		mem_write8(floor_place + 0x100u, row_4);
-		row_5 = FLOOR_COLUMN(column)->row_5;
-		mem_write8(floor_place + 0x140u, row_5);
+			column = moes_street_scenery_floor_cells;
+		FLOOR_CELL_AT(floor_column, row) = column->row_0;
+		FLOOR_CELL_AT(floor_column, row + 1) = column->row_1;
+		FLOOR_CELL_AT(floor_column, row + 2) = column->row_2;
+		FLOOR_CELL_AT(floor_column, row + 3) = column->row_3;
+		FLOOR_CELL_AT(floor_column, row + 4) = column->row_4;
+		FLOOR_CELL_AT(floor_column, row + 5) = column->row_5;
 		floor_column++;
-		columns_to_write = floor_columns_left;
-		floor_columns_left = columns_to_write - 1u;
-	} while (columns_to_write != 1u);
-	control = board_control & ~3u;
-	board_control = control;
-	io_write8(board_control_register, control);
-	leftover_y = column;
-	return floor_place;
+	}
 }

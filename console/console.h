@@ -11,7 +11,7 @@
  *    console's own versions (console.c): a front end of its own in the attract mode (the Konami presentation, the
  *    menus on the TV: ARCADE, MR. PLOW MODE, OPTIONS, EXIT), each player's character chosen on the game's portraits
  *    and again after a continue, no coins (a player joins with START: the console puts the slot's coin and attack in,
- *    and the boxes say PRESS START), the cabinet's settings from OPTIONS written into the EEPROM, the pause's QUIT
+ *    and the boxes say PRESS START), the cabinet's settings from OPTIONS put in the game's (game/settings.h), the pause's QUIT
  *    GAME and RESTART, and the Konami code's page on the menu (a stage to start in, infinite lives and health, a
  *    character for more than one player). The ports hand it each frame's controls and actions, and draw its overlay
  *    on each frame. As tmnt-port's console/console.h.
@@ -20,7 +20,7 @@
 #define SIMPSONS_CONSOLE_H
 
 #include "simpsons/state.h"
-#include "simpsons/video.h"
+#include "game/view.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -32,8 +32,8 @@ extern "C" {
 
 #define CONSOLE_PLAYERS 4
 
-/* Sets the console up, after game_reset and before the program runs: OPTIONS' cabinet settings into the board's
-   EEPROM (console_settings: the boot reads them), and the overlay's letters (Kenney Mini, font.bmp in 'folder', with
+/* Sets the console up, after game_reset and before the program runs: OPTIONS' cabinet settings into the
+   game's (console_settings: its start reads them), and the overlay's letters (Kenney Mini, font.bmp in 'folder', with
    its separator; NULL: the current folder; the menus write with the game's own) and the presentation's splash
    (chevimanports.bmp there too; not there, its picture is left black and the log says so). false when font.bmp is
    not there */
@@ -61,10 +61,10 @@ enum
 
 void console_actions(uint32_t pressed);
 
-/* Each frame, after the port has read its controls: each player's stick and buttons (simpsons/machine.h's
-   SIMPSONS_LEFT ... SIMPSONS_JUMP bits, set when pressed) and START (bit n: player n's, newly pressed). The console
-   puts them on the board: a player's on his character's slot, a START in a game on a slot of its own, with the
-   slot's coin and attack (the board's inputs for the next frame). Out of a game, what a player newly presses is also
+/* Each frame, after the port has read its controls: each player's stick and buttons (game/controls.h's
+   CONTROL_LEFT ... CONTROL_JUMP, set when pressed) and START (bit n: player n's, newly pressed). The console
+   puts them in the game: a player's on his character's slot, a START in a game on a slot of its own, with the
+   slot's coin and attack (the game's controls for the next frame). Out of a game, what a player newly presses is also
    a menu action (the stick's directions, attack ACCEPT, jump BACK) */
 void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts);
 
@@ -117,16 +117,20 @@ enum
 bool console_can_pause(void);
 bool console_start_pauses(int player);
 
-/* MULTIPLAYER, the LAN game (console/lan.c, arcade-lan): the host's START has begun it, and the board is to be reset
+/* MULTIPLAYER, the LAN game (console/lan.c, arcade-lan): the host's START has begun it, and the game is to be reset
    for it (the port: the program left, game_reset, console_lan_begin, and the program run again from its start, on
    every device alike); while it is played each frame's controls go through console_lan_frame (this device's player's
-   stick and buttons, and START newly pressed), which puts every device's on the board once they have come (false:
+   stick and buttons, and START newly pressed), which puts every device's in the game once they have come (false:
    not yet, the frame holds and the port shows its last picture again), and there is no pause (Escape or Back leaves
-   the game: console_lan_quit). The LAN frame whose controls are on the board, for checks (--lan-hashes) */
+   the game: console_lan_quit). The LAN frame whose controls are in the game, for checks (--lan-hashes) */
 bool console_lan_reset_wanted(void);
 void console_lan_begin(void);
 bool console_lan_playing(void);
+int console_lan_first_slot(void);    /* (this device's player's place among the room's) */
 bool console_lan_frame(uint8_t pressed, bool start);
+/* Between two frames of a LAN game, every millisecond or so: the datagrams that came taken and the host's passed on
+   at once (lan_poll); whether the next frame can run (console_lan_frame gives it) */
+bool console_lan_poll(void);
 void console_lan_quit(void);
 uint32_t console_lan_frame_number(void);
 void console_pause_overlay(console_picture *picture, int choice);
@@ -189,16 +193,16 @@ int console_wide_in_effect(void);
    tmnt-port's) */
 enum
 {
-	CONTROL_UP,
-	CONTROL_DOWN,
-	CONTROL_LEFT,
-	CONTROL_RIGHT,
-	CONTROL_ATTACK,
-	CONTROL_JUMP,
-	CONTROL_START,
-	CONTROLS
+	BINDING_UP,
+	BINDING_DOWN,
+	BINDING_LEFT,
+	BINDING_RIGHT,
+	BINDING_ATTACK,
+	BINDING_JUMP,
+	BINDING_START,
+	BINDINGS
 };
-#define CONTROL_PLAYERS 4
+#define BINDING_PLAYERS 4
 
 /* CONTROLS on screen: where, in the picture's pixels, the pictures of 'control''s keys and button go (their top
    left; false when the page is not shown): the first key's there, the second's and the game controller button's
@@ -244,12 +248,12 @@ typedef struct
 	bool vsync;            /* OPTIONS > VIDEO > VSYNC: each frame shown at the screen's refresh (a computer's) */
 	bool stereo;           /* OPTIONS > SOUND: STEREO, the YM2151's two outputs as the program pans them; MONO, the
 	                          board's (its first alone) */
-	int game_difficulty;   /* 0-3, as the EEPROM keeps it (68 + 4) */
-	int game_lives;        /* 1-7: the EEPROM keeps it less one (68 + 5) */
+	int game_difficulty;   /* 0-3, the cabinet's four (struct settings) */
+	int game_lives;        /* 1-7, the cabinet's a credit */
 	int game_continues;    /* ARCADE's continues: 0 to CONSOLE_CONTINUES_MOST, or CONSOLE_CONTINUES_UNLIMITED (the
-	                          console's, not the EEPROM's) */
-	bool demo_sound;       /* the sound in the attract mode (68 + 6) */
-	bool upside_down;      /* the screen flipped (68 + 7) */
+	                          console's, no setting of the cabinet's) */
+	bool demo_sound;       /* the sound in the attract mode */
+	bool upside_down;      /* the screen flipped */
 	bool bart_shirt;       /* Bart's shirt in the show's orange (bart_shirt.c); false: the cabinet's light blue */
 	bool konami_code;      /* the Konami code entered once on the menu: its KONAMI CODE line from then on (menu.c) */
 	bool menu_buttons_ab;  /* OPTIONS > MENU BUTTONS: A B, a game controller's A the menus' and the pause's ACCEPT and
@@ -258,10 +262,42 @@ typedef struct
 	char name[CONSOLE_NAME_LENGTH + 1];    /* MULTIPLAYER > NAME (A-Z, 0-9, '.', '-' and spaces; none yet: asked for) */
 	bool lan_free_play;    /* MULTIPLAYER > CREDITS: FREE PLAY, a START a continue as long as one likes in the games
 	                          this device hosts (its START gives it to every device); false, ON: OPTIONS' CONTINUES */
+	bool japan;            /* OPTIONS > VERSION: JAPAN, the game by the rules of the Japanese version (simpsons2pj); false, WORLD */
+	bool vibration;        /* OPTIONS > VIBRATION: the game controllers' motors (rumble.c) */
 	bool changed;
 } console_settings_t;
 
 extern console_settings_t console_settings;
+
+/* ---- OPTIONS > VIBRATION (rumble.c) ---- */
+
+enum { RUMBLE_NONE, RUMBLE_BLOW, RUMBLE_SHAKE, RUMBLE_HURT, RUMBLE_DOWN };    /* (the stronger the later) */
+
+/* A game controller's two motors, as SDL takes them (0 to 65535), and for how long */
+typedef struct
+{
+	uint16_t low, high;
+	uint16_t milliseconds;
+} console_rumble;
+
+/* After each frame of the game: what each of this device's players feels from it, or NULL */
+void console_rumble_frame(const console_rumble *felt[CONSOLE_PLAYERS]);
+
+/* ---- OPTIONS > VERSION: WORLD or JAPAN ----
+   The rules, and the data that go with them, are the game's from its start (game_change_rules, then game_reset): the port asks for them
+   before the first game_reset, and each time console_reset_wanted says so, at a frame's end, it leaves the program, changes the rules to
+   console_rules, resets the game, calls console_reset_done and runs the program again. So does MULTIPLAYER's game as it starts, with the
+   host's version on every device */
+
+/* Whether the player's Japanese ROM set is there (game_assets_have_japan): without it VERSION says what is missing and stays in WORLD */
+void console_set_japan_there(bool there);
+
+/* The rules to play by (game/game.h's list), and whether they are the Japanese version's */
+const char *console_rules(void);
+bool console_japan(void);
+
+bool console_reset_wanted(void);
+void console_reset_done(void);
 
 /* The names the settings file gives the pixels' kinds, WIDE's and the difficulties */
 extern const char *const console_pixel_names[PIXELS_KINDS];
@@ -271,7 +307,7 @@ extern const char *const console_difficulty_names[CONSOLE_DIFFICULTIES];
 /* ---- WIDE (wide.c) ---- */
 
 /* The port calls it at each frame's end, before the next is drawn: WIDE's sides, the layers' maps' ends and the
-   players' boxes' band onto the video (simpsons/video.h), and the layers' columns the wider screen shows that the
+   players' boxes' band onto the view (game/view.h), and the layers' columns the wider screen shows that the
    game does not draw that far, from the same maps */
 void console_wide_frame(void);
 void wide_screen_sides(void);
@@ -289,7 +325,7 @@ int console_wide_check(char *text, size_t size);
 int console_wide_spawn_check(char *text, size_t size);
 
 /* For checks (--arcade-start): the arcade's own attract mode and controls (a script's coins and players' buttons
-   straight onto the board, player N's on slot N), so the arcade's scenarios run as they are in the console's build,
+   straight into the game, player N's on slot N), so the arcade's scenarios run as they are in the console's build,
    its WIDE in their games */
 void console_arcade_test(void);
 

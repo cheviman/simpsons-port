@@ -3,7 +3,7 @@
  *    Description: reads the indexed PNGs of the game's assets (png.h)
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    06-11-2026
+ *    Modified:    31-12-2026
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
@@ -27,7 +27,7 @@ static uint32_t big32(const uint8_t *bytes)
 static uint8_t *read_whole(const char *path, size_t *size)
 {
 	FILE *input = fopen(path, "rb");
-	long length;
+	long length = 0;
 	uint8_t *data = NULL;
 
 	if (!input)
@@ -94,7 +94,7 @@ const char *png_read(const char *path, png_image *image)
 	uint8_t *packed = NULL, *rows = NULL;
 	uint32_t width = 0, height = 0;
 	int bits = 0, kind = -1;
-	size_t stride, unpacked_size;
+	size_t stride = 0, unpacked_size;
 	const char *problem = NULL;
 
 	memset(image, 0, sizeof(*image));

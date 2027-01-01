@@ -17,8 +17,8 @@
  *
  *    The four characters share one palette (the players' sprites' colour 0: pen 7 is Bart's shirt and also the colour
  *    of Maggie's onesie in the pictures, pen 5 Lisa's dress, pen 8 Bart's shorts and the shirt's shade...), so a palette
- *    swap would dress others too. The palette RAM stays the board's (the game's state, its hashes, the same) and the
- *    video draws the shirt of Bart's sprite cells and tiles in the orange instead (simpsons_video_set_recolour):
+ *    swap would dress others too. The game's palette stays as it is (its state, its hashes, the same) and the
+ *    picture draws the shirt of Bart's sprite cells and tiles in the orange instead (game/view.h's recolour):
  *    - Bart's own sprites (his object's kind, 02, as draw_object reads it: animation_sets' bank and index, its
  *      animations, their frames and sprite lists), in colour 0 (and 6, his tiny figure), on any slot (the cells are
  *      Bart's whichever slot plays him: same_character.c), in the stages, the stories, the presentation, the team moves
@@ -70,17 +70,14 @@
 #include "console_internal.h"
 
 #include "game.h"
-#include "game/data.h"
-#include "simpsons/machine.h"
-#include "simpsons/video.h"
+#include "game/pictures.h"
+#include "game/program_data.h"
+#include "game/view.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#define FIXED_PROGRAM       0x78000u    /* the fixed program's place in the program ROM (8000-FFFF) */
-#define BANK_BYTES          0x2000u
-#define BANK_WINDOW_END     0x8000u
-#define CELLS               SIMPSONS_VIDEO_SPRITE_CELLS
+#define CELLS               SPRITE_CELL_NUMBERS
 
 #define KIND_BART           ((unsigned)CHARACTER_BART)    /* his object's kind (draw_object's set of animations) */
 #define KIND_BART_FIGURE    0x0Cu       /* his figure in the bonus games and his portraits (0A plus his kind) */
@@ -110,8 +107,6 @@
 #define SHADE_RUN           3           /* (a run of the shorts' blob at the shirt that is the back's edge) */
 #define SLEEVE_MOST         8           /* (a bit of pen 8 alone at the shirt's height: the far arm's sleeve) */
 #define PEN(n)              ((uint16_t)(1u << (n)))
-#define LAYER_A             1u
-#define LAYER_B             2u
 
 /* The cabinet's light blue and its shade, and the orange, xBGR 555's components */
 static const int arcade_shirt[3] = { 0, 24, 31 };
@@ -149,7 +144,7 @@ static const struct
 #define MAGGIE_CARRIED      (sizeof(maggie_carried) / sizeof(maggie_carried[0]))
 
 /* The pictures in the tile layers: Bart's shirt's map cells (columns, rows), the picture's tiles there, its pen */
-static const simpsons_video_tile_rule shirt_tiles[] = {
+static const struct view_tile_rule shirt_tiles[] = {
 	{ LAYER_A, 11, 23, 30, 27, 0x5B9C, 0x5BE9, PEN(7) },    /* the attract mode's profile of Bart ("YO, MAN!") */
 	{ LAYER_A, 57, 12, 61, 15, 0x5CD2, 0x5CEA, PEN(7) },    /* the attract mode's family on the couch */
 	{ LAYER_B, 40, 23, 44, 25, 0x41E8, 0x4225, PEN(7) },    /* story 1: Maggie with the diamond, the family left */
@@ -173,37 +168,10 @@ static int shade_mask_count;
 static uint16_t shirt_colours[0x8000];    /* (each palette colour's, worked out once) */
 static bool tables_made;
 
-/* ---- the program's data, through a bank, and the sprite ROM ---- */
-
-static int rom8(unsigned bank, uint16_t address)
-{
-	uint32_t place;
-	const uint8_t *byte;
-
-	if (address >= BANK_WINDOW_END)
-		place = FIXED_PROGRAM + (address - BANK_WINDOW_END);
-	else if (address >= BANK_WINDOW)
-		place = bank * BANK_BYTES + (uint32_t)(address - BANK_WINDOW);
-	else
-		return -1;
-	byte = simpsons_board.program_at ? simpsons_board.program_at(place) : NULL;
-	return byte ? *byte : -1;
-}
-
-static int rom16(unsigned bank, uint16_t address)
-{
-	const int high = rom8(bank, address), low = rom8(bank, (uint16_t)(address + 1u));
-
-	return high >= 0 && low >= 0 ? (high << 8 | low) : -1;
-}
-
-/* A 16 x 16 sprite cell's pen at x, y (the video's: 8 bytes a row, two pixels a byte, each word's bytes swapped) */
+/* A sprite cell's pen at x, y */
 static int cell_pixel(unsigned cell, int x, int y)
 {
-	static const uint8_t nibbles[16] = { 2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13 };
-	const uint8_t data = game_sprites[(size_t)(cell % CELLS) * 128u + (size_t)y * 8u + (size_t)(nibbles[x] >> 1)];
-
-	return (nibbles[x] & 1) ? data & 0x0F : data >> 4;
+	return (int)(picture_cell(cell)[y] >> (4 * x) & 15u);
 }
 
 /* ---- a kind's sprites: their cells, and the frames they make ---- */
@@ -417,53 +385,34 @@ static void classify(canvas *frame)
 		}
 }
 
-/* Kind 'kind''s animations (draw_object: animation_sets', or animation_sets_high's from 80, bank and index, the
-   animations' table there, each animation's frames of 4 bytes up to its end, a frame's sprite list of its count plus
-   one sprites of 6 bytes: code, colour, size, x, y). The table's animations are those before the first one's frames
-   (the table comes first). Of each list, the sprites 'wanted' takes (when 'bart_lists' says, only of lists with a
-   sprite in the players' colour with the shirt's pen: Bart's), given to 'use' */
+/* Kind 'kind''s animations (draw_object: animation_sets', or animation_sets_high's from 80), each one's frames up to its
+   end. Of each frame's list, the sprites 'wanted' takes (when 'bart_lists' says, only of lists with a sprite in the
+   players' colour with the shirt's pen: Bart's), given to 'use' */
 static void walk_kind(canvas *frame, unsigned kind, bool (*wanted)(const sprite *s), bool bart_lists,
 	void (*use)(canvas *frame, const sprite *sprites, int count))
 {
-	const uint16_t set = (uint16_t)(kind & 0x80u ? animation_sets_high_ADDRESS + 2u * (kind & 0x7Fu)
-		: animation_sets_ADDRESS + 2u * kind);
-	const int bank = rom8(0, set), index = rom8(0, (uint16_t)(set + 1u));
-	const int table = bank >= 0 && index >= 0 ? rom16((unsigned)bank, (uint16_t)(BANK_WINDOW + (unsigned)index)) : -1;
-	int first_frames = BANK_WINDOW_END;
+	const struct animation_frame *const *animations = (const struct animation_frame *const *)(kind & 0x80u
+		? animation_sets_high[kind & 0x7Fu] : animation_sets[kind]);
+	const size_t count_of_them = game_data_left(animations) / sizeof(*animations);
 
-	if (table < (int)BANK_WINDOW)
-		return;
-	for (int animation = 0; table + 2 * animation < first_frames; animation++)
-	{
-		int at = rom16((unsigned)bank, (uint16_t)(table + 2 * animation));
-
-		if (at < (int)BANK_WINDOW || at >= (int)BANK_WINDOW_END)
-			break;
-		if (at < first_frames)
-			first_frames = at;
-		for (int head; (head = rom8((unsigned)bank, (uint16_t)at)) >= 0 && !(head & 0x80); at += 4)
+	for (size_t animation = 0; animation < count_of_them; animation++)
+		for (const struct animation_frame *shown = animations[animation]; shown && !(shown->sprites & 0x80u); shown++)
 		{
-			const int list = rom16((unsigned)bank, (uint16_t)(at + 2));
 			sprite sprites[16];
 			int count = 0;
 			bool barts = !bart_lists;
 
-			for (int number = 0; list >= 0 && number <= (head & 0x0F); number++)
+			for (int number = 0; number <= (shown->sprites & 0x0F); number++)
 			{
-				const uint16_t entry = (uint16_t)(list + 6 * number);
-				const int code = rom16((unsigned)bank, entry), colour = rom8((unsigned)bank, (uint16_t)(entry + 2u));
-				const int size = rom8((unsigned)bank, (uint16_t)(entry + 3u));
-				const int x = rom8((unsigned)bank, (uint16_t)(entry + 4u)), y = rom8((unsigned)bank, (uint16_t)(entry + 5u));
+				const struct listed_sprite *const listed = &shown->list[number];
 				sprite s;
 
-				if (code < 0 || colour < 0 || size < 0 || x < 0 || y < 0)
-					continue;
-				s.code = (unsigned)code & 0x7FFFu;
-				s.flip = (code & 0x8000) != 0;
-				s.colour = (unsigned)colour & 0x1Fu;
-				s.size = (unsigned)size;
-				s.x = (int8_t)x;
-				s.y = (int8_t)y;
+				s.code = (unsigned)listed->code & 0x7FFFu;
+				s.flip = listed->code < 0;
+				s.colour = listed->colour & 0x1Fu;
+				s.size = listed->attributes;
+				s.x = listed->x;
+				s.y = listed->y;
 				if (s.code == MAGGIE_FIGURE || !wanted(&s))
 					continue;    /* (Maggie's onesie stays light blue, whoever's list draws her) */
 				sprites[count++] = s;
@@ -472,7 +421,6 @@ static void walk_kind(canvas *frame, unsigned kind, bool (*wanted)(const sprite 
 			if (barts && count)
 				use(frame, sprites, count);
 		}
-	}
 }
 
 /* A frame of Bart's: its cells' shirt pen recoloured in their colour, and the frame classified (its shade) */
@@ -699,26 +647,26 @@ void console_bart_shirt_apply(void)
 {
 	const char *check = getenv("SIMPSONS_BART_SHIRT");    /* (a check's: "arcade" or "orange") */
 	const bool orange = check ? strcmp(check, "arcade") != 0 : console_settings.bart_shirt;
-	simpsons_video_recolouring recolouring;
+	struct view_recolouring recolouring;
 
 	if (!orange)
 	{
-		simpsons_video_set_recolour(NULL);
+		view_set_recolouring(NULL);
 		return;
 	}
 	if (!tables_made)
 		make_tables();
 	memset(&recolouring, 0, sizeof(recolouring));
 	recolouring.colour = recolour;
-	recolouring.cell_pens = cell_pens;
-	recolouring.cell_colours = cell_colours;
+	recolouring.cell_colours = cell_pens;
+	recolouring.cell_palettes = cell_colours;
 	recolouring.cell_shades = cell_shades;
-	recolouring.shade_masks = (const uint8_t (*)[32])shade_masks;
+	recolouring.shade_masks = (const view_cell_mask *)shade_masks;
 	recolouring.cell_keeps = cell_keeps;
-	recolouring.keep_masks = (const uint8_t (*)[32])keep_masks;
-	recolouring.shade_pen = SHIRT_PEN;
+	recolouring.keep_masks = (const view_cell_mask *)keep_masks;
+	recolouring.shade_number = SHIRT_PEN;
 	recolouring.shade = shade;
 	recolouring.tiles = shirt_tiles;
 	recolouring.tile_rules = (int)(sizeof(shirt_tiles) / sizeof(shirt_tiles[0]));
-	simpsons_video_set_recolour(&recolouring);
+	view_set_recolouring(&recolouring);
 }

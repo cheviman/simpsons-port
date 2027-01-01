@@ -1,3 +1,5 @@
-# The 053248 program's functions the board puts its own in place of (runtime/src/board_game.c): tools/decompile.py
-# writes their definitions as BOARD_ORIGINAL(name), which is original_name.
-add_rom_bytes    # the boot's ROM test adds up the program's chips, which the game does not have: the board gives what good chips sum to
+# The two functions of the arcade's program that wrote and read its settings' chip. The game has neither (its settings are
+# game/settings.h's): tools/decompile.py's first step takes from here which ones to write apart, and its last one,
+# tools/plain_rules/complete/settings.py, leaves out the C that called them.
+eeprom_write
+eeprom_read

@@ -35,7 +35,7 @@ if(NOT CMAKE_GENERATOR STREQUAL "Xcode")
 endif()
 
 set(SIMPSONS_IOS_DEFINITIONS SIMPSONS_HANDHELD SIMPSONS_SYSTEM_EXIT SIMPSONS_TOUCH)
-target_compile_definitions(simpsons_console_program PUBLIC ${SIMPSONS_IOS_DEFINITIONS})
+target_compile_definitions(simpsons_console_game PUBLIC ${SIMPSONS_IOS_DEFINITIONS})
 
 set(SIMPSONS_IOS_TEAM "" CACHE STRING "The development team that signs the apps (none: unsigned, as the release's)")
 set(SIMPSONS_IOS_OUT ${SIMPSONS_BIN_DIR}/ios)

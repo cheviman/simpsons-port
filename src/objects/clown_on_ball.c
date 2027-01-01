@@ -3,520 +3,440 @@
  *    Description: Krustyland's clown on a ball, its attacks, and its ball
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    22-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Runs the ball's burst by field 28. */
-uint16_t clown_ball_burst_steps(uint16_t object)
+/* Runs the clown on a ball: its pose until it comes left of x 224, then the enemies' shared fight. */
+void clown_on_ball_update(struct object *object, uint8_t state)
 {
-	uint16_t steps = 0;
-	uint8_t action = 0;
-
-	for (;;)
+	switch (state)
 	{
-		steps = clown_ball_burst_actions_ADDRESS;
-		action = OBJECT(object)->action;
-		switch ((int8_t)(uint8_t)((uint32_t)action << 1))
-		{
-		case 0:
-			clown_ball_burst(object);
-			return steps;
-		case 2:
-			break;
-		case -34:
-			one_eared_rabbit_entrance_show(object);
-			return steps;
-		case -32:
-			one_eared_rabbit_entrance_next(object);
-			return steps;
-		case -30:
-			one_eared_rabbit_entrance_wait(object);
-			return steps;
-		case -28:
-			one_eared_rabbit_entrance_walk(object);
-			return steps;
-		case -26:
-			one_eared_rabbit_entrance_reach_floor(object);
-			return steps;
-		case -24:
-			one_eared_rabbit_step_back(object);
-			return steps;
-		case -22:
-			one_eared_rabbit_step_back_end(object);
-			return steps;
-		case -20:
-			one_eared_rabbit_strike_swing(object);
-			return steps;
-		case -18:
-			one_eared_rabbit_strike_hit(object);
-			return steps;
-		case -16:
-			one_eared_rabbit_strike_recover(object);
-			return steps;
-		case -14:
-			one_eared_rabbit_strike_end(object);
-			return steps;
-		case -12:
-		case -10:
-			continue;
-		case -8:
-			return clown_ball_start(object);
-		case -6:
-		case -4:
-			clown_ball_fall(object);
-			return steps;
-		case -2:
-			clown_ball_vanish(object);
-			return steps;
-		}
+	case CLOWN_ON_BALL_START:
+		clown_on_ball_start(object);
+		break;
+	case CLOWN_ON_BALL_POSE:
+		clown_on_ball_pose(object);
+		break;
+	case ENEMY_THINK:
+		enemy_think(object);
+		break;
+	case ENEMY_ACT:
+		enemy_attack(object);
+		break;
+	case ENEMY_HURT:
+		enemy_hurt(object);
+		break;
+	case ENEMY_CLIMB:
+		enemy_climb(object);
 		break;
 	}
-	clown_ball_burst_end(object);
-	return steps;
+	enemy_check_hit(object);
+	if (object->state == ENEMY_HURT)
+	{
+		object->enemy_class = ENEMY_CLASS_NONE;
+		object->entrance_pending = 0;
+	}
+	enemy_remove_off_screen(object);
+}
+
+/* The clown on a ball strikes, by the step of this action. */
+void clown_on_ball_strike_update(struct object *object, uint8_t step)
+{
+	switch (step)
+	{
+	case CLOWN_ON_BALL_STRIKE_SWING:
+		clown_on_ball_strike_swing(object);
+		return;
+	case CLOWN_ON_BALL_STRIKE:
+		clown_on_ball_strike(object);
+		return;
+	}
+	unreachable();
+}
+
+/* Runs a ball thrown off by a clown, which bursts on landing. */
+void clown_ball_update(struct object *object, uint8_t state)
+{
+	switch (state)
+	{
+	case CLOWN_BALL_START:
+		clown_ball_start(object);
+		break;
+	case CLOWN_BALL_FALL:
+	case CLOWN_BALL_FALL_2:
+		clown_ball_fall(object);
+		break;
+	case CLOWN_BALL_VANISH:
+		clown_ball_vanish(object);
+		break;
+	case OBJECT_BEATEN:
+	case OBJECT_HURT:
+		clown_ball_burst_steps(object);
+		break;
+	}
+	object_take_flinching_hit(object);
+	remove_off_screen(object, false);
+}
+
+/* The clown on a ball jumps at its target, by the step of this action. */
+void clown_on_ball_jump_update(struct object *object, uint8_t step)
+{
+	switch (step)
+	{
+	case CLOWN_ON_BALL_JUMP:
+		clown_on_ball_jump(object);
+		return;
+	case CLOWN_ON_BALL_JUMP_FALL:
+		clown_on_ball_jump_fall(object);
+		return;
+	}
+	unreachable();
+}
+
+/* The clown on a ball rolls at its target and half the time back, stopped at the sides of the screen. */
+void clown_on_ball_charge_update(struct object *object, uint8_t step)
+{
+	switch (step)
+	{
+	case CLOWN_ON_BALL_CHARGE_WIND_UP:
+		clown_on_ball_charge_wind_up(object);
+		break;
+	case CLOWN_ON_BALL_CHARGE:
+		clown_on_ball_charge(object);
+		break;
+	case CLOWN_ON_BALL_CHARGE_TURN:
+		clown_on_ball_charge_turn(object);
+		break;
+	case CLOWN_ON_BALL_CHARGE_END:
+		clown_on_ball_charge_end(object);
+		break;
+	}
+	if (object->x < 96 || object->x > 351)
+		object->x_speed = 0;
+}
+
+/* The clown on a ball pauses, by its step, for a time by the game's rank. */
+void clown_on_ball_pause_update(struct object *object, uint8_t step)
+{
+	switch (step)
+	{
+	case CLOWN_ON_BALL_PAUSE:
+		clown_on_ball_pause(object);
+		return;
+	case CLOWN_ON_BALL_PAUSE_END:
+		clown_on_ball_pause_end(object);
+		return;
+	}
+	unreachable();
+}
+
+/* The clown on a ball hops away four times, by its step. */
+void clown_on_ball_hop_update(struct object *object, uint8_t step)
+{
+	switch (step)
+	{
+	case CLOWN_ON_BALL_HOP_AWAY:
+		clown_on_ball_hop_away(object);
+		return;
+	case CLOWN_ON_BALL_HOP:
+		clown_on_ball_hop(object);
+		return;
+	}
+	unreachable();
+}
+
+/* Runs the step the ball's burst is in: the burst, then its end. */
+void clown_ball_burst_steps(struct object *object)
+{
+	switch (object->action)
+	{
+	case CLOWN_BALL_BURST:
+		clown_ball_burst(object);
+		return;
+	case CLOWN_BALL_BURST_END:
+		clown_ball_burst_end(object);
+		return;
+	}
+	unreachable();
 }
 
 /* Turns the ball into a burst. */
-void clown_ball_burst(uint16_t object)
+void clown_ball_burst(struct object *object)
 {
-	uint8_t action = 0;
-
-	OBJECT(object)->kind = 4u;
-	OBJECT(object)->animation = 0x80u;
-	action = OBJECT(object)->action;
-	OBJECT(object)->action = action + 1u;
+	object->kind = KIND_HIT_SPARKS;
+	object->animation = ANIMATION_RESTART;
+	object->action++;
 }
 
 /* Takes the burst away when its animation ends. */
-void clown_ball_burst_end(uint16_t object)
+void clown_ball_burst_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
 /* Sends the ball flying up the screen. */
-uint16_t clown_ball_start(uint16_t object)
+void clown_ball_start(struct object *object)
 {
-	uint16_t setup = 0;
-	uint8_t parameter = 0;
-
-	setup = clown_ball_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	parameter = OBJECT(object)->parameter;
-	if ((parameter & 1u) == 0u)
+	start_object_from_setup(object, clown_ball_setup);
+	if (!(object->parameter & 1))
 	{
-		OBJECT(object)->kind = 0xC0u;
-		OBJECT(object)->animation = 0x91u;
+		object->kind = KIND_KNIGHT_5;
+		object->animation = ANIMATION_RESTART | 17;
 	}
-	OBJECT(object)->y_speed = -0x40;
-	OBJECT(object)->z_speed = 0x400;
-	OBJECT(object)->state = 2u;
-	OBJECT(object)->flags = 0x88u;
-	return setup;
+	object->y_speed = -PIXELS(1) / 4;
+	object->z_speed = PIXELS(4);
+	object->state = CLOWN_BALL_FALL_2;
+	object->flags = OBJECT_SHOWN | OBJECT_IN_AIR;
 }
 
 /* Falls and bursts on landing. */
-void clown_ball_fall(uint16_t object)
+void clown_ball_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t state = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed)
+	if (apply_gravity(object))
 	{
-		OBJECT(object)->kind = 4u;
-		OBJECT(object)->animation = 0x80u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->kind = KIND_HIT_SPARKS;
+		object->animation = ANIMATION_RESTART;
+		object->state++;
 	}
 }
 
 /* Takes the burst away when its animation ends. */
-void clown_ball_vanish(uint16_t object)
+void clown_ball_vanish(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
-		OBJECT(object)->flags = 0u;
+	if (object->animation_flags & ANIMATION_ENDED)
+		object->flags = OBJECT_FREE;
 }
 
 /* Sets up the clown on a ball: fighting at once, or posing out of play by its spawn's state. */
-void clown_on_ball_start(uint16_t object)
+void clown_on_ball_start(struct object *object)
 {
-	uint8_t pose_number = 0;
-	uint16_t clown_pose = 0, setup = 0;
-	uint8_t setup_count = 0, parameter = 0, attributes = 0, attributes_2 = 0, state = 0;
-
-	setup = clown_on_ball_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->clown_on_ball.vanishes = 1u;
-	setup_count = OBJECT(object)->clown_on_ball.setup_count;
-	OBJECT(object)->clown_on_ball.setup_count = setup_count + 1u;
-	OBJECT(object)->behaviour = 0x7D3Eu;
-	OBJECT(object)->retarget_time = 0x10u;
-	clown_pose = clown_on_ball_poses_ADDRESS;
-	parameter = OBJECT(object)->parameter;
-	pose_number = parameter;
-	if ((int8_t)parameter >= 0)
+	start_object_from_setup(object, clown_on_ball_setup);
+	object->clown_on_ball.vanishes = 1;
+	object->behaviour = clown_on_ball_start_enemy_behaviour;
+	object->retarget_time = 16;
+	const struct clown_pose *clown_pose = clown_on_ball_poses;
+	uint8_t parameter = object->parameter;
+	if (!(parameter & 0x80))
 	{
-		OBJECT(object)->parameter = 0u;
-		OBJECT(object)->state = 2u;
+		object->parameter = 0;
+		object->state = ENEMY_THINK;
 		return;
 	}
-	clown_pose += (int8_t)((uint32_t)pose_number << 1);
-	OBJECT(object)->animation = CLOWN_POSE(clown_pose)->animation;
-	attributes = OBJECT(object)->attributes;
-	attributes_2 = CLOWN_POSE(clown_pose)->attributes;
-	OBJECT(object)->attributes = (attributes & 0xCFu) | attributes_2;
-	OBJECT(object)->parameter = 0u;
-	OBJECT(object)->entrance_pending = 0xFFu;
-	OBJECT(object)->enemy_class = -1;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	clown_pose += parameter & 0x7F;
+	object->animation = clown_pose->animation;
+	object->attributes = (object->attributes & ~OBJECT_PRIORITY) | clown_pose->attributes;
+	object->parameter = 0;
+	object->entrance_pending = 0xFF;
+	object->enemy_class = -1;
+	object->state++;
 }
 
-/* Poses until it comes left of x 00E0, then fights. */
-void clown_on_ball_pose(uint16_t object)
+/* Poses until it comes left of x 224, then fights. */
+void clown_on_ball_pose(struct object *object)
 {
-	uint8_t state = 0;
-	uint16_t clown_x = 0;
-
-	clown_x = OBJECT(object)->x;
-	if (clown_x < 0xE0u)
+	if (object->x < 224)
 	{
-		OBJECT(object)->enemy_class = 0;
-		OBJECT(object)->entrance_pending = 0u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->enemy_class = ENEMY_CLASS_NONE;
+		object->entrance_pending = 0;
+		object->state++;
 	}
 }
 
 /* Starts its strike. */
-void clown_on_ball_strike_swing(uint16_t object)
+void clown_on_ball_strike_swing(struct object *object)
 {
-	uint8_t action_step = 0;
+	object->animation = ANIMATION_RESTART | 16;
+	object->action_step++;
+}
 
-	OBJECT(object)->animation = 0x90u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+/* The strike's hit box while the animation is on a marked frame, the body's otherwise. */
+static void clown_on_ball_put_out_hit_box(struct object *object)
+{
+	if (!(object->animation_flags & ANIMATION_MARK))
+	{
+		take_hit_box(object, clown_on_ball_body_box);
+		return;
+	}
+	take_hit_box(object, clown_on_ball_strike_box);
 }
 
 /* Puts out the strike's hit box at its mark and goes back to the fight when the animation ends. */
-void clown_on_ball_strike(uint16_t object)
+void clown_on_ball_strike(struct object *object)
 {
-	uint8_t animation_flags = 0, animation_flags_2 = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) == 0u)
+	if (!(object->animation_flags & ANIMATION_ENDED))
 	{
-		animation_flags_2 = OBJECT(object)->animation_flags;
-		if ((animation_flags_2 & 2u) == 0u)
-		{
-			leftover_y = clown_on_ball_body_box_ADDRESS;
-			vector_set_hit_box(object);
-			return;
-		}
-		leftover_y = clown_on_ball_strike_box_ADDRESS;
-		vector_set_hit_box(object);
+		clown_on_ball_put_out_hit_box(object);
 		return;
 	}
-	leftover_y = clown_on_ball_body_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->state = 2u;
-	OBJECT(object)->timer = 0u;
+	take_hit_box(object, clown_on_ball_body_box);
+	object->state = ENEMY_THINK;
+	object->timer = 0;
 }
 
 /* Jumps: straight up when near its target, towards it when far. */
-void clown_on_ball_jump(uint16_t object)
+void clown_on_ball_jump(struct object *object)
 {
-	uint8_t target_direction = 0, action_step = 0;
-	uint16_t target_dx = 0, x_speed = 0;
-
-	OBJECT(object)->animation = 0x90u;
-	OBJECT(object)->z_speed = 0x600;
-	target_dx = OBJECT(object)->target_dx;
-	if (target_dx >= 0x20u)
+	object->animation = ANIMATION_RESTART | 16;
+	object->z_speed = PIXELS(6);
+	if (object->target_dx >= 32)
 	{
-		OBJECT(object)->z_speed = 0x400;
-		OBJECT(object)->x_speed = 0x180;
-		target_direction = OBJECT(object)->target_direction;
-		if ((int8_t)(target_direction - 0x40u) >= 0)
-		{
-			x_speed = OBJECT(object)->x_speed;
-			OBJECT(object)->x_speed = 0u - x_speed;
-		}
+		object->z_speed = PIXELS(4);
+		object->x_speed = PIXELS(3) / 2;
+		if (object->target_direction >= TURN / 4 && object->target_direction < (TURN * 3) / 4)
+			object->x_speed = -object->x_speed;
 	}
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	object->action_step++;
 }
 
 /* Falls with its hit box and goes back to the fight on landing. */
-void clown_on_ball_jump_fall(uint16_t object)
+void clown_on_ball_jump_fall(struct object *object)
 {
-	uint32_t landed = 0;
-	uint8_t animation_flags = 0;
-	uint16_t z_speed = 0, next_z_speed = 0;
-
-	z_speed = OBJECT(object)->z_speed;
-	next_z_speed = z_speed - 0x20u;
-	OBJECT(object)->z_speed = next_z_speed;
-	landed = vector_check_landing(object);
-	if (landed == 0u)
+	object->z_speed -= PIXELS(1) / 8;
+	if (!land_if_falling(object))
 	{
-		animation_flags = OBJECT(object)->animation_flags;
-		if ((animation_flags & 2u) == 0u)
-		{
-			leftover_y = clown_on_ball_body_box_ADDRESS;
-			vector_set_hit_box(object);
-			return;
-		}
-		leftover_y = clown_on_ball_strike_box_ADDRESS;
-		vector_set_hit_box(object);
+		clown_on_ball_put_out_hit_box(object);
 		return;
 	}
-	leftover_y = clown_on_ball_body_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->state = 2u;
-	OBJECT(object)->timer = 0u;
+	take_hit_box(object, clown_on_ball_body_box);
+	object->state = ENEMY_THINK;
+	object->timer = 0;
 }
 
 /* Winds up for 32 frames. */
-void clown_on_ball_charge_wind_up(uint16_t object)
+void clown_on_ball_charge_wind_up(struct object *object)
 {
-	uint8_t action_step = 0, animation_flags = 0;
-
-	OBJECT(object)->animation = 0x90u;
-	OBJECT(object)->timer = 0x20u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 2u) == 0u)
+	object->animation = ANIMATION_RESTART | 16;
+	object->timer = 32;
+	object->action_step++;
+	if (!(object->animation_flags & ANIMATION_MARK))
 	{
-		leftover_y = clown_on_ball_body_box_ADDRESS;
-		vector_set_hit_box(object);
+		take_hit_box(object, clown_on_ball_body_box);
 		return;
 	}
-	leftover_y = clown_on_ball_strike_box_ADDRESS;
-	vector_set_hit_box(object);
+	take_hit_box(object, clown_on_ball_strike_box);
 }
 
 /* Rolls at its target for 32 frames. */
-void clown_on_ball_charge(uint16_t object)
+void clown_on_ball_charge(struct object *object)
 {
-	uint8_t timer = 0, animation_flags = 0, target_direction = 0, action_step = 0;
-	uint16_t x_speed = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer == 0)
 	{
-		animation_flags = OBJECT(object)->animation_flags;
-		if ((animation_flags & 2u) == 0u)
-		{
-			leftover_y = clown_on_ball_body_box_ADDRESS;
-			vector_set_hit_box(object);
-			return;
-		}
-		leftover_y = clown_on_ball_strike_box_ADDRESS;
-		vector_set_hit_box(object);
+		object->timer = 32;
+		object->x_speed = PIXELS(2);
+		if (object->target_direction >= TURN / 4 && object->target_direction < (TURN * 3) / 4)
+			object->x_speed = -object->x_speed;
+		object->action_step++;
+	}
+	if (!(object->animation_flags & ANIMATION_MARK))
+	{
+		take_hit_box(object, clown_on_ball_body_box);
 		return;
 	}
-	OBJECT(object)->timer = 0x20u;
-	OBJECT(object)->x_speed = 0x200;
-	target_direction = OBJECT(object)->target_direction;
-	if ((int8_t)(target_direction - 0x40u) >= 0)
-	{
-		x_speed = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed;
-	}
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 2u) == 0u)
-	{
-		leftover_y = clown_on_ball_body_box_ADDRESS;
-		vector_set_hit_box(object);
-		return;
-	}
-	leftover_y = clown_on_ball_strike_box_ADDRESS;
-	vector_set_hit_box(object);
+	take_hit_box(object, clown_on_ball_strike_box);
 }
 
 /* Turns round half the time and rolls on for 40 frames. */
-void clown_on_ball_charge_turn(uint16_t object)
+void clown_on_ball_charge_turn(struct object *object)
 {
-	uint8_t timer = 0, animation_flags = 0, action_step = 0;
-	uint16_t x_speed = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer == 0)
 	{
-		animation_flags = OBJECT(object)->animation_flags;
-		if ((animation_flags & 2u) == 0u)
-		{
-			leftover_y = clown_on_ball_body_box_ADDRESS;
-			vector_set_hit_box(object);
-			return;
-		}
-		leftover_y = clown_on_ball_strike_box_ADDRESS;
-		vector_set_hit_box(object);
+		if (random_byte() & 1)
+			object->x_speed = -object->x_speed;
+		object->timer = 40;
+		object->action_step++;
+	}
+	if (!(object->animation_flags & ANIMATION_MARK))
+	{
+		take_hit_box(object, clown_on_ball_body_box);
 		return;
 	}
-	if (random_number & 1u)
-	{
-		x_speed = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed;
-	}
-	OBJECT(object)->timer = 0x28u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 2u) == 0u)
-	{
-		leftover_y = clown_on_ball_body_box_ADDRESS;
-		vector_set_hit_box(object);
-		return;
-	}
-	leftover_y = clown_on_ball_strike_box_ADDRESS;
-	vector_set_hit_box(object);
+	take_hit_box(object, clown_on_ball_strike_box);
 }
 
 /* Stops and goes back to the fight. */
-void clown_on_ball_charge_end(uint16_t object)
+void clown_on_ball_charge_end(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer != 0)
 		return;
-	OBJECT(object)->x_speed = 0;
-	leftover_y = clown_on_ball_body_box_ADDRESS;
-	vector_set_hit_box(object);
-	OBJECT(object)->state = 2u;
-	OBJECT(object)->timer = 0u;
+	object->x_speed = 0;
+	take_hit_box(object, clown_on_ball_body_box);
+	object->state = ENEMY_THINK;
+	object->timer = 0;
 }
 
 /* Pauses (one of two animations) for a time by the game's rank. */
-uint16_t clown_on_ball_pause(uint16_t object)
+void clown_on_ball_pause(struct object *object)
 {
-	uint16_t waits = 0;
-	uint8_t animation = 0, action_step = 0;
-
-	OBJECT(object)->animation = 0x86u;
-	if (random_number & 1u)
-	{
-		animation = OBJECT(object)->animation;
-		OBJECT(object)->animation = (animation + 1u) | 0x80u;
-	}
-	waits = clown_on_ball_pause_waits_by_rank_ADDRESS;
-	OBJECT(object)->timer = clown_on_ball_pause_waits_by_rank[((rank >> 1) >> 1) >> 1];
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-	return waits;
+	object->animation = ANIMATION_RESTART | 6;
+	if (random_byte() & 1)
+		object->animation = (object->animation + 1) | ANIMATION_RESTART;
+	object->timer = clown_on_ball_pause_waits_by_rank[game.rank / 8];
+	object->action_step++;
 }
 
 /* Goes back to the fight. */
-void clown_on_ball_pause_end(uint16_t object)
+void clown_on_ball_pause_end(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->state = 2u;
-		OBJECT(object)->timer = 0u;
-		return;
+		object->state = ENEMY_THINK;
+		object->timer = 0;
 	}
 }
 
 /* Starts hopping away from its target, four hops. */
-void clown_on_ball_hop_away(uint16_t object)
+void clown_on_ball_hop_away(struct object *object)
 {
-	uint8_t target_direction = 0, action_step = 0;
-	uint16_t x_speed = 0;
-
-	OBJECT(object)->animation = 0x90u;
-	OBJECT(object)->clown_on_ball.hops_left = 4u;
-	OBJECT(object)->z_speed = 0x600;
-	OBJECT(object)->x_speed = -0x80;
-	target_direction = OBJECT(object)->target_direction;
-	if ((int8_t)(target_direction - 0x40u) >= 0)
-	{
-		x_speed = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed;
-	}
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	object->animation = ANIMATION_RESTART | 16;
+	object->clown_on_ball.hops_left = 4;
+	object->z_speed = PIXELS(6);
+	object->x_speed = -PIXELS(1) / 2;
+	if (object->target_direction >= TURN / 4 && object->target_direction < (TURN * 3) / 4)
+		object->x_speed = -object->x_speed;
+	object->action_step++;
 }
 
 /* Hops on until the fourth landing, staying within the screen, then goes back to the fight. */
-void CONSOLE_ORIGINAL(clown_on_ball_hop)(uint16_t object)
+void CONSOLE_ORIGINAL(clown_on_ball_hop)(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t hops_left = 0;
-	uint16_t clown_x = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
+	if (apply_gravity(object))
 	{
-		clown_x = OBJECT(object)->x;
-		if (!X_BETWEEN(clown_x, PAST_LEFT(0), PAST_RIGHT(0)))
-			OBJECT(object)->x_speed = 0;
-		return;
+		if (--object->clown_on_ball.hops_left == 0)
+		{
+			object->state = ENEMY_THINK;
+			object->timer = 0;
+			return;
+		}
+		object->z_speed = PIXELS(4);
 	}
-	hops_left = OBJECT(object)->clown_on_ball.hops_left;
-	OBJECT(object)->clown_on_ball.hops_left = hops_left - 1u;
-	if (hops_left == 1u)
-	{
-		OBJECT(object)->state = 2u;
-		OBJECT(object)->timer = 0u;
-		return;
-	}
-	OBJECT(object)->z_speed = 0x400;
-	clown_x = OBJECT(object)->x;
-	if (!X_BETWEEN(clown_x, PAST_LEFT(0), PAST_RIGHT(0)))
-		OBJECT(object)->x_speed = 0;
+	if (!X_BETWEEN(object->x, PAST_LEFT(0), PAST_RIGHT(0)))
+		object->x_speed = 0;
 }
 
-/* Works out the x and y offsets (48E8-48E9, 48EA-48EB) of a point at angle A and radius B round a
-   centre. */
-void orbit_offset(uint16_t angle_and_radius)
+/* Works out the x and y offsets of a point at a given angle and radius round a centre. */
+void orbit_offset(uint8_t angle, uint8_t radius)
 {
-	uint8_t angle = 0, quarter = 0, radius = 0, swap = 0;
-	uint8_t quadrant_bits = 0;
+	uint8_t orbit_quarter_angle = angle;
 
-	angle = (uint8_t)(angle_and_radius >> 8);
-	radius = (uint8_t)angle_and_radius;
-	orbit_angle_and_radius = ((uint32_t)angle << 8) | radius;
-	angle &= 0x3Fu;
-	orbit_quarter_angle = angle;
-	orbit_x_offset_low = (uint16_t)((uint32_t)orbit_cosines[angle] * radius) >> 8;
-	orbit_y_offset_low = (uint16_t)((uint32_t)orbit_cosines[(int8_t)((uint8_t)(0x3Fu - orbit_quarter_angle))] * orbit_radius) >> 8;
-	orbit_x_offset_high = 0u;
-	orbit_y_offset_high = 0u;
-	if ((orbit_angle & 0x40u) != 0u)
+	orbit_quarter_angle &= 0x3F;
+	game.orbit_x_offset = (orbit_cosines[orbit_quarter_angle] * radius) >> 8;
+	game.orbit_y_offset = (orbit_cosines[63 - orbit_quarter_angle] * radius) >> 8;
+	if (angle & 0x40)
 	{
-		swap = orbit_y_offset_low;
-		orbit_y_offset_low = orbit_x_offset_low;
-		orbit_x_offset_low = swap;
+		uint8_t swap = game.orbit_y_offset;
+
+		game.orbit_y_offset = game.orbit_x_offset;
+		game.orbit_x_offset = swap;
 	}
-	if ((int8_t)orbit_angle < 0)
-		orbit_y_offset = 0u - orbit_y_offset;
-	quadrant_bits = orbit_angle & 0xC0u;
-	quarter = quadrant_bits;
-	if (quadrant_bits != 0u && quarter != 0xC0u)
-		orbit_x_offset = 0u - orbit_x_offset;
+	if (angle & 0x80)
+		game.orbit_y_offset = -game.orbit_y_offset;
+	uint8_t quadrant_bits = angle & 0xC0;
+	if (quadrant_bits != 0 && quadrant_bits != (TURN * 3) / 4)
+		game.orbit_x_offset = -game.orbit_x_offset;
 }

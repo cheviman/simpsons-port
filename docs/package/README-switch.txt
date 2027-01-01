@@ -11,6 +11,7 @@ graphics and sounds out of your own ROM set.
 What you need
 -------------
 - simpsons.zip, MAME's ROM set of The Simpsons (4 Players World, set 1), as MAME has it;
+- optional, for OPTIONS > VERSION > JAPAN: simpsons2pj.zip (2 Players Japan), wherever simpsons.zip goes;
 - a Switch with Atmosphere.
 
 From the Homebrew Menu (the .nro)

@@ -18,10 +18,8 @@
  *    No coins at home: a player's START puts the coin and the attack in (console_controls), on the slot of the
  *    character he chose (each slot is a character: 1 Marge, 2 Homer, 3 Bart, 4 Lisa), and every box that would show
  *    INSERT COIN shows the game's own PRESS START (gauges.c). The cabinet's settings OPTIONS changes (the difficulty,
- *    the lives a credit gives, the attract mode's sound, the screen flipped) go into the EEPROM's settings, 68-7F,
- *    with their sum, before the boot reads them, and from OPTIONS into the work RAM's copy of them (59F0-) and the
- *    game's variables, as the boot's apply_settings takes them (symbols.txt: apply_settings 078A1A,
- *    eeprom_load_settings 05E00F, eeprom_write_sum 05EA57).
+ *    the lives a credit gives, the attract mode's sound, the screen flipped) go into the game's (game_settings) before
+ *    it starts and whenever OPTIONS changes them, and apply_settings puts to use those it takes only then.
  *
  *    The lives and continues (guideline 10): ARCADE's game keeps the cabinet's lives (OPTIONS' LIVES a credit) and
  *    OPTIONS' CONTINUES (0 to 9, or a START a continue as long as one likes, UNLIMITED; MR. PLOW MODE's FREE PLAY has
@@ -33,7 +31,6 @@
 #include "console_internal.h"
 
 #include "game.h"
-#include "simpsons/machine.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -50,20 +47,14 @@
 #define LENT_CREDIT         1u         /* (start_game) */
 #define SOUND_SILENCE       0x0000u    /* the sound program's command 00: everything silenced (game_start_clear) */
 
-/* The EEPROM's settings (assets/eeprom.txt: 68-7F; the boot copies 68-7D into the work RAM at 59F0) */
-#define EEPROM_DIFFICULTY   0x6Cu      /* 59F4 difficulty_option: 0-3 */
-#define EEPROM_LIVES        0x6Du      /* 59F5 lives_option: the lives a credit gives, less one */
-#define EEPROM_DEMO_SOUND   0x6Eu      /* 59F6 attract_sound_option */
-#define EEPROM_SCREEN_FLIP  0x6Fu      /* 59F7 screen_flip_option */
-#define EEPROM_SUM          0x7Eu      /* the sum of 00-7D, big endian (eeprom_write_sum) */
-
 console_state console = { .last_presser = 0 };
 int console_slot_of[CONSOLE_PLAYERS];    /* (-1 each from console_attach on) */
 
-/* The factory's (assets/eeprom.txt): NORMAL, 2 lives, the attract mode's sound on, the screen the right way up */
+/* The factory's (assets/settings.txt): NORMAL, 2 lives, the attract mode's sound on, the screen the right way up */
 console_settings_t console_settings = { .window_scale = 3, .pixels = PIXELS_SHARP, .volume = 5, .vsync = true,
 	.wide = WIDE_AUTO, .game_difficulty = 1, .game_lives = 2, .game_continues = CONSOLE_CONTINUES_DEFAULT,
-	.demo_sound = true, .upside_down = false, .bart_shirt = true, .stereo = true };    /* (STEREO at every start:
+	.demo_sound = true, .upside_down = false, .bart_shirt = true, .stereo = true,
+	.vibration = true };    /* (STEREO at every start:
 	   Sebas, "que siempre inicie en stereo"; OPTIONS > SOUND > SOUND makes it MONO till the game closes) */
 
 const char *const console_pixel_names[PIXELS_KINDS] = { "sharp", "smooth", "bilinear", "crt" };
@@ -130,21 +121,20 @@ static uint8_t scene_skipped;          /* the story's step being skipped whole (
 static uint8_t scene_quiet;            /* the frames of black and silence left after a story skipped whole */
 
 /* The name entry after a game (mode_phase 4, name_entry_phase): a column for each slot whose score made the table, each
-   typing its initials with its own slot's controls, its entry (name_entry_records: 3842 + 4 x slot) done at bit 7. A
+   typing its initials with its own slot's controls, its entry (name_entry_records) done at its place's bit 7. A
    player who continued as another character played two slots, and his controls are on the last one alone: the other
    column waited for controls nobody had (the players' issue 36). Here a player's controls go to the first of the slots
    he played this game whose entry is not done, left to right as the columns are, then to the next */
 #define PHASE_NAME_ENTRY    4u
-#define NAME_ENTRY_RECORDS  0x3842u
 #define NAME_ENTRY_DONE     0x80u
 static uint8_t slots_played[CONSOLE_PLAYERS];    /* each player's slots in this game, a bit each (from the choice on) */
 
 static int name_entry_slot(int player, int slot)
 {
-	if (game_mode != GAME_MODE_GAME || mode_phase != PHASE_NAME_ENTRY)
+	if (game.game_mode != GAME_MODE_GAME || game.mode_phase != PHASE_NAME_ENTRY)
 		return slot;
 	for (int played = 0; played < CONSOLE_PLAYERS; played++)
-		if ((slots_played[player] & (1u << played)) && !(mem_read8((uint16_t)(NAME_ENTRY_RECORDS + 4u * played)) & NAME_ENTRY_DONE))
+		if ((slots_played[player] & (1u << played)) && !(game.name_entry_records[played].place & NAME_ENTRY_DONE))
 			return played;
 	return slot;
 }
@@ -156,15 +146,9 @@ void console_slots_played_forget(void)
 
 /* ---- the slots ---- */
 
-/* The slot's record of the players' (player_variable_records, 07E821: four of 27 bytes, the slots' order) */
-static const struct player *slot_record(int slot)
-{
-	return PLAYER(player_variable_records_ADDRESS + (uint32_t)slot * (uint32_t)sizeof(struct player));
-}
-
 bool console_slot_plays(int slot)
 {
-	return slot >= 0 && slot < CONSOLE_PLAYERS && (players_playing & slot_record(slot)->bit) != 0u;
+	return slot >= 0 && slot < CONSOLE_PLAYERS && (game.players_playing & (1u << slot)) != 0u;
 }
 
 bool console_slot_joining(int slot)
@@ -174,7 +158,7 @@ bool console_slot_joining(int slot)
 
 static uint8_t slot_lives(int slot)
 {
-	return RAM8(slot_record(slot)->lives);
+	return (uint8_t)SLOT_LIVES(slot);
 }
 
 bool console_join(int slot, bool coin, bool attack)
@@ -195,13 +179,13 @@ bool console_join_going_on(int slot)
 /* Whether the game shows the story whose skip takes all of it (scene_skipped) */
 static bool story_skipped_whole(void)
 {
-	return console.page == PAGE_GAME && game_mode == GAME_MODE_GAME && mode_phase == PHASE_STEPS
-		&& game_step == STEP_STORY_1 && console.mode != MODE_INTRO && !console_lan_playing();
+	return console.page == PAGE_GAME && game.game_mode == GAME_MODE_GAME && game.mode_phase == PHASE_STEPS
+		&& game.game_step == STEP_STORY_1 && console.mode != MODE_INTRO && !console_lan_playing();
 }
 
 bool console_scene_skipping(void)
 {
-	return scene_skipped != 0u && game_step == scene_skipped && story_skipped_whole();
+	return scene_skipped != 0u && game.game_step == scene_skipped && story_skipped_whole();
 }
 
 bool console_scene_quiet(void)
@@ -215,12 +199,12 @@ static void start_pressed(int player)
 {
 	const int slot = console_slot_of[player];
 
-	if (game_mode != GAME_MODE_GAME || console.quitting_game || !console_player_may_join(player))
+	if (game.game_mode != GAME_MODE_GAME || console.quitting_game || !console_player_may_join(player))
 		return;    /* (FRANK GRIMES LIFE: its one player alone) */
 	if (slot >= 0 && (console_slot_plays(slot) || console_slot_joining(slot)))
 	{
 		if (console_slot_plays(slot) && story_skipped_whole())
-			scene_skipped = game_step;    /* (the story before stage 1: all of it) */
+			scene_skipped = game.game_step;    /* (the story before stage 1: all of it) */
 		else if (console_slot_plays(slot) && console_in_scene())
 			scene_skips[slot] = SCENE_SKIP_FRAMES;    /* (a scene: skipped as by his attack, check_skip) */
 		return;
@@ -237,9 +221,9 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 	if (arcade_test)
 	{
 		/* (the board's inputs as the script left them: its coins, and each player's buttons on his own slot) */
-		console.page = game_mode == GAME_MODE_GAME ? PAGE_GAME : PAGE_MENU;
+		console.page = game.game_mode == GAME_MODE_GAME ? PAGE_GAME : PAGE_MENU;
 		for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
-			simpsons_board.players[slot] = (uint8_t)~pressed[slot];
+			game_controls.players[slot] = (uint8_t)~pressed[slot];
 		return;
 	}
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
@@ -247,19 +231,19 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 		const uint8_t fresh = (uint8_t)(pressed[player] & ~controls_last[player]);
 
 		fresh_of[player] = fresh;
-		if ((starts & (1u << player)) || (fresh & (SIMPSONS_ATTACK | SIMPSONS_JUMP)))
+		if ((starts & (1u << player)) || (fresh & (CONTROL_ATTACK | CONTROL_JUMP)))
 			console.last_presser = player;
 		controls_last[player] = pressed[player];
 		/* out of a game, a player's controls newly pressed are the menus' actions too (whatever the port reads into
 		   them: its keys and pads as each player's), besides the ones the port sends (console_actions) */
 		if (console.page != PAGE_GAME)
 		{
-			const uint32_t actions = ((fresh & SIMPSONS_UP) ? ACTION_BIT(ACTION_UP) : 0u)
-				| ((fresh & SIMPSONS_DOWN) ? ACTION_BIT(ACTION_DOWN) : 0u)
-				| ((fresh & SIMPSONS_LEFT) ? ACTION_BIT(ACTION_LEFT) : 0u)
-				| ((fresh & SIMPSONS_RIGHT) ? ACTION_BIT(ACTION_RIGHT) : 0u)
-				| ((fresh & SIMPSONS_ATTACK) ? ACTION_BIT(ACTION_ACCEPT) : 0u)
-				| ((fresh & SIMPSONS_JUMP) ? ACTION_BIT(ACTION_BACK) : 0u);
+			const uint32_t actions = ((fresh & CONTROL_UP) ? ACTION_BIT(ACTION_UP) : 0u)
+				| ((fresh & CONTROL_DOWN) ? ACTION_BIT(ACTION_DOWN) : 0u)
+				| ((fresh & CONTROL_LEFT) ? ACTION_BIT(ACTION_LEFT) : 0u)
+				| ((fresh & CONTROL_RIGHT) ? ACTION_BIT(ACTION_RIGHT) : 0u)
+				| ((fresh & CONTROL_ATTACK) ? ACTION_BIT(ACTION_ACCEPT) : 0u)
+				| ((fresh & CONTROL_JUMP) ? ACTION_BIT(ACTION_BACK) : 0u);
 
 			console.pressed |= actions;
 			console.player_pressed[player] |= actions | ((starts & (1u << player)) ? ACTION_BIT(ACTION_START) : 0u);
@@ -294,23 +278,23 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 		{
 			/* (a START's skip of a scene: the attack let go at its first frame, for its press to be new) */
 			if (scene_skips[slot] == SCENE_SKIP_FRAMES)
-				slots[slot] &= (uint8_t)~(SIMPSONS_ATTACK | SIMPSONS_JUMP);
+				slots[slot] &= (uint8_t)~(CONTROL_ATTACK | CONTROL_JUMP);
 			else
-				slots[slot] |= SIMPSONS_ATTACK;
+				slots[slot] |= CONTROL_ATTACK;
 			scene_skips[slot]--;
 		}
 	if (scene_quiet > 0u)
 		scene_quiet--;
 	if (!console_scene_skipping())
 	{
-		if (scene_skipped != 0u && console.page == PAGE_GAME && game_mode == GAME_MODE_GAME)
+		if (scene_skipped != 0u && console.page == PAGE_GAME && game.game_mode == GAME_MODE_GAME)
 			scene_quiet = SCENE_QUIET_FRAMES;    /* (the story over: its tune's last frames unheard) */
 		scene_skipped = 0u;    /* (or its game over) */
 	}
 	else
 		for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 			if (console_slot_plays(slot))    /* (his own controls not on the board: a button held is no new press) */
-				slots[slot] = simpsons_board.frame % SCENE_SKIP_EVERY < SCENE_SKIP_PRESSED ? SIMPSONS_ATTACK : 0u;
+				slots[slot] = game_frame_number() % SCENE_SKIP_EVERY < SCENE_SKIP_PRESSED ? CONTROL_ATTACK : 0u;
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
 		const int frame = joins[slot].frames - 1;
@@ -318,7 +302,7 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 		if (frame < 0)
 			continue;
 		if (joins[slot].coin && frame < JOIN_COIN_FRAMES)
-			coins |= (uint8_t)(SIMPSONS_COIN1 << slot);
+			coins |= (uint8_t)(CONTROL_COIN_1 << slot);
 		if (!joins[slot].attack)
 		{
 			if (frame >= JOIN_ATTACK_FROM)
@@ -328,22 +312,22 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 			}
 		}
 		else if (frame < JOIN_ATTACK_FROM)
-			slots[slot] &= (uint8_t)~(SIMPSONS_ATTACK | SIMPSONS_JUMP);    /* (let go, for the attack's press to be new) */
+			slots[slot] &= (uint8_t)~(CONTROL_ATTACK | CONTROL_JUMP);    /* (let go, for the attack's press to be new) */
 		else if (console_slot_plays(slot))
 		{
 			joins[slot].frames = 0;    /* (in: the player's own controls from now on) */
 			continue;
 		}
 		else if ((frame - JOIN_ATTACK_FROM) % JOIN_ATTACK_EVERY < JOIN_ATTACK_FRAMES)
-			slots[slot] |= SIMPSONS_ATTACK;
+			slots[slot] |= CONTROL_ATTACK;
 		else
-			slots[slot] &= (uint8_t)~SIMPSONS_ATTACK;
+			slots[slot] &= (uint8_t)~CONTROL_ATTACK;
 		if (++joins[slot].frames > JOIN_FRAMES)
 			joins[slot].frames = 0;
 	}
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
-		simpsons_board.players[slot] = (uint8_t)~slots[slot];
-	simpsons_board.coins = (uint8_t)~coins;
+		game_controls.players[slot] = (uint8_t)~slots[slot];
+	game_controls.coins = (uint8_t)~coins;
 }
 
 void console_actions(uint32_t pressed)
@@ -385,8 +369,7 @@ void console_set_mode_lives(int lives, int continues)
 {
 	console.mode_lives = lives;
 	console.mode_continues = continues;
-	/* (OPTIONS' as apply_settings takes them: lives_option plus one) */
-	lives_per_credit = (uint8_t)(lives != LIVES_CABINET ? lives : console_settings.game_lives);
+	game_settings.lives_per_credit = (uint8_t)(lives != LIVES_CABINET ? lives : console_settings.game_lives);
 }
 
 bool console_credit_allowed(int player)
@@ -429,46 +412,34 @@ void console_start_arcade(int player)
 }
 
 /* The attract mode's own start of a game, with no player in it yet: it starts the game when a slot has a credit, so
-   one is lent to the first slot for its frame (the factory's EEPROM has a credit for each slot of its own,
+   one is lent to the first slot for its frame (the factory's settings have a credit for each slot of its own,
    separate_coin_slots: a slot's credit would bring its character in on the portraits) and taken back; no slot's
    credit is left, and nobody has joined (players_joined is the credit count's high byte, 0) */
-static void start_game(uint16_t u)
+static void start_game(void)
 {
-	const uint16_t kept_credits = credits, kept_slot_credits = slot_credits;
+	const uint16_t kept_credits = game.credits, kept_slot_credits = game.coin_slots[0].own_credits;
 
-	credits = LENT_CREDIT;
-	slot_credits = LENT_CREDIT;
-	original_attract(u);
-	credits = kept_credits;
-	slot_credits = kept_slot_credits;
+	game.credits = LENT_CREDIT;
+	game.coin_slots[0].own_credits = LENT_CREDIT;
+	original_attract();
+	game.credits = kept_credits;
+	game.coin_slots[0].own_credits = kept_slot_credits;
 }
 
 /* ---- the cabinet's settings ---- */
 
-void console_settings_into_eeprom(void)
+void console_settings_into_cabinet(void)
 {
-	uint8_t *data = simpsons_board.eeprom.data;
-	uint16_t sum = 0;
-
-	data[EEPROM_DIFFICULTY] = (uint8_t)console_settings.game_difficulty;
-	data[EEPROM_LIVES] = (uint8_t)(console_settings.game_lives - 1);
-	data[EEPROM_DEMO_SOUND] = console_settings.demo_sound ? 1u : 0u;
-	data[EEPROM_SCREEN_FLIP] = console_settings.upside_down ? 1u : 0u;
-	for (unsigned address = 0; address < EEPROM_SUM; address++)
-		sum = (uint16_t)(sum + data[address]);
-	data[EEPROM_SUM] = (uint8_t)(sum >> 8);
-	data[EEPROM_SUM + 1u] = (uint8_t)sum;
+	game_settings.difficulty = (uint8_t)console_settings.game_difficulty;
+	game_settings.lives_per_credit = (uint8_t)console_settings.game_lives;
+	game_settings.attract_sound = console_settings.demo_sound;
+	game_settings.flip_screen = console_settings.upside_down;
 }
 
-/* (as the boot takes them: eeprom_load_settings copies the EEPROM's 68-7D to 59F0-, apply_settings sets the game's
-   variables and the chips' flip from them) */
+/* (with the game on: the screen's flip is put to use by apply_settings alone) */
 void console_settings_into_game(void)
 {
-	console_settings_into_eeprom();
-	difficulty_option = (uint8_t)console_settings.game_difficulty;
-	lives_option = (uint8_t)(console_settings.game_lives - 1);
-	attract_sound_option = console_settings.demo_sound ? 1u : 0u;
-	screen_flip_option = console_settings.upside_down ? 1u : 0u;
+	console_settings_into_cabinet();
 	apply_settings();
 }
 
@@ -479,30 +450,26 @@ void console_settings_into_game(void)
 static void end_game_now(void)
 {
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
-		RAM8(slot_record(slot)->lives) = 0u;
-	io_write8(tile_chip_scroll_control, 0u);
+		SLOT_LIVES(slot) = 0u;
+	scroll_layer_a_by_lines(false);
 	clear_sprites();
 	clear_tile_layers();
 	queue_sound_always(SOUND_SILENCE);
 	reset_for_game();
-	credits = 0u;
-	slot_credits = 0u;
-	slot_2_credits = 0u;
-	slot_3_credits = 0u;
-	slot_4_credits = 0u;
-	players_playing = 0u;
-	players_going_on = 0u;
-	mode_step = 0u;
-	mode_phase = 0u;
-	game_step = 0u;
-	step_phase = 0u;
-	step_subphase = 0u;
-	step_countdown = 0u;
-	game_mode = GAME_MODE_ATTRACT;
-	marge_state = 0u;
-	homer_state = 0u;
-	bart_state = 0u;
-	lisa_state = 0u;
+	game.credits = 0u;
+	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
+	{
+		game.coin_slots[slot].own_credits = 0u;
+		game.player_variables[slot].state = PLAYER_OUT;
+	}
+	game.players_playing = 0u;
+	game.mode_step = 0u;
+	game.mode_phase = 0u;
+	game.game_step = 0u;
+	game.step_phase = 0u;
+	game.step_subphase = 0u;
+	game.step_countdown = 0u;
+	game.game_mode = GAME_MODE_ATTRACT;
 }
 
 void console_end_game(void)
@@ -512,7 +479,7 @@ void console_end_game(void)
 
 /* The game mode's frame: the game's own, the character choice over its portraits, or its end where the pause's QUIT
    GAME or RESTART (or the choice left) asked for it */
-void game_mode_frame(uint16_t u)
+void game_mode_frame(void)
 {
 	if (console.quitting_game)
 	{
@@ -536,7 +503,7 @@ void game_mode_frame(uint16_t u)
 		return;    /* (MR. PLOW MODE's game over: it ends at its next frame) */
 	same_character_marks();
 	wide_screen_sides();    /* (the game's screen limits by WIDE's sides: wide.c) */
-	original_game_mode_frame(u);
+	original_game_mode_frame();
 	if (console.page == PAGE_CHOICE)
 		same_character_portraits();
 }
@@ -550,43 +517,39 @@ void game_mode_frame(uint16_t u)
    algo, que lo saque"): the screen and the sound cleared, the TV drawn again (tv.c), the menu */
 static void attract_watch(void)
 {
-	uint16_t place = 0, sprite_place = 0;
-
-	vector_clear_objects(&place, &sprite_place);
+	clear_objects();
 	clear_sprites();
 	queue_sound_always(SOUND_SILENCE);
-	mode_step = 0u;
-	mode_phase = 0u;
-	game_step = 0u;
-	step_phase = 0u;
-	step_subphase = 0u;
-	step_countdown = 0u;
+	game.mode_step = 0u;
+	game.mode_phase = 0u;
+	game.game_step = 0u;
+	game.step_phase = 0u;
+	game.step_subphase = 0u;
+	game.step_countdown = 0u;
 	console.page = PAGE_ATTRACT;
 	console.page_frames = 0;
 }
 
-static bool attract_watch_frame(uint16_t u, uint32_t pressed)
+static bool attract_watch_frame(uint32_t pressed)
 {
-	uint16_t place = 0, sprite_place = 0;
-
 	if (!pressed)
 	{
 		console.page_frames++;
-		original_attract(u);
+		original_attract();
 		return true;
 	}
-	vector_clear_objects(&place, &sprite_place);
+	clear_objects();
 	clear_sprites();
 	clear_tile_layers();
-	io_write8(tile_chip_scroll_control, 0u);
+	scroll_layer_a_by_lines(false);
 	queue_sound_always(SOUND_SILENCE);
-	mode_step = 0u;
-	mode_phase = 0u;
-	game_step = 0u;
-	step_phase = 0u;
-	step_subphase = 0u;
-	step_countdown = 0u;
-	gauges_shown = 0u;    /* (the demo's top line off: original_attract clears it at each frame, and with the demo
+	game.mode_step = 0u;
+	game.mode_phase = 0u;
+	game.game_step = 0u;
+	game.step_phase = 0u;
+	game.step_subphase = 0u;
+	game.step_countdown = 0u;
+	game.gauges_shown = 0u;    /* (the demo's top line off: original_attract clears it at each frame, and with the demo
 	                         skipped it ran no more, so the menu kept the line and WIDE's sides went black under it,
 	                         till the next game; the players' issue 50) */
 	tv_forget();
@@ -599,7 +562,7 @@ static bool attract_watch_frame(uint16_t u, uint32_t pressed)
 /* The attract mode's frame: the presentation at power-on, the cabinet's attract mode after it when it was left
    untouched, then the menus on the TV; ARCADE's coin, and the attract's own start of the game once its credit has
    gone in */
-void attract(uint16_t u)
+void attract(void)
 {
 	uint32_t pressed = console.pressed;
 	uint32_t player_pressed[CONSOLE_PLAYERS];
@@ -611,7 +574,7 @@ void attract(uint16_t u)
 	same_character_marks();    /* (the game's own marks out of a game) */
 	if (arcade_test)
 	{
-		original_attract(u);    /* (the arcade's own: a script's coins start its game) */
+		original_attract();    /* (the arcade's own: a script's coins start its game) */
 		return;
 	}
 	if (console.page == PAGE_GAME || console.page == PAGE_CHOICE)
@@ -678,7 +641,7 @@ void attract(uint16_t u)
 	}
 	if (console.page == PAGE_ATTRACT)
 	{
-		if (attract_watch_frame(u, pressed))
+		if (attract_watch_frame(pressed))
 			return;
 		pressed = 0;    /* (the button that ended it picks nothing on the menu) */
 		memset(player_pressed, 0, sizeof(player_pressed));
@@ -686,8 +649,8 @@ void attract(uint16_t u)
 	menu_frame(pressed, player_pressed);
 	if (console.page == PAGE_STARTING)
 	{
-		start_game(u);
-		if (game_mode != GAME_MODE_ATTRACT)
+		start_game();
+		if (game.game_mode != GAME_MODE_ATTRACT)
 		{
 			tv_forget();
 			choice_open();
@@ -697,9 +660,74 @@ void attract(uint16_t u)
 	tv_frame();
 }
 
-/* ---- MULTIPLAYER: the console as at power-on ---- */
+/* ---- the game reset: MULTIPLAYER's start, OPTIONS > VERSION ---- */
+
+static bool japan_there;      /* the Japanese set is in the player's assets */
+static bool japan_in_play;    /* the game's rules are its */
+
+void console_set_japan_there(bool there)
+{
+	japan_there = there;
+}
+
+bool console_japan_there(void)
+{
+	return japan_there;
+}
+
+bool console_japan(void)
+{
+	bool japan = console_settings.japan;
+
+	console_lan_version(&japan);
+	return japan && japan_there;
+}
+
+/* (the characters are the game's four, chosen on the portraits as in the game of four seats, and its demos for four players) */
+const char *console_rules(void)
+{
+	return console_japan() ? "simpsons2pj,-choose_character,-four_demos" : "simpsons";
+}
+
+/* VERSION changed, as OPTIONS closes; or a LAN game of the other version over, back on the MULTIPLAYER page */
+static bool version_reset_wanted(void)
+{
+	return console.booted && (console.page == PAGE_MENU || console.page == PAGE_LAN) && console_japan() != japan_in_play;
+}
+
+bool console_reset_wanted(void)
+{
+	return console_lan_reset_wanted() || version_reset_wanted();
+}
+
+void console_reset_done(void)
+{
+	japan_in_play = console_japan();
+	if (console_lan_reset_wanted())
+		console_lan_begin();
+	else
+	{
+		/* (the page it was on, the Konami code's page as it was left) */
+		const console_state before = console;
+
+		console_power_on(before.page, before.choice);
+		console.konami_stage = before.konami_stage;
+		console.infinite_lives = before.infinite_lives;
+		console.infinite_health = before.infinite_health;
+		console.repeats = before.repeats;
+		console.code_entered = before.code_entered;
+	}
+	fprintf(stderr, "Version: %s\n", japan_in_play ? "JAPAN" : "WORLD");
+}
 
 void console_lan_power_on(void)
+{
+	console_power_on(PAGE_MENU, 0);
+	console.lan_start_due = true;
+	console_scores_lan(true);
+}
+
+void console_power_on(int page, int choice)
 {
 	const console_state fresh = { .last_presser = 0 };
 
@@ -707,8 +735,8 @@ void console_lan_power_on(void)
 	console.mode_continues = CONTINUES_UNLIMITED;    /* (console_attach's) */
 	console.infinite_lives = true;
 	console.repeats = true;
-	console.page = PAGE_MENU;    /* (no presentation: black over the boot, then the game's start) */
-	console.lan_start_due = true;
+	console.page = page;    /* (no presentation: black over the boot, then the page, or the LAN game's start) */
+	console.choice = choice;
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
 		console_slot_of[slot] = -1;
@@ -728,8 +756,7 @@ void console_lan_power_on(void)
 	wide_power_on();
 	modes_game_starting();
 	tv_forget();
-	console_settings_into_eeprom();    /* (the host's, over the factory's the board's reset put) */
-	console_scores_lan(true);
+	console_settings_into_cabinet();    /* (OPTIONS', or the host's, over the factory's the game's reset put) */
 	console_bart_shirt_apply();    /* (the video's recolouring, which the video's reset let go) */
 }
 
@@ -750,7 +777,8 @@ bool console_attach(const char *folder)
 	   tmnt-port's) */
 	console.infinite_lives = true;
 	console.repeats = true;
-	console_settings_into_eeprom();    /* (before the boot reads them) */
+	console_settings_into_cabinet();    /* (before the boot reads them) */
+	japan_in_play = console_japan();
 	console_bart_shirt_apply();
 	if (!draw_load_splash(folder))
 		fprintf(stderr, "%schevimanports.bmp cannot be read: the splash is left black\n", folder ? folder : "");
@@ -768,7 +796,7 @@ void console_overlay(console_picture *frame)
 	if (!console.booted)
 	{
 		/* (the board's boot, its RAM and ROM checks, under black) */
-		draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SIMPSONS_VIDEO_HEIGHT,
+		draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SCREEN_HEIGHT,
 			0x000000u);
 		return;
 	}
@@ -784,7 +812,7 @@ void console_overlay(console_picture *frame)
 	character_change_overlay(frame);
 	if (console_scene_quiet())    /* (a story skipped whole: black till its step ends, and over the picture it left
 	                                 until the next step draws its own) */
-		draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SIMPSONS_VIDEO_HEIGHT,
+		draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SCREEN_HEIGHT,
 			0x000000u);
 	konami_overlay(frame);
 	modes_overlay(frame);    /* (BOSS RUSH's crossing: its card on black) */
@@ -793,7 +821,7 @@ void console_overlay(console_picture *frame)
 		char text[40];
 
 		snprintf(text, sizeof(text), "WAITING FOR %s", console_lan_waiting());
-		draw_game_letters_centred(frame, SIMPSONS_VIDEO_HEIGHT / 2, 1, 0xFFD840u, text);
+		draw_game_letters_centred(frame, SCREEN_HEIGHT / 2, 1, 0xFFD840u, text);
 	}
 }
 
@@ -803,29 +831,32 @@ bool console_quit_requested(void)
 }
 
 /* The game's check_skip (game/skip.c): the frame a scene waits for a button at */
-void check_skip(uint16_t wait, uint16_t *p_presses_addresses, uint32_t *p_skipped)
+bool check_skip(uint8_t wait)
 {
-	scene_frame = simpsons_board.frame + 1u;
-	original_check_skip(wait, p_presses_addresses, p_skipped);
-	if (*p_skipped != 0u && story_skipped_whole())
-		scene_skipped = game_step;    /* (the story's part skipped by a button: the rest of it too) */
+	bool skipped;
+
+	scene_frame = game_frame_number() + 1u;
+	skipped = original_check_skip(wait);
+	if (skipped && story_skipped_whole())
+		scene_skipped = game.game_step;    /* (the story's part skipped by a button: the rest of it too) */
+	return skipped;
 }
 
 bool console_in_scene(void)
 {
-	if (game_mode != GAME_MODE_GAME || mode_phase != PHASE_STEPS)
+	if (game.game_mode != GAME_MODE_GAME || game.mode_phase != PHASE_STEPS)
 		return false;
-	if (game_step == STEP_STORY_1 || game_step == STEP_STORY_2 || game_step == STEP_STORY_3
-		|| game_step == STEP_STORY_4 || game_step == STEP_ENDING)
+	if (game.game_step == STEP_STORY_1 || game.game_step == STEP_STORY_2 || game.game_step == STEP_STORY_3
+		|| game.game_step == STEP_STORY_4 || game.game_step == STEP_ENDING)
 		return true;    /* (the stories and the ending, all of them: their parts before a button skips them too) */
-	return scene_frame != 0u && simpsons_board.frame < scene_frame + SCENE_GAP;
+	return scene_frame != 0u && game_frame_number() < scene_frame + SCENE_GAP;
 }
 
 bool console_can_pause(void)
 {
 	/* (the character choice too, Sebas: "en el menu de elegir personaje, no va a la pausa": its QUIT GAME back to the
 	   menu; not in a scene, "en las cinematicas que no se pause") */
-	return (console.page == PAGE_GAME || console.page == PAGE_CHOICE) && game_mode == GAME_MODE_GAME
+	return (console.page == PAGE_GAME || console.page == PAGE_CHOICE) && game.game_mode == GAME_MODE_GAME
 		&& !console.quitting_game && !(console.page == PAGE_GAME && console_in_scene());
 }
 
@@ -864,20 +895,19 @@ void console_describe(char *text, size_t size)
 	static const char *const pages[] = { "presentation", "menu", "mr. plow mode", "options", "video", "controls",
 		"starting", "choice", "game", "lan", "lan name", "lan rooms", "lan room", "konami", "attract", "sound" };
 	char konami[160] = "";
-	const uint8_t *eeprom = simpsons_board.eeprom.data;
 
 	snprintf(text, size, "page %s, game_mode %u, mode_phase %u, game_step %u, slots %d %d %d %d, choice %d%s %d%s %d%s "
-		"%d%s, change %d %d %d %d, playing %02X, lives %u %u %u %u, credits %u; eeprom 6C-6F %02X %02X %02X %02X sum "
-		"%02X%02X; difficulty_setting %u, lives_per_credit %u", pages[console.page], (unsigned)game_mode,
-		(unsigned)mode_phase, (unsigned)game_step, console_slot_of[0], console_slot_of[1], console_slot_of[2],
+		"%d%s, change %d %d %d %d, playing %02X, lives %u %u %u %u, credits %u; difficulty %u, "
+		"lives a credit %u, demo sound %u, flip %u", pages[console.page], (unsigned)game.game_mode,
+		(unsigned)game.mode_phase, (unsigned)game.game_step, console_slot_of[0], console_slot_of[1], console_slot_of[2],
 		console_slot_of[3], console.choice_character[0], console.choice_picked[0] ? "*" : "",
 		console.choice_character[1], console.choice_picked[1] ? "*" : "", console.choice_character[2],
 		console.choice_picked[2] ? "*" : "", console.choice_character[3], console.choice_picked[3] ? "*" : "",
 		console.character_change[0] - 1, console.character_change[1] - 1, console.character_change[2] - 1,
-		console.character_change[3] - 1, (unsigned)players_playing, (unsigned)slot_lives(0), (unsigned)slot_lives(1),
-		(unsigned)slot_lives(2), (unsigned)slot_lives(3), (unsigned)credits, eeprom[EEPROM_DIFFICULTY],
-		eeprom[EEPROM_LIVES], eeprom[EEPROM_DEMO_SOUND], eeprom[EEPROM_SCREEN_FLIP], eeprom[EEPROM_SUM],
-		eeprom[EEPROM_SUM + 1u], (unsigned)difficulty_setting, (unsigned)lives_per_credit);
+		console.character_change[3] - 1, (unsigned)game.players_playing, (unsigned)slot_lives(0), (unsigned)slot_lives(1),
+		(unsigned)slot_lives(2), (unsigned)slot_lives(3), (unsigned)game.credits,
+		(unsigned)game_settings.difficulty, (unsigned)game_settings.lives_per_credit,
+		(unsigned)game_settings.attract_sound, (unsigned)game_settings.flip_screen);
 	if (console.mode != MODE_NONE)
 	{
 		const size_t used = strlen(text);
@@ -895,17 +925,17 @@ void console_describe(char *text, size_t size)
 			"continues %d%s; step_phase %u; vitality %02X %02X %02X %02X; x %04X %04X %04X %04X, flags %02X %02X %02X %02X, kinds %02X %02X %02X %02X, teamed %02X %02X %02X %02X, camera %04X",
 			console_slot_character[0], console_slot_character[1], console_slot_character[2], console_slot_character[3],
 			console.credits_put[0], console.credits_put[1], console.credits_put[2], console.credits_put[3],
-			console.mode_continues, konami, (unsigned)step_phase, (unsigned)OBJECT(OBJECT_ADDRESS(0))->vitality,
-			(unsigned)OBJECT(OBJECT_ADDRESS(2))->vitality, (unsigned)OBJECT(OBJECT_ADDRESS(4))->vitality,
-			(unsigned)OBJECT(OBJECT_ADDRESS(6))->vitality, (unsigned)OBJECT(OBJECT_ADDRESS(0))->x,
-			(unsigned)OBJECT(OBJECT_ADDRESS(2))->x, (unsigned)OBJECT(OBJECT_ADDRESS(4))->x,
-			(unsigned)OBJECT(OBJECT_ADDRESS(6))->x, (unsigned)OBJECT(OBJECT_ADDRESS(0))->flags,
-			(unsigned)OBJECT(OBJECT_ADDRESS(2))->flags, (unsigned)OBJECT(OBJECT_ADDRESS(4))->flags,
-			(unsigned)OBJECT(OBJECT_ADDRESS(6))->flags, (unsigned)OBJECT(OBJECT_ADDRESS(0))->kind,
-			(unsigned)OBJECT(OBJECT_ADDRESS(2))->kind, (unsigned)OBJECT(OBJECT_ADDRESS(4))->kind,
-			(unsigned)OBJECT(OBJECT_ADDRESS(6))->kind, (unsigned)OBJECT(OBJECT_ADDRESS(0))->player.teamed,
-			(unsigned)OBJECT(OBJECT_ADDRESS(2))->player.teamed, (unsigned)OBJECT(OBJECT_ADDRESS(4))->player.teamed,
-			(unsigned)OBJECT(OBJECT_ADDRESS(6))->player.teamed, (unsigned)camera_x);
+			console.mode_continues, konami, (unsigned)game.step_phase, (unsigned)game.objects[0].vitality,
+			(unsigned)game.objects[2].vitality, (unsigned)game.objects[4].vitality,
+			(unsigned)game.objects[6].vitality, (unsigned)game.objects[0].x,
+			(unsigned)game.objects[2].x, (unsigned)game.objects[4].x,
+			(unsigned)game.objects[6].x, (unsigned)game.objects[0].flags,
+			(unsigned)game.objects[2].flags, (unsigned)game.objects[4].flags,
+			(unsigned)game.objects[6].flags, (unsigned)game.objects[0].kind,
+			(unsigned)game.objects[2].kind, (unsigned)game.objects[4].kind,
+			(unsigned)game.objects[6].kind, (unsigned)game.objects[0].player.teamed,
+			(unsigned)game.objects[2].player.teamed, (unsigned)game.objects[4].player.teamed,
+			(unsigned)game.objects[6].player.teamed, (unsigned)game.camera_x);
 	}
 	{
 		/* (the players' boxes' colours, pen 11 of the palettes 20-23, which a player's hurt flash animates) */
@@ -915,13 +945,11 @@ void console_describe(char *text, size_t size)
 		for (unsigned palette = 0x20u; palette < 0x24u; palette++)
 		{
 			at = strlen(text);
-			snprintf(text + at, size > at ? size - at : 0, " %02X%02X",
-				(unsigned)simpsons_board.palette[(palette * 16u + 11u) * 2u],
-				(unsigned)simpsons_board.palette[(palette * 16u + 11u) * 2u + 1u]);
+			snprintf(text + at, size > at ? size - at : 0, " %04X", (unsigned)game_screen.colour[palette * 16u + 11u]);
 		}
 	}
 	{
-		/* (the high score table's first five: initials and the character, high_scores' records of 8 bytes) */
+		/* (the high score table's first five: initials and the character) */
 		size_t used = strlen(text);
 
 		snprintf(text + used, size > used ? size - used : 0, "; table");
@@ -931,14 +959,14 @@ void console_describe(char *text, size_t size)
 
 			for (unsigned letter = 0; letter < 3u; letter++)
 			{
-				const uint8_t value = RAM8(high_scores_ADDRESS + entry * 8u + letter);
+				const uint8_t value = game_high_scores[entry].initials[letter];
 
 				initials[letter] = value >= 0x20u && value < 0x7Fu ? (char)value : '?';
 			}
 			initials[3] = 0;
 			used = strlen(text);
 			snprintf(text + used, size > used ? size - used : 0, " %s%u", initials,
-				(unsigned)RAM8(high_scores_ADDRESS + entry * 8u + 5u));
+				(unsigned)game_high_scores[entry].icon);
 		}
 	}
 }
@@ -949,4 +977,8 @@ void console_joins_state(simpsons_state *state)
 	simpsons_state_part(state, "joins");
 	simpsons_state_bytes(state, joins, sizeof(joins));
 	simpsons_state_bytes(state, controls_last, sizeof(controls_last));
+	simpsons_state_bytes(state, &scene_frame, sizeof(scene_frame));
+	simpsons_state_bytes(state, scene_skips, sizeof(scene_skips));
+	simpsons_state_bytes(state, &scene_skipped, sizeof(scene_skipped));
+	simpsons_state_bytes(state, &scene_quiet, sizeof(scene_quiet));
 }

@@ -7,19 +7,21 @@ assets' formats, the checks against MAME) in [simpsons-decomp](https://github.co
 
 ## How the port works
 
-- **Game code.** The Konami 053248's and the Z80's machine code is decompiled to C (`src/`, `src/sound/`), so the
-  game runs natively with no CPU emulation. `runtime/src/game_program.c` runs it: the program calls the port back at
-  each frame's end (its frame waits), the IRQ and the sprite DMA's FIRQ are functions, the sound board runs on its
-  own timing (`runtime/src/sound_cpu.c`). The decompiled program needs less than 32 KB of stack: no thread of its
-  own on any platform.
+- **Game code.** The game is simpsons-decomp's C (`src/`), with no board under it since 2.0.0: no CPU, no memory map
+  and no chips' registers. What it keeps is a structure (`struct game game`, `src/state.h`) with pointers, its data are
+  lists by name, and its screen and its sound are the runtime's own. `runtime/src/game_program.c` runs it: it calls the
+  port back at each frame's end.
+- **Rules.** What the versions of the game differ in is a list of named rules (`runtime/include/game/rules.h`): WORLD
+  is `simpsons`, JAPAN `simpsons2pj` less its two-player character choice and demos. OPTIONS > VERSION changes them
+  between two starts of the game (`game_change_rules`, `game_reset`).
 - **Data.** The game loads its assets from a pack, `simpsons.assets` (`runtime/src/assets_pack.c`: "SMAP", a format,
-  a version, each region's spans and bytes), into the video and sound chips' memories and the programs' data piece
-  by piece. It opens no ROM.
-- **Video and sound.** The K052109, K053246/K053247, K053251 and the palette are a library
-  (`runtime/src/video.c`) that draws each frame into a 320 x 224 picture (wider in WIDE); the YM2151 and K053260
-  make the samples a platform plays (`runtime/src/sound_board.c`; STEREO takes the YM2151's second output).
-- **Platforms.** A port provides a window, input, audio output and the frame's pace through the board's hooks
-  (`runtime/include/simpsons/machine.h`, `runtime/include/game/game.h`); `ports/sdl2/` serves the computers and
+  a version, each region's spans and bytes). Format 2 has the Japanese version's three regions besides, where
+  `simpsons2pj.zip` was there; a 1.0.x pack (format 1) still gives all of WORLD. It opens no ROM.
+- **Video and sound.** `runtime/src/view.c` draws each frame from the game's layers and sprites into a 320 x 224
+  picture (wider in WIDE); the decompilation's own `screen.c` stays as its reference (`--check-view`). The sound
+  is made in integers by the runtime (STEREO takes the music's second output).
+- **Platforms.** A port provides a window, input, audio output and the frame's pace
+  (`runtime/include/game/game.h`); `ports/sdl2/` serves the computers and
   the devices, each with its own branches and CMake file (`ports/switch`, `ports/android`, `ports/ios`,
   `ports/anbernic`).
 

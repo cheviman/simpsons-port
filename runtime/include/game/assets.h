@@ -1,30 +1,22 @@
 /**
  *    Name:        assets.h
- *    Description: the game's assets (tools/extract_assets.py writes them from the player's ROM set) loaded back
- *                 into the board's memories
- *    Version:     0.1.0
+ *    Description: the game's assets, which the game reads as it starts (tools/extract_assets.py makes them once from the player's ROM set)
+ *    Version:     0.3.0
  *    Created:     06-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
- *    What the game reads at start instead of the ROM set (runtime/src/assets.c): the tiles and the sprites (PNG
- *    sheets) into the video chips' memories, as the chips read them; the samples (WAV) into the K053260's; and
- *    the data of both programs (text pieces by name, the sound program's music from the songs' MIDI files), kept
- *    as its pieces by the places the programs know them by; and the factory EEPROM (eeprom.txt). The programs'
- *    code is not in the assets (it is C): no piece is there (but the code the 053248's map engines read as tiles,
- *    which the data gives too).
- *    The data's 'record' lines are by the structures data/structures.txt gives (their values' types): the
- *    assets read back on their own.
- *
- *    The same can come from one file, the pack (simpsons.assets, runtime/src/assets_pack.c), for the devices: what a
- *    load gave, span by span. And from the player's ROM set straight, through the assets' layout (the places and
- *    lengths of what the assets give, runtime/src/assets_layout.c, no byte of the ROM in it): the bytes the assets
- *    would give, taken from the ROM set's at the same places. Either way the load leaves what the folder's leaves.
+ *    The pictures (PNG sheets) go to game/pictures.h; the samples (WAV) and the factory's settings are here; the version of the game they
+ *    are of says which rules it can be played by (game/rules.h). The game's data are game/program_data.h's, and the sound's
+ *    game/native_sound.h's. The files are at the top of runtime/src/assets.c.
  */
 #ifndef GAME_ASSETS_H
 #define GAME_ASSETS_H
 
+#include "game/settings.h"
+
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -32,84 +24,65 @@
 extern "C" {
 #endif
 
-/* The board's memories the assets fill (game/data.h's regions) */
-typedef enum
-{
-	GAME_ASSETS_PROGRAM,        /* game_program: the 053248 program's data */
-	GAME_ASSETS_SOUND,          /* game_sound: the Z80 program's data and music */
-	GAME_ASSETS_TILES,          /* game_tiles: the K052109's tiles */
-	GAME_ASSETS_SPRITES,        /* game_sprites: the K053246's sprite cells */
-	GAME_ASSETS_SAMPLES,        /* game_samples: the K053260's samples */
-	GAME_ASSETS_EEPROM,         /* game_eeprom: the ER5911's contents as the board leaves the factory */
-	GAME_ASSETS_REGIONS
-} game_assets_region;
-
-/* Where a region's bytes go: 'memory', the region's size (game_assets_size), and 'given', the same size or
-   NULL: a 1 at every byte an asset gives. The programs' data (GAME_ASSETS_PROGRAM, GAME_ASSETS_SOUND) may have no
-   memory: the game keeps it as its pieces only (game_assets_program_at, game_assets_sound_at), never in an image of
-   the ROM's regions; the tools that check the assets against the ROM set ask for the regions */
-typedef struct
-{
-	uint8_t *memory;
-	uint8_t *given;
-} game_assets_memory;
-
-/* A region's size (GAME_*_SIZE) and its name */
-size_t game_assets_size(game_assets_region region);
-const char *game_assets_name(game_assets_region region);
-
-/* The assets under 'folder' (assets/) into 'into' (each region cleared first): NULL, or what is wrong */
-const char *game_assets_load_into(const char *folder, const game_assets_memory into[GAME_ASSETS_REGIONS]);
-
-/* The same into game/data.h's regions (game_program, game_sound, game_tiles, game_sprites, game_samples,
-   game_eeprom) */
+/* The assets of a folder (assets/), or with no folder (NULL) those of the player's ROM set, which one of the next has taken. NULL, or what
+   is wrong */
 const char *game_assets_load(const char *folder);
 
-/* The programs' data the last load gave, by the place a program knows it by (its region's offset: the 053248's
-   000000-07FFFF, a bank's window resolved; the Z80's 00000-27FFF): the byte's piece from there on, or NULL where the
-   assets give nothing (the program's code) */
-const uint8_t *game_assets_program_at(uint32_t place);
-const uint8_t *game_assets_sound_at(uint32_t place);
-
-/* A stretch of a region: its first byte's place and its length */
-typedef struct
-{
-	uint32_t place, length;
-} game_assets_span;
-
-/* What the last load gave, by region (none until one has loaded): the four memories' given bytes as stretches, in
-   order and apart; the programs' data as its pieces, in order. 'spans' points to the list (until the next load) */
-size_t game_assets_loaded_spans(game_assets_region region, const game_assets_span **spans);
-
-/* ---- the pack and the ROM set (runtime/src/assets_pack.c) ---- */
+/* ---- the player's ROM set, and the pack made from it (runtime/src/assets_pack.c) ---- */
 
 #define GAME_ASSETS_PACK_FILE "simpsons.assets"
 
-/* The layout this build was made for (runtime/src/assets_layout.c): the spans a load gives, by region, in
-   game_assets_loaded_spans' form */
-size_t game_assets_layout_spans(game_assets_region region, const game_assets_span **spans);
+/* The ROM set at 'source', simpsons.zip or a folder of its files, and with it the Japanese one (simpsons2pj) if it is there too: in the
+   same place or in simpsons2pj.zip beside it. 'japan' (or NULL): what the Japanese one lacks, "" if nothing. NULL, or what is wrong */
+const char *game_assets_rom_set_take(const char *source, const char **japan);
 
-/* This build's version of the assets: the layout's spans and the names and places of the tables both programs' C
-   reads by name (a build that reads other places reads another pack) */
-uint32_t game_assets_version(void);
-
-/* The pack of what the last load gave, written to 'path' (the memories the load filled must still hold it): NULL,
-   or what failed (a load of another layout than this build's is not written) */
+/* What was taken as a file, the pack, which has of it only what the game needs; and a pack, from a file or already read whole (a device's
+   own asset), in the place of the ROM set. Writing takes the place of a pack that is there once the new one is whole */
 const char *game_assets_pack_write(const char *path);
+bool game_assets_is_pack(const char *path);
+const char *game_assets_pack_take(const char *path);
+const char *game_assets_pack_take_bytes(const uint8_t *pack, size_t size);
 
-/* Whether 'path' is a file that starts as a pack does */
-int game_assets_is_pack(const char *path);
+/* Whether what was taken has the Japanese set: the later versions' rules need it (game/rules.h) */
+bool game_assets_have_japan(void);
 
-/* A pack into 'into', as game_assets_load_into loads the folder: from a file, or already read whole (a device's
-   own assets, which are no files). A pack of another version of the game is refused. NULL, or what failed */
-const char *game_assets_pack_load_into(const char *path, const game_assets_memory into[GAME_ASSETS_REGIONS]);
-const char *game_assets_pack_load_bytes_into(const uint8_t *bytes, size_t size,
-	const game_assets_memory into[GAME_ASSETS_REGIONS]);
+/* The Japanese set at 'source' (simpsons2pj.zip, or a folder), beside what was taken without it: NULL, or what is wrong. The pack is to be
+   written again with it */
+const char *game_assets_japan_take(const char *source);
 
-/* The player's ROM set at 'source' (a .zip or a folder, game/extract.h) into 'into' through this build's layout:
-   what the assets would give, nothing else (game/data.h's regions, which the set is read into first, are left with
-   that alone). NULL, or what failed */
-const char *game_assets_rom_set_load_into(const char *source, const game_assets_memory into[GAME_ASSETS_REGIONS]);
+/* Lets go of what the pictures and the samples are made from, once the game has been loaded and the pack, if it is to be, written: what is
+   left is enough for game_change_rules (game/game.h) */
+void game_assets_forget_pictures(void);
+
+/* The samples, by the numbers the instruments have for them: the pitch each starts at, and its levels and how many; none (NULL) where
+   there is no sample of that number. 'owned' is the loader's */
+typedef struct
+{
+	uint16_t pitch;
+	const int8_t *levels;
+	uint32_t count;
+	int8_t *owned;
+} game_sample;
+
+const game_sample *game_assets_samples(uint32_t *count);
+
+/* The settings as the game leaves the factory (settings.txt) */
+const struct settings *game_assets_factory_settings(void);
+
+/* The settings an EEPROM's 128 bytes have, as 1.0.x kept them (simpsons.nv), once the ROM set or the pack has been taken: false, they are
+   not the game's (their sum is another), and 'into' stays as it was */
+#define GAME_ASSETS_EEPROM_SIZE 128
+bool game_assets_settings_of_eeprom(const uint8_t *eeprom, struct settings *into);
+
+/* Which version the last load's assets are of (set.txt): 0 simpsons, 1 simpsons2p, 2 simpsons2pj; and its name */
+int game_assets_set(void);
+const char *game_assets_set_name(int set);
+
+/* Where a version's own assets are, by the folder of those that were loaded: that one, or the version's beside its own */
+void game_assets_version_folder(char *own, size_t size, const char *folder, int set);
+
+/* The factory's settings of a version, in the place of the ones loaded. NULL, or what failed */
+const char *game_assets_load_settings_of(const char *folder, int set);
 
 #ifdef __cplusplus
 }

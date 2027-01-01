@@ -1,0 +1,121 @@
+# The Simpsons (2 Players World, MAME's simpsons2p): the version's own sound symbols. tools/match_version.py carries
+# the base set's sound_symbols.txt over to this version's sound program (the 072-g03 chip, another revision of the
+# driver: build/versions/simpsons2p/sound_symbols.txt) and adds these lines after them: what the g03 has of its own,
+# and where its tables are when no instruction of the base's and the version's names them alike.
+
+# ======== the sound effects
+# The g03 has four FM effects more, 39 to 3C (start_sound 00A8 "cp $3E", 0174 "cp $3D"): the handlers from 109E
+# (entries 01 to 3C, 60) and the priorities from 1118 (60: the base's 56 and 4 more); kref --sound-rom-reads of the
+# 2P's scripts: 01C3 reads 10A0-1117
+drop effect_handlers
+drop effect_priorities
+109E  jumps  effect_handlers  61  first=1
+10A0  table  effect_handlers  u16
+1118  data   effect_priorities  u8[60]
+1118  table  effect_priorities  u8
+
+# ---- FM effect 39 ----
+# 2840 "ld hl,$280A; call $0CF2": the patch just before effect 3A's handler
+280A  table  fm_effect_39_patch  fm_patch
+# fm_effect_39 283C "ld (ix+$04),$18"; fm_effect_39_slide 2885-288D "ld a,(ix+$04); add a,$18; ld (ix+$04),a; call
+# $0DFC" (set_volume): the attenuation
+scoped  channel fm_effect_39 04 attenuation u8
+283C  func  fm_effect_39
+2840  func  fm_effect_39_sound
+284A  func  fm_effect_39_retrigger
+2863  func  fm_effect_39_slide
+comment fm_effect_39 Attenuation 18, then fm_effect_39_sound.
+comment fm_effect_39_sound Loads fm_effect_39_patch: a rising note four times (fm_effect_39_retrigger), each 18 quieter than the last.
+comment fm_effect_39_retrigger Sets pitch 0700 and keys on, for 128 passes of fm_effect_39_slide.
+comment fm_effect_39_slide The pitch 18/64 of a semitone higher each pass, played 16 semitones higher in turn every 16 passes; after the 128 passes 18 quieter (set_volume) and the next time (fm_effect_39_retrigger), and stop_channel after the fourth.
+
+# ---- FM effect 3A ----
+# fm_effect_3a 2823 "ld a,$20; ld (ix+$04),a; call $0DFC", 282B "ld (ix+$00),$70"; fm_effect_3a_delay 2835 "dec
+# (ix+$00); ret nz; jp $2840": effect 39's sound at attenuation 20, later (as effect 02 is effect 01's)
+scoped  channel fm_effect_3a 04 attenuation u8
+2823  func  fm_effect_3a
+2835  func  fm_effect_3a_delay
+comment fm_effect_3a Effect 39's sound at attenuation 20, after 112 passes.
+comment fm_effect_3a_delay Counts down the 112 passes, then effect 39's sound (fm_effect_39_sound).
+
+# ---- FM effect 3B ----
+# 28B2 "ld hl,$2899; call $0CF2": the patch just before it
+2899  table  fm_effect_3b_patch  fm_patch
+# fm_effect_3b 28B8 "ld (ix+$04),$00"; fm_effect_3b_slide 28F8-2905 "ld a,(ix+$04); add a,$10; ld (ix+$04),a; cp
+# $80; jp nc,$0CAC; call $0DFC": the attenuation, which ends the effect at 80
+scoped  channel fm_effect_3b 04 attenuation u8
+28B2  func  fm_effect_3b
+28BC  func  fm_effect_3b_retrigger
+28D9  func  fm_effect_3b_slide
+comment fm_effect_3b Loads fm_effect_3b_patch at full volume: a figure of four rising steps (fm_effect_3b_retrigger), each time 10 quieter, until the attenuation reaches 80.
+comment fm_effect_3b_retrigger Sets pitch 0E00 and keys on, for 4 steps of 32 passes (fm_effect_3b_slide).
+comment fm_effect_3b_slide Every 32 passes the pitch 6 semitones higher, not keyed again; after the fourth step 10 quieter (set_volume) and the next time (fm_effect_3b_retrigger), and stop_channel once the attenuation reaches 80.
+
+# ---- FM effect 3C ----
+# 2924 "ld hl,$290B; call $0CF2": the patch just before it (its first bytes are also unused_effect_handlers_by_sound's
+# entries 05 and 06, whose elements before 297D nothing reads)
+290B  table  fm_effect_3c_patch  fm_patch
+# fm_effect_3c 292A "ld (ix+$04),$00"; fm_effect_3c_slide 296A-2977: the attenuation, as in effect 3B
+scoped  channel fm_effect_3c 04 attenuation u8
+2924  func  fm_effect_3c
+292E  func  fm_effect_3c_retrigger
+294B  func  fm_effect_3c_slide
+comment fm_effect_3c Loads fm_effect_3c_patch at full volume: effect 3B's figure 3 semitones higher (fm_effect_3c_retrigger), each time 10 quieter, until the attenuation reaches 80.
+comment fm_effect_3c_retrigger Sets pitch 0EC0 and keys on, for 4 steps of 32 passes (fm_effect_3c_slide).
+comment fm_effect_3c_slide Every 32 passes the pitch 6 semitones higher, not keyed again; after the fourth step 10 quieter (set_volume) and the next time (fm_effect_3c_retrigger), and stop_channel once the attenuation reaches 80.
+
+# ======== the unused group: command 3E alone ========
+# The base's group of four effects on FM channel 7 with the YM2151's noise (3C-3F) is not here: the g03 put its
+# effects 39-3C where it was. start_sound 00A8 "cp $3E" and 01E5 "cp $3F" take the command 3E alone (3D goes to 0174,
+# which takes nothing from 3D up; sound_command takes 3F first) on the record F233 (FM_7): its handler the word at
+# unused_effect_handlers_by_sound (2901) plus twice the command, 297D, and its priority the byte at
+# unused_effect_priorities_by_sound (2941) plus the command, 297F (01F0, 0205): 2980 and 00, the handler right after
+# them a jump to stop_channel. No command the game sends reaches it (the 2P's 29 scripts never run 01E5)
+drop unused_effect_3c
+drop unused_effect_3c_slide
+drop unused_effect_3d
+drop unused_effect_3d_lower_noise
+drop unused_effect_3e
+drop unused_effect_3e_end
+drop unused_effect_3f
+drop unused_effect_3f_step
+drop unused_effect_3f_end
+drop unused_effect_3f_update
+drop unused_effect_group
+drop unused_effect_priorities
+drop unused_effect_3c_patch
+drop unused_effect_3d_patch
+drop unused_effect_3e_patch
+drop unused_effect_3f_patch
+297D  data   unused_effect_group  u16[1]
+297D  table  unused_effect_group  u16
+297F  data   unused_effect_priorities  u8[1]
+297F  table  unused_effect_priorities  u8
+2980  file   unused_effects  # command 3E's handler, which no command the game sends reaches (unused_effect_group)
+2980  func   unused_effect_3e
+param unused_effect_3e ix channel channel
+comment unused_effect_3e Unused: command 3E's handler (unused_effect_group, priority 0): stop_channel.
+
+# ======== the music
+# the two instruments' routines before instrument_routines (46A5 "LD A,(HL)" reads 4A0A, the base's 460B 4970)
+4A06  jumps  instrument_routines_low  32  slot=43
+# a song's header by the command 80-AF (0366 reads 5E4C-5EAB, the base's 5DB2-5E11)
+5E4C  data   song_headers  u16[48]
+
+# ======== names the carry cannot give
+# the reset's RAM test, its two passes the base's from 092D on, 8A further here: farther from the reset's entry (0000)
+# than the carry lets a local's sites move
+local   sound_reset 09B7,09C4,09CB,09D8 hl address
+local   sound_reset 09BA,09C5,09CE,09D9 bc bytes_left
+# nothing calls noise_on here (the base's callers were the group with the noise): its IX by name, as the base's
+# unused functions have it
+param   noise_on ix channel channel
+
+# ======== what nothing reaches ========
+# 2 bytes after the last routine before the 0xFF fill (DF F8, where the base has D1 F8 54 6C 5A 5A): only the ROM check
+# (09EC) sums them, with every other byte; and a BF and zeros after the fill, up to the code the reset jumps to (09AD):
+# nothing reads them
+08AB  fill   2
+08CE  fill   223
+# the base's next_pointer_byte, the same bytes (nothing reaches it here either)
+1097  func  next_pointer_byte

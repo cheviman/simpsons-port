@@ -30,7 +30,7 @@ set(SIMPSONS_SWITCH_TITLE_ID 050053494d500000)           # The Simpsons Mr. Plow
 set(SIMPSONS_ARCADE_SWITCH_TITLE_ID 050053494d510000)    # The Simpsons Arcade Game
 
 # (SIMPSONS_DEVICE_CONTROLS: OPTIONS > CONTROLS, each player's own controller's buttons, the players' issue 21)
-target_compile_definitions(simpsons_console_program PUBLIC SIMPSONS_HANDHELD SIMPSONS_SCREEN_WIDE
+target_compile_definitions(simpsons_console_game PUBLIC SIMPSONS_HANDHELD SIMPSONS_SCREEN_WIDE
 	SIMPSONS_SYSTEM_EXIT SIMPSONS_DEVICE_CONTROLS)
 
 find_package(SDL2 CONFIG QUIET)

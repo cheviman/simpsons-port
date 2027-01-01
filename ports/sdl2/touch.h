@@ -26,7 +26,7 @@ void touch_open(SDL_Renderer *renderer, const char *base);
    touches the screen again (but the system's keys: Android's back, the volume) */
 void touch_event(const SDL_Event *event);
 
-/* The board's controls the fingers hold (SIMPSONS_LEFT ... SIMPSONS_JUMP), and whether one holds START (COIN in The
+/* The game's controls the fingers hold (game/controls.h's CONTROL_LEFT ... CONTROL_JUMP), and whether one holds START (COIN in The
    Simpsons Arcade Game) */
 uint8_t touch_controls(void);
 bool touch_start(void);

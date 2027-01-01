@@ -38,6 +38,51 @@ ROM_FILES = {
     "072-d04.1d": ("78778013", "edbd6d83b0d1a20df39bb160b92395586fa3c32d", 0x040000),
     "simpsons.12c.nv": ("ec3f0449", "da35b98cd10bfabe9df3ede05462fabeb0e01ca9", 0x000080),
 }
+SHARED_FILES = ("072-b07.18h", "072-b06.16h", "072-b08.3n", "072-b09.8n", "072-b10.12n", "072-b11.16l",
+                "072-d05.1f", "072-d04.1d")
+
+# The sets this repository reads: the one it is made from, and other versions of the game (MAME's clones of simpsons,
+# ROM_START( simpsons2p ) and ROM_START( simpsons2pj )), which have the same graphics and samples and their own
+# program, sound program and factory EEPROM. A source is the set whose every file it holds, the first one in this order
+SETS = {
+    "simpsons": {
+        "title": "The Simpsons (simpsons, 4 Players World, set 1)",
+        "program": ("072-g02.16c", "072-g01.17c", "072-j13.13c", "072-j12.15c"),
+        "sound": "072-e03.6g",
+        "eeprom": "simpsons.12c.nv",
+        "files": ROM_FILES,
+    },
+    "simpsons2p": {
+        "title": "The Simpsons (simpsons2p, 2 Players World, set 1)",
+        "program": ("072-g02.16c", "072-p01.17c", "072-013.13c", "072-012.15c"),
+        "sound": "072-g03.6g",
+        "eeprom": "simpsons2p.12c.nv",
+        "files": {
+            "072-g02.16c": ROM_FILES["072-g02.16c"],
+            "072-p01.17c": ("07ceeaea", "c18255ae1d578c2d53de80d6323cdf41cbe47b57", 0x020000),
+            "072-013.13c": ("8781105a", "ef2f16f7a56d3715536511c674df4b3aab1be2bd", 0x020000),
+            "072-012.15c": ("244f9289", "eeda7f5c7340cbd1a1cd576af48cd5d1a629914a", 0x020000),
+            "072-g03.6g": ("76c1850c", "9047c6b26c4e33c74eb7400a807d3d9f206f7bbe", 0x020000),
+            "simpsons2p.12c.nv": ("fbac4e30", "d3ff3a392550d9b06400b9292a44bdac7ba5c801", 0x000080),
+        },
+    },
+    "simpsons2pj": {
+        "title": "The Simpsons (simpsons2pj, 2 Players Japan)",
+        "program": ("072-s02.16c", "072-t01.17c", "072-213.13c", "072-212.15c"),
+        "sound": "072-g03.6g",
+        "eeprom": "simpsons2pj.12c.nv",
+        "files": {
+            "072-s02.16c": ("265f7a47", "d39c19a5e303f822313409343b209947f4c47ae4", 0x020000),
+            "072-t01.17c": ("91de5c2d", "1e18a5585ed821ec7cda69bdcdbfa4e6c71455c6", 0x020000),
+            "072-213.13c": ("b326a9ae", "f222c33f2e8b306f2f0ef6f0da9febbf8219e1a4", 0x020000),
+            "072-212.15c": ("584d9d37", "61b9df4dfb323b7284894e5e1eb9d713ebf64721", 0x020000),
+            "072-g03.6g": ("76c1850c", "9047c6b26c4e33c74eb7400a807d3d9f206f7bbe", 0x020000),
+            "simpsons2pj.12c.nv": ("3550a54e", "370cd40a12c471b3b6690ecbdde9c7979bc2a652", 0x000080),
+        },
+    },
+}
+for _name in ("simpsons2p", "simpsons2pj"):
+    SETS[_name]["files"].update({file: ROM_FILES[file] for file in SHARED_FILES})
 
 # The maincpu region: 512 KB, four chips one after another (64 banks of 8 KB)
 PROGRAM_AREAS = [
@@ -89,29 +134,54 @@ def identify_set(source):
 
 
 def _identify(source):
-    by_crc = {crc: name for name, (crc, _, _) in ROM_FILES.items()}
-    found = {}
-    report = []
-    for original_name, data in read_files(source).items():
-        crc = format(zlib.crc32(data) & 0xFFFFFFFF, "08x")
-        mame_name = by_crc.get(crc)
-        if mame_name and ROM_FILES[mame_name][1] == hashlib.sha1(data).hexdigest():
-            found[mame_name] = data
-            report.append(f"OK      {original_name:20} = {mame_name}")
-        else:
-            report.append(f"--      {original_name:20} not part of the set (crc {crc})")
-    for mame_name in sorted(set(ROM_FILES) - set(found)):
-        report.append(f"MISSING {mame_name}")
-    return found, report
+    """The files of the set the source holds whole (the first in SETS), or of the one it holds most of."""
+    contents = [(name, data, format(zlib.crc32(data) & 0xFFFFFFFF, "08x"), hashlib.sha1(data).hexdigest())
+                for name, data in read_files(source).items()]
+    best = None
+    for set_name, rom_set in SETS.items():
+        by_hashes = {(crc, sha1): name for name, (crc, sha1, _) in rom_set["files"].items()}
+        found = {}
+        report = []
+        for original_name, data, crc, sha1 in contents:
+            mame_name = by_hashes.get((crc, sha1))
+            if mame_name:
+                found[mame_name] = data
+                report.append(f"OK      {original_name:20} = {mame_name}")
+            else:
+                report.append(f"--      {original_name:20} not part of the set (crc {crc})")
+        for mame_name in sorted(set(rom_set["files"]) - set(found)):
+            report.append(f"MISSING {mame_name}")
+        if len(found) == len(rom_set["files"]):
+            return found, report
+        if best is None or len(found) > len(best[0]):
+            best = (found, report)
+    return best
+
+
+def set_of(found):
+    """The name of the set whose every file 'found' ({mame_name: bytes}) holds, the first in SETS; None if none."""
+    for set_name, rom_set in SETS.items():
+        if set(rom_set["files"]) <= set(found):
+            return set_name
+    return None
+
+
+def set_files(found):
+    """The files of the set 'found' is (verify_rom's count): the set's whole list, or the base set's."""
+    return SETS[set_of(found) or SET_NAME]["files"]
 
 
 def load_set(source):
     """Like identify_set, but stops when a file is missing."""
     found, _ = identify_set(source)
-    missing = sorted(set(ROM_FILES) - set(found))
-    if missing:
-        raise SystemExit(f"The '{SET_NAME}' ROM set is incomplete. Missing: " + ", ".join(missing))
+    if set_of(found) is None:
+        missing = sorted(min((set(rom_set["files"]) - set(found) for rom_set in SETS.values()), key=len))
+        raise SystemExit(f"The ROM set in {source} is incomplete. Missing: " + ", ".join(missing))
     return found
+
+
+def _chips(rom):
+    return SETS[set_of(rom) or SET_NAME]
 
 
 def interleave_words(*chips):
@@ -128,13 +198,13 @@ def interleave_words(*chips):
 def build_program(rom):
     """maincpu region (512 KB, big endian): the 64 banks of 8 KB, the last four of which the CPU sees fixed at
     0x8000-0xFFFF."""
-    return bytes(rom["072-g02.16c"] + rom["072-g01.17c"] + rom["072-j13.13c"] + rom["072-j12.15c"])
+    return b"".join(rom[chip] for chip in _chips(rom)["program"])
 
 
 def build_sound(rom):
     """audiocpu region (160 KB): the chip's first 32 KB at 0x0000 (the Z80's fixed program), the rest at
     0x10000 (ROM_CONTINUE), the banks the Z80 sees at 0x8000-0xBFFF."""
-    chip = rom["072-e03.6g"]
+    chip = rom[_chips(rom)["sound"]]
     region = bytearray(SOUND_SIZE)
     region[0x0000:0x8000] = chip[:0x8000]
     region[SOUND_BANK_BASE:SOUND_BANK_BASE + len(chip) - 0x8000] = chip[0x8000:]
@@ -181,4 +251,4 @@ class ProgramMemory:
 def build_eeprom(rom):
     """eeprom region (128 bytes): the ER5911's contents MAME starts with (without it the game boots upside down
     and reports an error)."""
-    return bytes(rom["simpsons.12c.nv"])
+    return bytes(rom[_chips(rom)["eeprom"]])

@@ -1,0 +1,7 @@
+# A one-player game: a coin and the start button, no character picked (the select's time runs
+# out on Marge), the story skipped, then she does nothing: her lives run out, the continue
+# countdown runs out and the attract mode comes back
+700 press coin1
+760 press start1
+1600 press attack1 8    # the story skipped
+9000 end

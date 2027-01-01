@@ -1,208 +1,188 @@
 /**
  *    Name:        objects/goon_lift.c
- *    Description: stage 7's lift that brings goons down (5280 types 39 and 3A)
+ *    Description: stage 7's lift that brings goons down
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Sets the lift up hidden and puts in its two parts (type 3A). */
-uint16_t goon_lift_setup(uint16_t object)
+/* Runs stage 7's lift that brings two goons down by its step; removed off screen. */
+void goon_lift_update(struct object *object, uint8_t state)
 {
-	uint32_t slot_found = 0;
-	uint16_t ignored16 = 0, ignored16_2 = 0, ignored16_3 = 0, part = 0, setup = 0;
-	uint8_t state = 0;
-
-	setup = goon_lift_object_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->flags = 4u;
-	OBJECT(object)->attributes = 0x20u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	leftover_y = goon_lift_part_child_1_ADDRESS;
-	vector_spawn_child(object, &ignored16, &ignored16_2, &ignored16_3, &slot_found);
-	leftover_y = goon_lift_part_child_2_ADDRESS;
-	vector_spawn_child(object, &ignored16, &part, &ignored16_3, &slot_found);
-	return part;
+	switch (state)
+	{
+	case GOON_LIFT_SETUP:
+		goon_lift_setup(object);
+		break;
+	case GOON_LIFT_ARRIVE:
+		goon_lift_arrive(object);
+		break;
+	case GOON_LIFT_STOP:
+		goon_lift_stop(object);
+		break;
+	case GOON_LIFT_DESCEND:
+		goon_lift_descend(object);
+		break;
+	case GOON_LIFT_SETTLE:
+		goon_lift_settle(object);
+		break;
+	case GOON_LIFT_OPEN:
+		goon_lift_open(object);
+		break;
+	case GOON_LIFT_RISE:
+		goon_lift_rise(object);
+		break;
+	case GOON_LIFT_REMOVE:
+		goon_lift_remove(object);
+		break;
+	}
+	remove_off_screen(object, false);
 }
 
-/* When the scroll brings it on, shows the lift coming down with its two goons (4F80 type 13). */
-uint16_t goon_lift_arrive(uint16_t object, uint16_t states)
+/* Runs a part of stage 7's lift by its step: it changes its look at the lift's steps; removed off
+   screen. */
+void goon_lift_part_update(struct object *object, uint8_t state)
 {
-	uint32_t slot_found = 0;
-	uint16_t goon = 0, ignored16 = 0, ignored16_2 = 0, ignored16_3 = 0;
-	uint8_t state = 0;
-	uint16_t lift_x = 0;
+	switch (state)
+	{
+	case GOON_LIFT_PART_SETUP:
+		goon_lift_part_setup(object);
+		break;
+	case GOON_LIFT_PART_WAIT_FOR_LIFT:
+		goon_lift_part_wait_for_lift(object);
+		break;
+	case GOON_LIFT_PART_CHANGE:
+		goon_lift_part_change(object);
+		break;
+	case GOON_LIFT_PART_IDLE:
+		goon_lift_part_idle();
+		break;
+	}
+	remove_off_screen(object, false);
+}
 
-	lift_x = OBJECT(object)->x;
-	if (lift_x >= 0x140u)
-		return states;
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->z_speed = -0x100;
-	OBJECT(object)->timer = 0x60u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	leftover_y = goon_lift_goon_1_ADDRESS;
-	vector_spawn_child(object, &ignored16, &ignored16_2, &ignored16_3, &slot_found);
-	leftover_y = goon_lift_goon_2_ADDRESS;
-	vector_spawn_child(object, &ignored16, &goon, &ignored16_3, &slot_found);
-	return goon;
+/* Sets the lift up hidden and puts in its two parts. */
+void goon_lift_setup(struct object *object)
+{
+	start_object_from_setup(object, goon_lift_object_setup);
+	object->flags = OBJECT_HIDDEN;
+	object->attributes = OBJECT_PRIORITY_2;
+	object->state++;
+	spawn_child_object(object, goon_lift_part_child_1);
+	spawn_child_object(object, goon_lift_part_child_2);
+}
+
+/* When the scroll brings it on, shows the lift coming down with its two goons. */
+void goon_lift_arrive(struct object *object)
+{
+	if (object->x >= 320)
+		return;
+	object->flags = OBJECT_SHOWN;
+	object->z_speed = -PIXELS(1);
+	object->timer = 96;
+	object->state++;
+	spawn_child_object(object, goon_lift_goon_1);
+	spawn_child_object(object, goon_lift_goon_2);
 }
 
 /* Counts the descent down, then stops the lift for 128 frames. */
-void goon_lift_stop(uint16_t object)
+void goon_lift_stop(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->z_speed = 0;
-		OBJECT(object)->timer = 0x80u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->z_speed = 0;
+		object->timer = 128;
+		object->state++;
 	}
 }
 
 /* Counts down, then moves the lift down again for 96 frames. */
-void goon_lift_descend(uint16_t object)
+void goon_lift_descend(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->z_speed = -0x100;
-		OBJECT(object)->timer = 0x60u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->z_speed = -PIXELS(1);
+		object->timer = 96;
+		object->state++;
 	}
 }
 
 /* Counts down, then stops the lift for 32 frames. */
-void goon_lift_settle(uint16_t object)
+void goon_lift_settle(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer != 0)
 		return;
-	OBJECT(object)->z_speed = 0;
-	OBJECT(object)->timer = 0x20u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->z_speed = 0;
+	object->timer = 32;
+	object->state++;
 }
 
 /* Counts down, then makes the lift hittable for 96 frames. */
-void goon_lift_open(uint16_t object)
+void goon_lift_open(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->flags = 0xC0u;
-		OBJECT(object)->timer = 0x60u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+		object->timer = 96;
+		object->state++;
 	}
 }
 
 /* Counts down, then sends the lift back up, unhittable. */
-void goon_lift_rise(uint16_t object)
+void goon_lift_rise(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->flags = 0x80u;
-		OBJECT(object)->z_speed = 0x100;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->flags = OBJECT_SHOWN;
+		object->z_speed = PIXELS(1);
+		object->state++;
 	}
 }
 
 /* Counts the rise down and frees the lift's slot. */
-void goon_lift_remove(uint16_t object)
+void goon_lift_remove(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
-		OBJECT(object)->flags = 0u;
+	if (--object->timer == 0)
+		object->flags = OBJECT_FREE;
 }
 
 /* Sets the lift's part up with the lift's step it changes at, its wait and its height from
-   channel_6_scenery_parts. */
-uint16_t goon_lift_part_setup(uint16_t object)
+   goon_lift_part_starts. */
+void goon_lift_part_setup(struct object *object)
 {
-	uint16_t part = 0, setup = 0;
-	uint8_t parameter = 0, height = 0, state = 0;
-	uint16_t parent_step = 0;
-
-	setup = goon_lift_part_object_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->attributes = 0x20u;
-	parameter = OBJECT(object)->parameter;
-	part = channel_6_scenery_parts_ADDRESS + (int8_t)(((uint32_t)parameter << 1) << 1);
-	parent_step = (((uint32_t)CHANNEL_6_SCENERY_PART(part)->parent_step << 8u) | CHANNEL_6_SCENERY_PART(part)->wait);
-	OBJECT(object)->goon_lift_part.lift_step = parent_step >> 8;
-	OBJECT(object)->goon_lift_part.wait = parent_step;
-	height = CHANNEL_6_SCENERY_PART(part)->height;
-	OBJECT(object)->z = height;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return part;
+	start_object_from_setup(object, goon_lift_part_object_setup);
+	object->flags = OBJECT_SHOWN;
+	object->attributes = OBJECT_PRIORITY_2;
+	const struct goon_lift_part_start *part = &goon_lift_part_starts[object->parameter];
+	object->goon_lift_part.lift_step = part->parent_step;
+	object->goon_lift_part.wait = part->wait;
+	object->z = part->height;
+	object->state++;
 }
 
-/* Waits for the lift (field 40) to reach its step, then plays animation 82. */
-uint16_t goon_lift_part_wait_for_lift(uint16_t object)
+/* Waits for the lift to reach the part's step, then plays its next animation. */
+void goon_lift_part_wait_for_lift(struct object *object)
 {
-	uint16_t lift = 0;
-	uint8_t state = 0, lift_step = 0, state_2 = 0;
-	uint16_t parent = 0;
-
-	parent = OBJECT(object)->parent;
-	lift = parent;
-	state = OBJECT(lift)->state;
-	lift_step = OBJECT(object)->goon_lift_part.lift_step;
-	if (state == lift_step)
+	if (object->parent->state == object->goon_lift_part.lift_step)
 	{
-		OBJECT(object)->animation = 0x82u;
-		state_2 = OBJECT(object)->state;
-		OBJECT(object)->state = state_2 + 1u;
+		object->animation = ANIMATION_RESTART | 2;
+		object->state++;
 	}
-	return lift;
 }
 
-/* Counts its wait down, then plays animation 8F. */
-void goon_lift_part_change(uint16_t object)
+/* Counts its wait down, then plays its next animation. */
+void goon_lift_part_change(struct object *object)
 {
-	uint8_t wait = 0, state = 0;
-
-	wait = OBJECT(object)->goon_lift_part.wait;
-	OBJECT(object)->goon_lift_part.wait = wait - 1u;
-	if (wait != 1u)
+	if (--object->goon_lift_part.wait == 0)
 	{
-		goon_lift_part_idle();
-		return;
+		object->animation = ANIMATION_RESTART | 15;
+		object->state++;
 	}
-	OBJECT(object)->animation = 0x8Fu;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
 	goon_lift_part_idle();
 }
 

@@ -14,6 +14,7 @@ install them yourself ("sideloading"), and the tool you install them with signs 
 What you need
 -------------
 - simpsons.zip, MAME's ROM set of The Simpsons (4 Players World, set 1), as MAME has it;
+- optional, for OPTIONS > VERSION > JAPAN: simpsons2pj.zip (2 Players Japan), wherever simpsons.zip goes;
 - an iPhone or an iPad, and a computer (Windows or macOS) for the tool that installs the games.
 
 Installing

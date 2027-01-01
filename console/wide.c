@@ -4,15 +4,15 @@
  *                 play and on every other screen, the layers' columns the game does not draw that far drawn from the
  *                 same maps, the players' boxes kept in the middle, and the objects coming in, going out and walking
  *                 past the wider screen's sides
- *    Version:     0.4.2
+ *    Version:     0.5.0
  *    Created:     13-11-2026
- *    Modified:    20-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
  *    As tmnt-port's WIDE (the same K052109 and screen): 16:10 32 columns more at each side, 16:9 48, 20:9 88 (the
- *    K052109's maps are rings of 512 pixels: 496 of them shown in 20:9). The video draws the layers' maps and the
- *    sprites there (simpsons_video_set_wide, from console_wide_frame at each frame's end); the console draws its own
+ *    K052109's maps are rings of 512 pixels: 496 of them shown in 20:9). The view draws the layers' maps and the
+ *    sprites there (view_set_wide, from console_wide_frame at each frame's end); the console draws its own
  *    picture over the whole of it (console_picture).
  *
  *    The cabinet showed 288 of its 320 columns: the fixed layer covers the first 16 and the last 16 with black tiles
@@ -44,8 +44,8 @@
  *
  *    The objects (the console's versions of the game's functions, console/replaced.txt): a stage's spawns come in at
  *    their place past the wider screen's right side (spawn_stage_objects: due when the camera is that much closer;
- *    those that come from the left, past its left side; stage 2's teacup ride's hub as on the board, as it takes itself
- *    off past the board's right side: due_as_on_board), and an object goes out, stops, counts as on the screen and
+ *    those that come from the left, past its left side; stage 2's teacup ride's hub and the objects a
+ *    script moves as on the board: due_as_on_board), and an object goes out, stops, counts as on the screen and
  *    a player walks to the screen's edges as on the board, but by the wider screen's sides (enemy_remove_off_screen,
  *    remove_off_screen, stop_beyond_screen_edge, enemy_on_screen, player_check_motion, player_check_screen_edges:
  *    the same C with their limits moved), and the enemies' moves 9 and 3 stop them past the wider screen's sides, not
@@ -66,9 +66,10 @@
 #include "console_internal.h"
 
 #include "game.h"
-#include "game/data.h"    /* (game_tiles: climb_fill's, CLIMB_SIDES) */
-#include "simpsons/machine.h"
-#include "simpsons/video.h"
+#include "game/pictures.h"    /* (a tile's picture: climb_fill's, CLIMB_SIDES) */
+#include "game/program_data.h"
+#include "game/state.h"
+#include "game/view.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,29 +79,22 @@
 #define MOST(a, b)          ((a) > (b) ? (a) : (b))
 
 static const int k_sides[WIDE_AUTO] = { 0, 48, 88, 32 };
-static const int k_views[WIDE_AUTO] = { SIMPSONS_VIDEO_WIDTH, 398, 496, 358 };    /* (the window's middle of them:
+static const int k_views[WIDE_AUTO] = { SCREEN_WIDTH, 398, 496, 358 };    /* (the window's middle of them:
                                                                                      the screen's height times 16 / 9,
                                                                                      20 / 9, 16 / 10) */
 
-#define RING                512          /* a layer's map in the K052109: a ring of 512 x 256 pixels */
+#define RING                512          /* a layer's map on the screen: a ring of 512 x 256 pixels */
 #define TILE                8
 #define BLOCK               32           /* a map's block: 4 x 4 tiles, 18 bytes (colour, floor pattern, 16 tiles) */
 #define BLOCK_BYTES         18u
-#define STRIP               256          /* a map's strip: 8 blocks across, rows of 16 bytes down it */
-#define STRIPS_MOST         64           /* (the strip's index is a signed byte of twice it) */
+#define BLOCK_NUMBER        0x3FFu       /* (a map's word: the block its tiles are of; its floor is of the whole word's) */
+#define STRIP               256          /* a map's strip: 8 blocks across, rows of their numbers down it */
+#define STRIP_BLOCKS        8
+#define STRIPS_MOST         64
 #define GAME_AHEAD          0x160        /* the game's new column, past the screen's left edge (camera_scroll_layers) */
 #define ROW_BLOCKS          12           /* the game's new row: 12 blocks from the screen's first (draw_map_row) */
-#define FLOOR_MAP           0x4000u      /* the floor map: 64 cells of 8 pixels a row, 32 rows */
-#define FLOOR_MAP_END       0x4800u
-#define FLOOR_COLUMNS       64u
-#define FLOOR_ROWS          32u
-#define BLOCK_FLAGS         0xF67Cu      /* block_tile_flags: a floor pattern's 16 cells */
-#define BANK_WINDOW_END     0x8000u
-#define FIXED_PROGRAM       0x78000u     /* the fixed program's place in the program ROM (8000-FFFF) */
-#define BANK_BYTES          0x2000u
-#define STAGE_RECORDS_BANK  0x13u        /* the stages' records (stage_slots[n].record, stage_record_entry) */
 #define WIDE_PAN            4            /* the sides' move a frame toward where they come to be */
-#define OBJECTS             33           /* the object slots (OBJECT_ADDRESS 0-32) */
+#define OBJECTS             33           /* the object slots (game.objects) */
 #define EDGE                16           /* the cabinet's black edges, the fixed layer's: the board's first and last 16 */
 #define MASK_TILE           0x3Fu
 #define OBJECT_LEFT         0x40         /* an object's x at the board's left edge */
@@ -126,167 +120,97 @@ static bool stage_step(unsigned step)
 
 static bool title_card(void)
 {
-	return step_phase == TITLE_PHASE && game_step != CEMETERY_STEP;
+	return game.step_phase == TITLE_PHASE && game.game_step != CEMETERY_STEP;
 }
 
 #define PHASE_STEPS         1u           /* mode_phase: the game's steps (game_run_step), */
 #define PHASE_CONTINUE      2u           /* the continue's countdown over the play, */
 #define PHASE_GAME_OVER     3u           /* GAME OVER over it (then the name entry: a screen of its own) */
 
-/* ---- the program's data, through a bank ---- */
-
-static const uint8_t *rom(unsigned bank, uint16_t address)
-{
-	uint32_t place;
-
-	if (address >= BANK_WINDOW_END)
-		place = FIXED_PROGRAM + (address - BANK_WINDOW_END);
-	else if (address >= 0x6000u)
-		place = bank * BANK_BYTES + (uint32_t)(address - 0x6000u);
-	else
-		return NULL;
-	return simpsons_board.program_at ? simpsons_board.program_at(place) : NULL;
-}
-
-static int rom8(unsigned bank, uint16_t address)
-{
-	const uint8_t *byte = rom(bank, address);
-
-	return byte ? *byte : -1;
-}
-
-static int rom16(unsigned bank, uint16_t address)
-{
-	const uint8_t *high = rom(bank, address), *low = rom(bank, (uint16_t)(address + 1u));
-
-	return high && low ? (*high << 8 | *low) : -1;
-}
-
 /* ---- the layers' maps ---- */
 
-/* A tile layer's record (layer_maps: 0 A, 1 B): its tiles' place in the K052109 and its variables' addresses */
-typedef struct
-{
-	uint16_t tiles, scroll_x, scroll_y, offset_y2, maps, maps_high;
-} layer_record;
-
-static layer_record record_of(int layer)
-{
-	const struct layer_map *map = LAYER_MAP(layer_maps[layer]);
-	layer_record record;
-
-	record.tiles = map->tiles;
-	record.scroll_x = map->scroll_x;
-	record.scroll_y = map->scroll_y;
-	record.offset_y2 = map->offset_y2;
-	record.maps = map->maps;
-	record.maps_high = map->maps_high;
-	return record;
-}
-
-/* The map of the scene and area the game draws (map_scene, map_area) for a layer: its strips and blocks */
+/* The map of the scene and area the game draws (map_scene, map_area) for a layer (0 A, 1 B): its strips and its blocks, as
+   video/background_maps.c finds them. A scene may have no map of a layer, and its numbers come before its map is drawn:
+   they are looked for in the lists as far as those go */
 typedef struct
 {
 	bool known;
-	uint8_t bank, block_bank;
-	uint16_t strips, blocks;
+	const struct map_strip *strips;
+	const uint8_t *blocks;
 	int width;              /* its pixels across: its strips' */
 } layer_map_area;
 
-static bool scene_area(uint16_t lists, uint16_t lists_high, uint8_t *bank, uint16_t *address)
-{
-	const uint8_t scene_byte = map_scene;
-	const uint16_t list = (int8_t)scene_byte < 0 ? lists_high : lists;
-	const int area_list = rom16(0, (uint16_t)(list + (int8_t)(uint8_t)((scene_byte & 0x7Fu) << 1)));
-	int area_bank, area_address;
-	uint16_t area;
-
-	if (area_list < 0)
-		return false;
-	area = (uint16_t)(area_list + (int8_t)(uint8_t)(map_area << 2));
-	area_address = rom16(0, area);
-	area_bank = rom8(0, (uint16_t)(area + 2u));
-	if (area_address < 0 || area_bank < 0)
-		return false;
-	*bank = (uint8_t)area_bank;
-	*address = (uint16_t)area_address;
-	return true;
-}
+#define LIST_HAS(list, number) (game_data_left(list) > (size_t)(number) * sizeof((list)[0]))
 
 static layer_map_area map_of(int layer)
 {
-	const layer_record record = record_of(layer);
-	layer_map_area map = { false, 0, 0, 0, 0, 0 };
-	int previous = -1;
+	const bool high = (game.map_scene & 0x80u) != 0u;
+	const unsigned scene = game.map_scene & 0x7Fu, area = game.map_area;
+	const struct map_area **maps = high ? layer_maps[layer]->maps_high : layer_maps[layer]->maps;
+	const struct block_area **blocks = layer ? (high ? block_scenes_b_high : block_scenes_b)
+		: (high ? block_scenes_a_high : block_scenes_a);
+	layer_map_area map = { false, NULL, NULL, 0 };
 
-	if (!scene_area(record.maps, record.maps_high, &map.bank, &map.strips)
-		|| !scene_area(layer ? block_scenes_b_ADDRESS : block_scenes_a_ADDRESS,
-			layer ? block_scenes_b_high_ADDRESS : block_scenes_a_high_ADDRESS, &map.block_bank, &map.blocks))
+	if (!LIST_HAS(maps, scene) || !LIST_HAS(blocks, scene) || !LIST_HAS(maps[scene], area)
+		|| !LIST_HAS(blocks[scene], area))
 		return map;
-	/* (its strips' table: their places in the bank's window, one after the other or the same strip again, as stage 2's
-	   hole after its boss, 8 strips of the same void and its wall: drawn at the boss's place, map pixels 680-85F; past the
-	   last a word of 0000) */
-	for (int strip = 0; strip < STRIPS_MOST; strip++)
-	{
-		const int place = rom16(map.bank, (uint16_t)(map.strips + 2 * strip));
-
-		if (place < 0x6000 || place >= (int)BANK_WINDOW_END || place < previous)
-			break;
-		previous = place;
+	map.strips = maps[scene][area].strips;
+	map.blocks = blocks[scene][area].blocks;
+	for (int strip = 0; strip < STRIPS_MOST && LIST_HAS(map.strips, strip) && map.strips[strip].cells; strip++)
 		map.width = (strip + 1) * STRIP;
-	}
-	map.known = map.width > 0;
+	map.known = map.blocks && map.width > 0;
 	return map;
 }
 
-/* Where the drawing goes: the K052109's RAM (colour at the tile's place less 2000, its code there), and the floor
-   map's cells; or, for --wide-check, the cells that differ counted */
+static const uint8_t *map_block(const layer_map_area *map, unsigned number)
+{
+	return map->blocks + (uint16_t)(BLOCK_BYTES * number);
+}
+
+/* Where the drawing goes: the layer's cells and the floor map's; or, for --wide-check, the cells that differ counted */
 static int checking = -1;
 static int checked;
 
-static void put_tile(uint16_t place, uint8_t colour, uint8_t code)
+static void put_tile(int layer, unsigned column, unsigned row, uint8_t tile, uint8_t colours)
 {
-	if (place >= 0x4000u || place < 0x2000u)
-		return;
+	const struct screen_layer_state *shown = &game_screen.layer[LAYER_A + layer];
+	const uint32_t cell = screen_cell(column, row);
+
 	if (checking < 0)
-	{
-		simpsons_board.tile_ram[place - 0x2000u] = colour;
-		simpsons_board.tile_ram[place] = code;
-	}
+		draw_cell((uint32_t)(LAYER_A + layer), column, row, tile, colours);
 	else
 	{
 		checked++;
-		checking += simpsons_board.tile_ram[place] != code || simpsons_board.tile_ram[place - 0x2000u] != colour;
+		checking += shown->tile[cell] != tile || shown->colour[cell] != colours;
 	}
 }
 
-/* The floor map's cells WIDE put in: what it put and what the board's had there before (while the cell still holds
+/* The floor map's cells WIDE put in: what it put and what the game's had there before (while the cell still holds
    WIDE's, the game has not written it since) */
-static uint8_t floor_wide[FLOOR_MAP_END - FLOOR_MAP], floor_board[FLOOR_MAP_END - FLOOR_MAP];
-static bool floor_put[FLOOR_MAP_END - FLOOR_MAP];
+static uint8_t floor_wide[LAYER_TILES], floor_board[LAYER_TILES];
+static bool floor_put[LAYER_TILES];
 
-static void put_floor(uint16_t place, uint8_t value)
+static void put_floor(unsigned column, unsigned row, uint8_t value)
 {
-	if (checking < 0 && place >= FLOOR_MAP && place < FLOOR_MAP_END)
-	{
-		const unsigned cell = place - FLOOR_MAP;
+	const uint32_t cell = screen_cell(column, row);
 
-		if (!floor_put[cell] || RAM8(place) != floor_wide[cell])
-			floor_board[cell] = RAM8(place);
-		floor_put[cell] = true;
-		floor_wide[cell] = value;
-		RAM8(place) = value;
-	}
+	if (checking >= 0)
+		return;
+	if (!floor_put[cell] || game.floor_map[cell] != floor_wide[cell])
+		floor_board[cell] = game.floor_map[cell];
+	floor_put[cell] = true;
+	floor_wide[cell] = value;
+	game.floor_map[cell] = value;
 }
 
 /* The board's cells back where WIDE's are still there */
 static void floor_back_to_board(void)
 {
-	for (unsigned cell = 0; cell < FLOOR_MAP_END - FLOOR_MAP; cell++)
+	for (unsigned cell = 0; cell < LAYER_TILES; cell++)
 		if (floor_put[cell])
 		{
-			if (RAM8(FLOOR_MAP + cell) == floor_wide[cell])
-				RAM8(FLOOR_MAP + cell) = floor_board[cell];
+			if (game.floor_map[cell] == floor_wide[cell])
+				game.floor_map[cell] = floor_board[cell];
 			floor_put[cell] = false;
 		}
 }
@@ -294,64 +218,58 @@ static void floor_back_to_board(void)
 /* The map's column at map pixel 'x' (a multiple of 8) of a layer, as draw_map_column draws it at the layer's
    scroll y 'scroll_y' (the ring's: layer_ring's y): 8 blocks down from the block row of that y (with its second y
    offset), the ring's 32 tile rows; and
-   the floor map's column (fill_floor_map_column) when it is the camera's layer. false where the map's data ends */
+   the floor map's column (fill_floor_map_column: from its first row, and nothing once the scroll goes round) when it is
+   the camera's layer. false where the map ends */
 static bool draw_column(int layer, const layer_map_area *map, int x, bool floor, uint16_t scroll_y)
 {
-	const layer_record record = record_of(layer);
-	const uint16_t edge_y = (uint16_t)(scroll_y + mem_read16(record.offset_y2));
-	const int strip = rom16(map->bank, (uint16_t)(map->strips + (int8_t)(uint8_t)((x >> 8) << 1)));
-	const unsigned column = ((unsigned)x >> 3) & 3u;
-	uint16_t cell, tile_place, floor_place, scroll = scroll_y;
+	const int view_y = (int16_t)(uint16_t)(scroll_y + *layer_offset_y2((uint8_t)layer));
+	const unsigned column = (unsigned)x / TILE, across = column & 3u, row = (scroll_y & 0xE0u) / TILE;
+	const int blocks_round = STRIP_BLOCKS - (int)((scroll_y & 0xFFu) / BLOCK);    /* (till the scroll goes round) */
+	const uint16_t *cell;
 
-	if (strip < 0 || x < 0 || x >= map->width)
+	if (x < 0 || x >= map->width)
 		return false;
-	cell = (uint16_t)(strip + ((x >> 4) & 0xE) + (uint16_t)(((int16_t)edge_y >> 1) & ~0xF));
-	tile_place = (uint16_t)(record.tiles + 0x40u * ((scroll_y & 0xE0u) >> 3) + (((unsigned)x >> 3) & 0x3Fu));
-	floor_place = (uint16_t)(FLOOR_MAP + (((unsigned)x >> 3) & 0x3Fu));
-	for (int block = 0; block < 8; block++)
+	cell = map->strips[x / STRIP].cells + (view_y >> 5) * STRIP_BLOCKS + x / BLOCK % STRIP_BLOCKS;
+	for (int block = 0; block < STRIP_BLOCKS; block++, cell += STRIP_BLOCKS)
 	{
-		const int word = rom16(map->bank, cell);
-		uint16_t at;
-		int colour;
-		uint16_t next;
+		const uint8_t *tiles = map_block(map, *cell & BLOCK_NUMBER);
+		const uint8_t pattern = map_block(map, *cell)[1];
 
-		if (word < 0)
-			return false;
-		at = (uint16_t)(map->blocks + BLOCK_BYTES * (uint16_t)((((unsigned)word >> 8) & 3u) << 8 | ((unsigned)word & 0xFFu)));
-		colour = rom8(map->block_bank, at);
-		for (unsigned row = 0; row < 4u; row++)
+		for (unsigned line = 0; line < 4u; line++)
 		{
-			const int tile = rom8(map->block_bank, (uint16_t)(at + 2u + column + 4u * row));
+			const unsigned at = 4u * (unsigned)block + line;
 
-			if (colour < 0 || tile < 0)
-				return false;
-			put_tile((uint16_t)(tile_place + 0x40u * row), (uint8_t)colour, (uint8_t)tile);
+			put_tile(layer, column, row + at, tiles[2u + across + 4u * line], tiles[0]);
+			if (floor && block < blocks_round)
+				put_floor(column, at, floor_pattern_cell(block_tile_flags, pattern, (uint8_t)(across + 4u * line)));
 		}
-		tile_place = (uint16_t)(tile_place + 0x100u);
-		if (floor)
-		{
-			const uint16_t floor_block = (uint16_t)(map->blocks + BLOCK_BYTES * (uint16_t)word);
-			const int pattern = rom8(map->block_bank, (uint16_t)(floor_block + 1u));
-
-			for (unsigned row = 0; row < 4u && pattern >= 0; row++)
-			{
-				const int value = rom8(0, (uint16_t)(BLOCK_FLAGS + (unsigned)pattern * 16u + column + 4u * row));
-
-				if (value >= 0)
-					put_floor((uint16_t)(floor_place + 0x40u * row), (uint8_t)value);
-			}
-			floor_place = (uint16_t)(floor_place + 0x100u);
-		}
-		next = (uint16_t)(scroll + 0x20u);
-		if ((next ^ scroll) & 0x100u)
-		{
-			tile_place = (uint16_t)(tile_place - 0x800u);
-			floor_place = (uint16_t)(floor_place - 0x800u);
-		}
-		scroll = next;
-		cell = (uint16_t)(cell + 0x10u);
 	}
 	return true;
+}
+
+/* The screen's shake (scroll.c's screen_shake_advance): both layers' scroll moved by its steps so far, every other
+   frame, and the sprites the other way. The game draws its columns by the camera, not by the scroll, so the map's
+   columns in the ring are found without it (the boss's fall and stomps shake it by 3 pixels at a time: the fight's
+   first column was taken a column off and back, and the side's cells changed with it) */
+static int shake_now(void)
+{
+	int pixels = 0;
+
+	if (game.screen_shake_on == 0u)
+		return 0;
+	for (int step = 0; step < (int)game.screen_shake_step; step++)
+		pixels += screen_shake_steps[step & 7].pixels;
+	return pixels;
+}
+
+/* A layer's scroll x as a place in its map. The shake takes it below 0 where the camera is at a stage's start, and the
+   game's number goes round to 65534 there: read as it is, the ring went to the map's far end and the play's picture was
+   left made of another place's columns (a hidden bomb of JAPAN's in stage 1's first screen) */
+static int map_x(int layer)
+{
+	const int shake = shake_now();
+
+	return (int)(uint16_t)(layer_scroll_x((uint8_t)layer) - shake) + shake;
 }
 
 /* ---- the columns each layer's ring holds ----
@@ -372,18 +290,10 @@ typedef struct
 
 static layer_ring rings[2];
 
+#define RING_ROUND          0xFF00       /* (a scroll past it with its place below 0: gone round, a few pixels before 0) */
+
 /* The fixed layer's columns drawn (the board's 16 to 303 under its black edges: edges_masked), and so the cabinet's */
-static int fixed_first = 0, fixed_last = SIMPSONS_VIDEO_WIDTH - 1;
-
-static int layer_scroll_x(int layer)
-{
-	return (int)(uint16_t)mem_read16(record_of(layer).scroll_x);
-}
-
-static int layer_scroll_y(int layer)
-{
-	return (int)(uint16_t)mem_read16(record_of(layer).scroll_y);
-}
+static int fixed_first = 0, fixed_last = SCREEN_WIDTH - 1;
 
 /* The game's whole layer (video/background_maps.c): what its ring holds from then */
 static void whole_layer_drawn(int layer, int x, int columns)
@@ -393,22 +303,21 @@ static void whole_layer_drawn(int layer, int x, int columns)
 	ring->known = true;
 	ring->first = x & ~(TILE - 1);
 	ring->last = ring->first + TILE * columns - 1;
-	ring->x = layer_scroll_x(layer & 1);
-	ring->y = (uint16_t)layer_scroll_y(layer & 1);
-	ring->drawn_scene = map_scene;
-	ring->drawn_area = map_area;
-	ring->card = stage_step(game_step) && title_card();
+	ring->x = map_x(layer & 1);
+	ring->y = layer_scroll_y((uint8_t)(layer & 1));
+	ring->drawn_scene = game.map_scene;
+	ring->drawn_area = game.map_area;
+	ring->card = stage_step(game.game_step) && title_card();
 }
 
-void draw_layer_columns(uint16_t layer_and_columns, uint16_t *p_layer_map, uint16_t *p_tile_place)
-{
-	const int layer = (layer_and_columns >> 8) & 1;
-	const int columns = (layer_and_columns & 0xFFu) ? (int)(layer_and_columns & 0xFFu) : 256;
-	const uint16_t offset_x = (uint16_t)mem_read16(LAYER_MAP(layer_maps[layer])->offset_x);
-	const int x = (uint16_t)(layer_scroll_x(layer) + offset_x);
+#define COLUMNS_OF(columns) ((columns) ? (int)(columns) : 256)    /* (the game's count goes down to 0 from there) */
 
-	original_draw_layer_columns(layer_and_columns, p_layer_map, p_tile_place);
-	whole_layer_drawn(layer, x, columns);
+void draw_layer_columns(uint8_t layer, uint8_t columns)
+{
+	const int x = (uint16_t)(layer_scroll_x((uint8_t)layer) + *layer_offset_x(layer));
+
+	original_draw_layer_columns(layer, columns);
+	whole_layer_drawn(layer, x, COLUMNS_OF(columns));
 }
 
 /* The layer the floor map's cells are of: the one the game last drew whole with them (a stage's start: its layer B,
@@ -419,51 +328,48 @@ static int floor_camera_seen = -1;    /* (camera_main_layer as last seen) */
 
 static int floor_layer_now(void)
 {
-	return floor_layer >= 0 ? floor_layer : (camera_main_layer ? 1 : 0);
+	return floor_layer >= 0 ? floor_layer : (game.camera_main_layer ? 1 : 0);
 }
 
-uint16_t draw_layer_columns_with_floor_map(uint16_t layer_and_columns)
+void draw_layer_columns_with_floor_map(uint8_t layer, uint8_t columns)
 {
-	const int layer = (layer_and_columns >> 8) & 1;
-	const int columns = (layer_and_columns & 0xFFu) ? (int)(layer_and_columns & 0xFFu) : 256;
-	const int x = layer_scroll_x(layer);    /* (its offset set to 0 first) */
-	const uint16_t u = original_draw_layer_columns_with_floor_map(layer_and_columns);
+	const int x = layer_scroll_x((uint8_t)layer);    /* (its offset set to 0 first) */
 
+	original_draw_layer_columns_with_floor_map(layer, columns);
 	/* (the floor map's columns the game filled again: none of WIDE's cells in them now, even where it put the value WIDE
 	   had there; else floor_back_to_board would take the game's for WIDE's and put back what was there before: stage 3's
 	   elevator, its platform's floor) */
-	for (int column = 0; column < LEAST(columns, (int)FLOOR_COLUMNS); column++)
-		for (unsigned row = 0; row < FLOOR_ROWS; row++)
-			floor_put[row * FLOOR_COLUMNS + (((unsigned)x >> 3) + (unsigned)column) % FLOOR_COLUMNS] = false;
-	whole_layer_drawn(layer, x, columns);
+	for (int column = 0; column < LEAST(COLUMNS_OF(columns), LAYER_COLUMNS); column++)
+		for (unsigned row = 0; row < LAYER_ROWS; row++)
+			floor_put[screen_cell((unsigned)(x / TILE + column), row)] = false;
+	whole_layer_drawn(layer, x, COLUMNS_OF(columns));
 	floor_layer = layer;
-	return u;
 }
 
 /* Whether the game draws a layer's new columns and rows as it scrolls (camera_update: the stage record's flags) */
 static bool edges_on(int layer)
 {
-	return (layer ? layer_b_edges_on : layer_a_edges_on) != 0u;
+	return (layer ? game.layer_b_edges_on : game.layer_a_edges_on) != 0u;
 }
 
 /* The ring's columns kept as the game's scroll goes (at each frame's end, the game's frame done) */
 static void follow_ring(int layer)
 {
 	layer_ring *ring = &rings[layer];
-	const int x = layer_scroll_x(layer);
-	const uint16_t y = (uint16_t)layer_scroll_y(layer);
+	const int x = map_x(layer);
+	const uint16_t y = layer_scroll_y((uint8_t)layer);
 	/* (the board's columns the cabinet showed: those under its black edges the game may leave as they were) */
-	const int board_first = (x + fixed_first) & ~(TILE - 1), board_last = x + SIMPSONS_VIDEO_WIDTH - 1 - fixed_first;
+	const int board_first = (x + fixed_first) & ~(TILE - 1), board_last = x + SCREEN_WIDTH - 1 - fixed_first;
 
-	if (ring->drawn_scene != map_scene || ring->drawn_area != map_area)
+	if (ring->drawn_scene != game.map_scene || ring->drawn_area != game.map_area)
 	{
 		/* (another map's edges from now on: the board's columns alone are of it) */
 		ring->first = board_first;
 		ring->last = board_last | (TILE - 1);
-		ring->drawn_scene = map_scene;
-		ring->drawn_area = map_area;
+		ring->drawn_scene = game.map_scene;
+		ring->drawn_area = game.map_area;
 	}
-	if (edges_on(layer) && layer_rows_on)
+	if (edges_on(layer) && game.layer_rows_on)
 	{
 		/* (the game draws its rows as its scroll y goes: 12 blocks from the screen's first. Where it does not, the
 		   ring keeps the rows drawn at its y, round as the scroll goes, a map no taller than it: stage 6's sky) */
@@ -490,9 +396,10 @@ static void follow_ring(int layer)
 		   when a column and a row are both due, one a frame), at its offset (GAME_AHEAD past the screen's left edge going
 		   right, at it going left): the ring holds it when it comes this frame, and the column 512 pixels before it
 		   may be gone whenever (the console draws that one again where the wider screen shows it) */
-		const int column = (uint16_t)(x + mem_read16(LAYER_MAP(layer_maps[layer])->offset_x)) & ~(TILE - 1);
+		const int ahead = (uint16_t)(x + *layer_offset_x((uint8_t)layer));
+		const int column = (x < 0 && ahead > RING_ROUND ? ahead - 0x10000 : ahead) & ~(TILE - 1);
 
-		if (((x ^ ring->x) & ~(TILE - 1)) && edges_on(layer) && layer_columns_on)
+		if (((x ^ ring->x) & ~(TILE - 1)) && edges_on(layer) && game.layer_columns_on)
 		{
 			if (column > ring->last)
 			{
@@ -516,8 +423,8 @@ static void follow_ring(int layer)
 static void draw_side_columns(int layer, const layer_map_area *map, int left, int right)
 {
 	layer_ring *ring = &rings[layer];
-	const int x = layer_scroll_x(layer);
-	const int shown_first = x - left, shown_last = x + SIMPSONS_VIDEO_WIDTH - 1 + right;
+	const int x = map_x(layer);
+	const int shown_first = x - left, shown_last = x + SCREEN_WIDTH - 1 + right;
 	const bool floor = layer == floor_layer_now();
 
 	for (int column = ring->last + 1; column <= shown_last && column + TILE <= map->width; column += TILE)
@@ -553,7 +460,7 @@ static void draw_side_columns(int layer, const layer_map_area *map, int left, in
 			if (ring->last - ring->first >= RING)
 				ring->first = ring->last - (RING - 1);
 		}
-		if (game_step == STAGE_8_STEP && stage_scrolls_on == 0u)
+		if (game.game_step == STAGE_8_STEP && game.stage_scrolls_on == 0u)
 		{
 			/* (stage 8's fight with Smithers, its scroll stopped: the floor map's cells as the board's holds them. Its
 			   left wall is at the wider screen's left side, a column the cabinet never draws: the board's cells there
@@ -570,10 +477,10 @@ static void draw_side_columns(int layer, const layer_map_area *map, int left, in
 static void draw_whole_ring(int layer, const layer_map_area *map)
 {
 	layer_ring *ring = &rings[layer];
-	const uint16_t y = (uint16_t)layer_scroll_y(layer);
+	const uint16_t y = layer_scroll_y((uint8_t)layer);
 	const bool floor = layer == floor_layer_now();
 
-	if (edges_on(layer) && layer_rows_on)
+	if (edges_on(layer) && game.layer_rows_on)
 	{
 		if ((y ^ ring->y) & ~(uint16_t)(TILE - 1))
 			ring->first = ring->last = -1;    /* (scrolled up or down with the game's rows: its rows again) */
@@ -628,12 +535,12 @@ int console_wide_view(void)
    304-319), on most of its rows */
 static bool edges_masked(void)
 {
+	const struct screen_layer_state *text = &game_screen.layer[LAYER_TEXT];
 	int masked = 0;
 
-	for (unsigned row = 0; row < 32u; row++)
+	for (unsigned row = 0; row < LAYER_ROWS; row++)
 		for (unsigned column = 12; column < 52; column += 38)
-			masked += simpsons_board.tile_ram[0x2000u + row * 64u + column] == MASK_TILE
-				&& simpsons_board.tile_ram[row * 64u + column] == 0u;
+			masked += text->tile[screen_cell(column, row)] == MASK_TILE && text->colour[screen_cell(column, row)] == 0u;
 	return masked >= 48;
 }
 
@@ -674,21 +581,21 @@ static bool edges_masked(void)
 
 static bool closing_story(void)
 {
-	return (game_step == STAGE_2_STEP && step_phase == STAGE_2_END_PHASE)
-		|| (game_step == STAGE_3_STEP && step_phase >= FOREST_OVER && step_phase <= FOREST_END_PHASE)
-		|| (game_step == STAGE_7_STEP && step_phase >= STAGE_7_BOSS_DOWN)
-		|| (game_step == STAGE_8_STEP && step_phase >= STAGE_8_CLOSING)
-		|| ((game_step == STAGE_5_STEP || game_step == STAGE_6_STEP) && step_phase == WATERS_END_PHASE);
+	return (game.game_step == STAGE_2_STEP && game.step_phase == STAGE_2_END_PHASE)
+		|| (game.game_step == STAGE_3_STEP && game.step_phase >= FOREST_OVER && game.step_phase <= FOREST_END_PHASE)
+		|| (game.game_step == STAGE_7_STEP && game.step_phase >= STAGE_7_BOSS_DOWN)
+		|| (game.game_step == STAGE_8_STEP && game.step_phase >= STAGE_8_CLOSING)
+		|| ((game.game_step == STAGE_5_STEP || game.game_step == STAGE_6_STEP) && game.step_phase == WATERS_END_PHASE);
 }
 
 /* A stage's play: its maps drawn, the game's steps going on */
 static bool in_play(void)
 {
-	const int layer = camera_main_layer ? 1 : 0;
+	const int layer = game.camera_main_layer ? 1 : 0;
 
-	return console.page == PAGE_GAME && game_mode == GAME_MODE_GAME && !closing_story()
-		&& (mode_phase == PHASE_STEPS || mode_phase == PHASE_CONTINUE || mode_phase == PHASE_GAME_OVER)
-		&& stage_step(game_step) && rings[layer].known && (rings[layer].drawn_scene & 0x80u)    /* (a stage's map: the
+	return console.page == PAGE_GAME && game.game_mode == GAME_MODE_GAME && !closing_story()
+		&& (game.mode_phase == PHASE_STEPS || game.mode_phase == PHASE_CONTINUE || game.mode_phase == PHASE_GAME_OVER)
+		&& stage_step(game.game_step) && rings[layer].known && (rings[layer].drawn_scene & 0x80u)    /* (a stage's map: the
 		                                                                                           stage card's TV is
 		                                                                                           scene 02, */
 		&& !rings[layer].card;    /* or stage 3's, its own scene's: till the stage draws its play) */
@@ -701,14 +608,14 @@ static bool in_play(void)
 
 static bool elevator(void)
 {
-	return game_step == ELEVATOR_STEP && stage_scroll_step < ELEVATOR_PLAY;
+	return game.game_step == ELEVATOR_STEP && game.stage_scroll_step < ELEVATOR_PLAY;
 }
 
 static int what_shows(void)
 {
 	if (wide_kind() == WIDE_OFF || console.page == PAGE_PRESENTATION || !console.booted)
 		return SHOW_BOARD;
-	if (in_play() && !elevator() && !(layer_rows_on && !layer_columns_on))
+	if (in_play() && !elevator() && !(game.layer_rows_on && !game.layer_columns_on))
 		return SHOW_PLAY;
 	return SHOW_PICTURE;    /* (and a stage's climb, which scrolls up and not across: stage 3's elevator, its map blank
 	                           past the cabinet's 288 columns, the game's rows there with offsets of their own; a picture
@@ -720,27 +627,32 @@ static int what_shows(void)
    its camera stops for its boss (stage 1's: a wall of blue bricks), which the arcade never shows. At the left the
    picture shows what the camera has passed (the game's camera does not go back: its checks drop the players' push to
    the left, or stop it where it came in) */
-#define CHECK_STOP          0u           /* camera_stop_at_x, and moving left camera_stop_at_x_left */
-#define CHECK_NEXT_ENTRY    2u           /* moving right: camera_next_entry_at_x */
 #define ENTRIES_AHEAD       16
+#define RULE_RIGHT          0            /* (a stretch's rules: struct camera_entry's checks) */
+#define RULE_LEFT           1
+
+/* The camera's rules in a stretch of its stage (NULL: none there) */
+static const struct camera_check *camera_rules(const struct camera_entry *entry)
+{
+	return LIST_HAS(entry, 0) ? entry->checks : NULL;
+}
 
 static void camera_room(int *room_left, int *room_right)
 {
-	uint16_t entry = stage_record_entry;
-	const int camera = (int)(uint16_t)camera_x;
+	const struct camera_entry *entry = game.stage_record_entry;
+	const int camera = (int)(uint16_t)game.camera_x;
 
-	for (int entries = 0; entries < ENTRIES_AHEAD; entries++)
+	for (int entries = 0; entries < ENTRIES_AHEAD; entries++, entry++)
 	{
-		const int data = rom16(STAGE_RECORDS_BANK, (uint16_t)(entry + 2u));
-		const int kind = data < 0 ? -1 : rom8(STAGE_RECORDS_BANK, (uint16_t)data);
-		const int place = data < 0 ? -1 : rom16(STAGE_RECORDS_BANK, (uint16_t)(data + 1));
+		const struct camera_check *rules = camera_rules(entry);
 
-		if (kind == (int)CHECK_STOP && place >= 0)
-			*room_right = LEAST(*room_right, MOST(place - camera, 0) - fixed_first);    /* (the board's last 16 columns
-				were black: the picture ends there at the stop, its side less than none) */
-		if (kind != (int)CHECK_NEXT_ENTRY)
+		if (!rules)
 			break;
-		entry = (uint16_t)(entry + 4u);
+		if (rules[RULE_RIGHT].kind == CAMERA_STOP_AT_X)
+			*room_right = LEAST(*room_right, MOST((uint16_t)rules[RULE_RIGHT].place - camera, 0) - fixed_first);    /* (the
+				board's last 16 columns were black: the picture ends there at the stop, its side less than none) */
+		if (rules[RULE_RIGHT].kind != CAMERA_NEXT_ENTRY_AT_X)
+			break;
 	}
 	(void)room_left;
 }
@@ -754,12 +666,12 @@ static void play_sides(int side, int *left, int *right)
 	for (int layer = 0; layer < 2; layer++)
 	{
 		const layer_map_area map = rings[layer].known ? map_of(layer) : (layer_map_area){ 0 };
-		const int x = layer_scroll_x(layer);
+		const int x = map_x(layer) - shake_now();    /* (the sides stay as the screen shakes) */
 
 		if (!map.known || map.width <= RING)
 			continue;    /* (a map no wider than the ring is in it whole: draw_whole_ring) */
 		room_left = LEAST(room_left, MOST(x, 0));
-		room_right = LEAST(room_right, MOST(map.width - (x + SIMPSONS_VIDEO_WIDTH), 0));
+		room_right = LEAST(room_right, MOST(map.width - (x + SCREEN_WIDTH), 0));
 	}
 	camera_room(&room_left, &room_right);
 	*left = LEAST(side, room_left);
@@ -810,35 +722,35 @@ static void audit_frame(int left, int right)
 		return;
 	for (int number = 0; number < OBJECTS; number++)
 	{
-		const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
-		const uint8_t flags = OBJECT(object)->flags, type = OBJECT(object)->type;
-		const int16_t x = (int16_t)OBJECT(object)->x;
+		const struct object *object = &game.objects[number];
+		const uint8_t flags = object->flags, type = (uint8_t)object->type;
+		const int16_t x = (int16_t)object->x;
 		const bool was_side = (left || right) && last_flags[number]
 			&& ((last_x[number] >= OBJECT_LEFT - left && last_x[number] < OBJECT_LEFT)
-				|| (last_x[number] >= OBJECT_LEFT + SIMPSONS_VIDEO_WIDTH && last_x[number] < OBJECT_LEFT + SIMPSONS_VIDEO_WIDTH + right));
+				|| (last_x[number] >= OBJECT_LEFT + SCREEN_WIDTH && last_x[number] < OBJECT_LEFT + SCREEN_WIDTH + right));
 		const bool side = (left || right) && flags
-			&& ((x >= OBJECT_LEFT - left && x < OBJECT_LEFT) || (x >= OBJECT_LEFT + SIMPSONS_VIDEO_WIDTH && x < OBJECT_LEFT + SIMPSONS_VIDEO_WIDTH + right));
+			&& ((x >= OBJECT_LEFT - left && x < OBJECT_LEFT) || (x >= OBJECT_LEFT + SCREEN_WIDTH && x < OBJECT_LEFT + SCREEN_WIDTH + right));
 
 		const bool was_board = (left || right) && last_flags[number] && last_x[number] >= OBJECT_LEFT
-			&& last_x[number] < OBJECT_LEFT + SIMPSONS_VIDEO_WIDTH;
-		const bool board = (left || right) && flags && x >= OBJECT_LEFT && x < OBJECT_LEFT + SIMPSONS_VIDEO_WIDTH;
-		const bool drawn = (OBJECT(object)->animation_flags & 0x80u) != 0u;
+			&& last_x[number] < OBJECT_LEFT + SCREEN_WIDTH;
+		const bool board = (left || right) && flags && x >= OBJECT_LEFT && x < OBJECT_LEFT + SCREEN_WIDTH;
+		const bool drawn = (object->animation_flags & 0x80u) != 0u;
 
 		if ((was_side || was_board) && (!flags || type != last_type[number]))
 			fprintf(stderr, "AUDIT frame %llu step %u: gone in %s: object %d type %02X kind %02X state %02X x %04X%s\n",
-				(unsigned long long)simpsons_board.frame, (unsigned)game_step, was_side ? "a side" : "the board", number,
+				(unsigned long long)game_frame_number(), (unsigned)game.game_step, was_side ? "a side" : "the board", number,
 				(unsigned)last_type[number], (unsigned)last_kind[number], (unsigned)last_state[number],
 				(unsigned)(uint16_t)last_x[number], flags ? " (its slot another's)" : "");
 		if (board && drawn && hidden[number] >= 8)
 			fprintf(stderr, "AUDIT frame %llu step %u: drawn as it came in to the board, hidden %d frames in a side: object %d "
-				"type %02X kind %02X state %02X x %04X\n", (unsigned long long)simpsons_board.frame, (unsigned)game_step,
-				hidden[number], number, (unsigned)type, (unsigned)OBJECT(object)->kind, (unsigned)OBJECT(object)->state,
+				"type %02X kind %02X state %02X x %04X\n", (unsigned long long)game_frame_number(), (unsigned)game.game_step,
+				hidden[number], number, (unsigned)type, (unsigned)object->kind, (unsigned)object->state,
 				(unsigned)(uint16_t)x);
 		hidden[number] = side && !drawn ? hidden[number] + 1 : (side ? 0 : (board ? 0 : hidden[number]));
 		last_flags[number] = flags;
 		last_type[number] = type;
-		last_kind[number] = OBJECT(object)->kind;
-		last_state[number] = OBJECT(object)->state;
+		last_kind[number] = object->kind;
+		last_state[number] = object->state;
 		last_x[number] = x;
 	}
 }
@@ -869,14 +781,14 @@ static int held_left = -1;    /* (the play's left side the map has room for, the
 
 #define EARLY_MOST          8            /* the spawns put in ahead of the list in the play's first frame */
 
-static uint16_t early_spawns[EARLY_MOST];    /* (their records: the list skips them as it comes to them,
-                                                put_in_sighted_spawns) */
-static uint16_t early_objects[EARLY_MOST];    /* (and their objects) */
+static const struct spawn *early_spawns[EARLY_MOST];    /* (their records: the list skips them as it comes to them,
+                                                           put_in_sighted_spawns) */
+static struct object *early_objects[EARLY_MOST];    /* (and their objects) */
 static int early_count;
 
 #define WAITING_MOST        8            /* the spawns waiting for a free object (put_in_waiting) */
 
-static uint16_t waiting_spawns[WAITING_MOST];
+static const struct spawn *waiting_spawns[WAITING_MOST];
 static int waiting_count;
 
 /* Each object's type plus 0x100 once it has been in the board's picture (0: not yet, or its slot free): one of them
@@ -889,12 +801,6 @@ static uint16_t board_seen[OBJECTS];
 #define CLIMB_REPEATS       20
 #define CLIMB_PERIOD        8            /* the cells toward the picture a row's repeat is scored on */
 #define CLIMB_EVIDENCE      2            /* the fewest of them a repeat holds for, to be taken */
-#define TILE_SCROLL_Y_A     0x180Cu      /* the K052109's scroll y of layer A, as one (k052109's update_scroll) */
-#define TILE_SCROLL_CONTROL 0x1C80u      /* its scroll by rows or columns (layer A's: bits 0-2) */
-#define TILE_ADDRESS_MAP    0x1C00u
-#define TILE_BANKS_01       0x1D80u      /* the tile ROM's banks */
-#define TILE_BANKS_23       0x1F00u
-#define SCREEN_TOP          16           /* the screen's first line in the K052109's (the video's CLIP_TOP) */
 
 enum { CELL_OUT, CELL_SHOWN, CELL_HIDDEN, CELL_DRAWN };
 
@@ -918,20 +824,15 @@ typedef struct
 	bool blank[CLIMB_ROWS][CLIMB_COLUMNS];
 } climb_grid;
 
-/* A cell's tile has nothing to draw (all of it pen 0): read as the video reads it (simpsons.cpp's tile callback) */
+/* A cell's tile has nothing to draw (all of it pen 0): its whole number as the screen's drawing makes it (view.c) */
 static bool tile_blank(uint16_t word)
 {
-	const uint8_t *ram = simpsons_board.tile_ram;
-	const unsigned which = (unsigned)(word >> 10) & 3u;
-	unsigned colour = word >> 8, bank = (ram[which < 2u ? TILE_BANKS_01 : TILE_BANKS_23] >> (4u * (which & 1u))) & 0x0Fu;
-	const uint8_t *data;
+	const unsigned colours = word >> 8, page = game_screen.tile_page[(colours >> 2) & 3u];
+	const uint32_t *rows = picture_tile((int)(((word & 0xFFu) | (colours & 0x33u) << 8 | (page & 3u) << 10
+		| (page >> 2) << 14) % TILE_NUMBERS));
 
-	if (!(ram[TILE_ADDRESS_MAP] & 0x40u))
-		colour = (colour & 0xF3u) | ((bank & 3u) << 2);
-	bank >>= 2;
-	data = &game_tiles[(((word & 0xFFu) | ((colour & 0x3Fu) << 8) | (bank << 14)) % (GAME_TILES_SIZE / 32u)) * 32u];
-	for (int byte = 0; byte < 32; byte++)
-		if (data[byte])
+	for (int row = 0; row < TILE; row++)
+		if (rows[row])
 			return false;
 	return true;
 }
@@ -1030,22 +931,18 @@ static uint16_t climb_other(const climb_grid *grid, int column, int row, int ste
 /* The game's cells back where the console's are still (the game's rows drawn over them since are the game's) */
 static void climb_put_back(void)
 {
-	const uint16_t tiles = record_of(0).tiles;
+	struct screen_layer_state *shown = &game_screen.layer[LAYER_A];
 
-	for (int row = 0; row < 32; row++)
-		for (int column = 0; column < CLIMB_COLUMNS; column++)
+	for (unsigned row = 0; row < CLIMB_ROWS; row++)
+		for (unsigned column = 0; column < CLIMB_COLUMNS; column++)
 		{
-			const uint16_t place = (uint16_t)(tiles + 0x40u * (unsigned)row + (unsigned)column);
-			uint8_t *colour = &simpsons_board.tile_ram[place - 0x2000u], *code = &simpsons_board.tile_ram[place];
+			const uint32_t cell = screen_cell(column, row);
 
 			if (!climb_marks[row][column])
 				continue;
 			climb_marks[row][column] = 0;
-			if (*colour == climb_cells[row][column][2] && *code == climb_cells[row][column][3])
-			{
-				*colour = climb_cells[row][column][0];
-				*code = climb_cells[row][column][1];
-			}
+			if (shown->colour[cell] == climb_cells[row][column][2] && shown->tile[cell] == climb_cells[row][column][3])
+				draw_cell(LAYER_A, column, row, climb_cells[row][column][1], climb_cells[row][column][0]);
 		}
 }
 
@@ -1053,25 +950,24 @@ static void climb_put_back(void)
 static void climb_fill(int left, int right)
 {
 	static climb_grid grid;
-	const uint16_t tiles = record_of(0).tiles;
+	struct screen_layer_state *shown = &game_screen.layer[LAYER_A];
 	const int x = layer_scroll_x(0);
-	const int top = ((((SCREEN_TOP + simpsons_board.tile_ram[TILE_SCROLL_Y_A]) & 0xFF) >> 3) + 31) & 31;
-	const int first = (x - left) >> 3, last = (x + SIMPSONS_VIDEO_WIDTH - 1 + right) >> 3;
-	const int shown_first = (x + EDGE + TILE - 1) >> 3, shown_last = ((x + SIMPSONS_VIDEO_WIDTH - EDGE) >> 3) - 1;
+	const int top = (((shown->scroll_y & 0xFF) >> 3) + 31) & 31;
+	const int first = (x - left) >> 3, last = (x + SCREEN_WIDTH - 1 + right) >> 3;
+	const int shown_first = (x + EDGE + TILE - 1) >> 3, shown_last = ((x + SCREEN_WIDTH - EDGE) >> 3) - 1;
 	const int drawn_first = (x & ~(BLOCK - 1)) >> 3, drawn_last = drawn_first + ROW_BLOCKS * (BLOCK / TILE) - 1;
 	int ranked[CLIMB_REPEATS], scores[CLIMB_REPEATS];
 
 	climb_put_back();
-	if (simpsons_board.tile_ram[TILE_SCROLL_CONTROL] & 7u)
-		return;    /* (layer A scrolled by rows or columns: not the climb's) */
+	if (game_screen.scroll_by_lines)
+		return;    /* (layer A scrolled by lines: not the climb's) */
 	grid.columns = LEAST(last - first + 1, CLIMB_COLUMNS);
 	for (int row = 0; row < CLIMB_ROWS; row++)
 		for (int column = 0; column < grid.columns; column++)
 		{
 			const int map_column = first + column;
-			const uint16_t place = (uint16_t)(tiles + 0x40u * (unsigned)((top + row) & 31)
-				+ (unsigned)(map_column & (CLIMB_COLUMNS - 1)));
-			const uint16_t word = (uint16_t)(simpsons_board.tile_ram[place - 0x2000u] << 8 | simpsons_board.tile_ram[place]);
+			const uint32_t cell = screen_cell((unsigned)map_column, (unsigned)(top + row));
+			const uint16_t word = (uint16_t)(shown->colour[cell] << 8 | shown->tile[cell]);
 
 			grid.word[row][column] = word;
 			grid.blank[row][column] = tile_blank(word);
@@ -1114,19 +1010,18 @@ static void climb_fill(int left, int right)
 		for (int column = 0; column < grid.columns; column++)
 		{
 			const int ring_row = (top + row) & 31, ring_column = (first + column) & (CLIMB_COLUMNS - 1);
-			const uint16_t place = (uint16_t)(tiles + 0x40u * (unsigned)ring_row + (unsigned)ring_column);
-			uint8_t *colour = &simpsons_board.tile_ram[place - 0x2000u], *code = &simpsons_board.tile_ram[place];
+			const uint32_t cell = screen_cell((unsigned)ring_column, (unsigned)ring_row);
 			const uint16_t word = grid.word[row][column];
 
-			if (grid.state[row][column] != CELL_DRAWN || (*colour == (word >> 8) && *code == (word & 0xFFu)))
+			if (grid.state[row][column] != CELL_DRAWN
+				|| (shown->colour[cell] == (word >> 8) && shown->tile[cell] == (word & 0xFFu)))
 				continue;
-			climb_cells[ring_row][ring_column][0] = *colour;
-			climb_cells[ring_row][ring_column][1] = *code;
+			climb_cells[ring_row][ring_column][0] = shown->colour[cell];
+			climb_cells[ring_row][ring_column][1] = shown->tile[cell];
 			climb_cells[ring_row][ring_column][2] = (uint8_t)(word >> 8);
 			climb_cells[ring_row][ring_column][3] = (uint8_t)word;
 			climb_marks[ring_row][ring_column] = 1;
-			*colour = (uint8_t)(word >> 8);
-			*code = (uint8_t)word;
+			draw_cell(LAYER_A, (unsigned)ring_column, (unsigned)ring_row, (uint8_t)word, word >> 8);
 		}
 }
 #endif
@@ -1176,29 +1071,28 @@ static int boss_fill_end[2] = { -1, -1 };    /* (each layer's first map pixel pa
    nothing changes as it moves; -1 out of the fight */
 static int boss_shown_from(void)
 {
-	const layer_map_area map = rings[camera_main_layer ? 1 : 0].known ? map_of(camera_main_layer ? 1 : 0)
+	const layer_map_area map = rings[game.camera_main_layer ? 1 : 0].known ? map_of(game.camera_main_layer ? 1 : 0)
 		: (layer_map_area){ 0 };
-	uint16_t entry = stage_record_entry;
-	int data = -1, right, left;
+	const struct camera_entry *entry = game.stage_record_entry;
+	const struct camera_check *rules = NULL;
+	int right, left;
 
-	if (game_step != STAGE_2_STEP || wide_left_now <= 0 || !map.known)
+	if (game.game_step != STAGE_2_STEP || wide_left_now <= 0 || !map.known)
 		return -1;
-	for (int entries = 0; entries < ENTRIES_AHEAD; entries++)    /* (and coming to it: the entries the camera goes on to
-		before its stop, as camera_room, so the fill comes in as the fight's first column does: boss_side_fill) */
+	for (int entries = 0; entries < ENTRIES_AHEAD; entries++, entry++)    /* (and coming to it: the entries the camera
+		goes on to before its stop, as camera_room, so the fill comes in as the fight's first column does: boss_side_fill) */
 	{
-		data = rom16(STAGE_RECORDS_BANK, (uint16_t)(entry + 2u));
-		if (data < 0 || rom8(STAGE_RECORDS_BANK, (uint16_t)data) != (int)CHECK_NEXT_ENTRY)
+		rules = camera_rules(entry);
+		if (!rules || rules[RULE_RIGHT].kind != CAMERA_NEXT_ENTRY_AT_X)
 			break;
-		entry = (uint16_t)(entry + 4u);
 	}
-	if (data < 0 || rom8(STAGE_RECORDS_BANK, (uint16_t)data) != (int)CHECK_STOP)
+	if (!rules || rules[RULE_RIGHT].kind != CAMERA_STOP_AT_X)
 		return -1;
-	right = rom16(STAGE_RECORDS_BANK, (uint16_t)(data + 1));
-	if (right < 0 || map.width - (right + SIMPSONS_VIDEO_WIDTH) >= SIMPSONS_VIDEO_WIDTH)
+	right = (uint16_t)rules[RULE_RIGHT].place;
+	if (map.width - (right + SCREEN_WIDTH) >= SCREEN_WIDTH)
 		return -1;    /* (a stop short of the map's end: the play's, where the map left of it was shown) */
-	left = rom8(STAGE_RECORDS_BANK, (uint16_t)(data + 3)) == (int)CHECK_STOP
-		? rom16(STAGE_RECORDS_BANK, (uint16_t)(data + 4)) : right;
-	return (left < 0 ? right : LEAST(left, right)) + fixed_first;
+	left = rules[RULE_LEFT].kind == CAMERA_STOP_AT_X_LEFT ? (uint16_t)rules[RULE_LEFT].place : right;
+	return LEAST(left, right) + fixed_first;
 }
 
 static uint16_t ring_cell(const uint8_t *colour, const uint8_t *code, int column)
@@ -1280,21 +1174,6 @@ static uint16_t boss_phase_cell(const uint8_t *colour, const uint8_t *code, int 
 	return best;
 }
 
-/* The screen's shake (scroll.c's screen_shake_advance): both layers' scroll moved by its steps so far, every other
-   frame, and the sprites the other way. The game draws its columns by the camera, not by the scroll, so the map's
-   columns in the ring are found without it (the boss's fall and stomps shake it by 3 pixels at a time: the fight's
-   first column was taken a column off and back, and the side's cells changed with it) */
-static int shake_now(void)
-{
-	int pixels = 0;
-
-	if (screen_shake_on == 0u)
-		return 0;
-	for (int step = 0; step < (int)screen_shake_step; step++)
-		pixels += screen_shake_steps[step & 7].pixels;
-	return pixels;
-}
-
 /* The fight lit (the players' issue 45): Krusty's balloon has come up (krusty_balloon_appear: the night's palette
    effects, the game's columns from the fight's first on drawn again in the night's colours), or the boss is beaten
    (stage_2_after_boss on). Before it, coming to the fight, the sides are the map's, the fun house's wall going out
@@ -1304,14 +1183,14 @@ static int shake_now(void)
 
 static bool boss_fight_lit(void)
 {
-	if (step_phase >= STAGE_2_AFTER_BOSS_PHASE)
+	if (game.step_phase >= STAGE_2_AFTER_BOSS_PHASE)
 		return true;
 	for (int number = 0; number < OBJECTS; number++)
 	{
-		const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
+		const struct object *object = &game.objects[number];
 
-		if (OBJECT(object)->flags > 1u && OBJECT(object)->type == KRUSTY_BALLOON_TYPE
-			&& OBJECT(object)->entrance_pending == 0u)
+		if (object->flags > 1u && object->type == KRUSTY_BALLOON_TYPE
+			&& object->entrance_pending == 0u)
 			return true;
 	}
 	return false;
@@ -1319,15 +1198,15 @@ static bool boss_fight_lit(void)
 
 static void boss_side_fill(int shown_from)
 {
-	const bool lit = boss_fight_lit(), after = step_phase >= STAGE_2_AFTER_BOSS_PHASE;
+	const bool lit = boss_fight_lit(), after = game.step_phase >= STAGE_2_AFTER_BOSS_PHASE;
 	const int shake = shake_now();
 
 	for (int layer = 0; layer < 2; layer++)
 	{
-		const uint16_t tiles = record_of(layer).tiles;
-		const int x = layer_scroll_x(layer) - shake;    /* (the map's, without the shake) */
-		const int side = x + shake - wide_left_now, edge = x + fixed_first, from = x + shown_from - (int)(uint16_t)camera_x;
-		const bool floor_after = after && layer == (camera_main_layer ? 1 : 0);    /* (the deck given way: its hole's
+		struct screen_layer_state *cells_of = &game_screen.layer[LAYER_A + layer];
+		const int x = map_x(layer) - shake;    /* (the map's, without the shake) */
+		const int side = x + shake - wide_left_now, edge = x + fixed_first, from = x + shown_from - (int)(uint16_t)game.camera_x;
+		const bool floor_after = after && layer == (game.camera_main_layer ? 1 : 0);    /* (the deck given way: its hole's
 			rows go on from the cabinet's edge, past the hole's own broken end the board drew left of it) */
 		const int first = side >> 3, source = ((floor_after ? edge : from) + TILE - 1) >> 3;
 		const int end = (floor_after ? edge : LEAST(from, edge)) >> 3;    /* (the columns wholly left of the fight's first
@@ -1342,8 +1221,8 @@ static void boss_side_fill(int shown_from)
 		boss_fill_end[layer] = end * TILE;
 		for (int row = 0; row < 32; row++)
 		{
-			uint8_t *colour = &simpsons_board.tile_ram[tiles + 0x40u * (unsigned)row - 0x2000u];
-			uint8_t *code = &simpsons_board.tile_ram[tiles + 0x40u * (unsigned)row];
+			uint8_t *colour = &cells_of->colour[row * LAYER_COLUMNS];
+			uint8_t *code = &cells_of->tile[row * LAYER_COLUMNS];
 			int period = 1, from_cell = source;
 			uint16_t common = 0u, first_common = 0u;
 			bool even = false;
@@ -1384,25 +1263,25 @@ void console_wide_frame(void)
 	const int side = k_sides[wide_kind()];
 	int left = 0, right = 0;
 
-	if (game_step != last_step || game_mode != last_mode)
+	if (game.game_step != last_step || game.game_mode != last_mode)
 	{
 		forget_rings();    /* (another step: its maps to come, */
 		early_count = 0;    /* its spawn list) */
 		waiting_count = 0;
 	}
 	settle_moved_spawns();    /* (the spawns moved out of sight that are not enemies: back at their places) */
-	if (floor_camera_seen >= 0 && (int)camera_main_layer != floor_camera_seen)
+	if (floor_camera_seen >= 0 && (int)game.camera_main_layer != floor_camera_seen)
 		floor_layer = -1;    /* (the camera on another layer: the game's floor columns of it from now on) */
-	floor_camera_seen = camera_main_layer;
-	last_step = game_step;
-	last_mode = game_mode;
+	floor_camera_seen = game.camera_main_layer;
+	last_step = game.game_step;
+	last_mode = game.game_mode;
 	shown_drawn = shown_now;
 	climb_drawn = climb_now;
 	black_drawn = black_now;
 	shown_now = what_shows();
 	black_now = shown_now == SHOW_PICTURE && closing_story();
 	fixed_first = edges_masked() ? EDGE : 0;
-	fixed_last = SIMPSONS_VIDEO_WIDTH - 1 - fixed_first;
+	fixed_last = SCREEN_WIDTH - 1 - fixed_first;
 	if (shown_now == SHOW_PLAY)
 	{
 #if CLIMB_SIDES
@@ -1429,18 +1308,18 @@ void console_wide_frame(void)
 		for (int layer = 0; layer < 2; layer++)
 		{
 			const layer_map_area map = rings[layer].known ? map_of(layer) : (layer_map_area){ 0 };
-			const int x = layer_scroll_x(layer);
+			const int x = map_x(layer);
 
 			if (!map.known || map.width <= RING)
 			{
 				if (map.known)
 					draw_whole_ring(layer, &map);
-				simpsons_video_set_layer_window(1 + layer, -0x10000, 0x10000);
+				view_set_layer_window(LAYER_A + layer, VIEW_NO_FIRST, VIEW_NO_LAST);
 				continue;
 			}
 			follow_ring(layer);
 			draw_side_columns(layer, &map, wide_left_now, wide_right_now);
-			simpsons_video_set_layer_window(1 + layer, -x, map.width - 1 - x);    /* (nothing of it past its ends) */
+			view_set_layer_window(LAYER_A + layer, -x, map.width - 1 - x);    /* (nothing of it past its ends) */
 		}
 		const int boss_from = boss_shown_from();
 
@@ -1448,7 +1327,7 @@ void console_wide_frame(void)
 			boss_side_fill(boss_from);    /* (stage 2's boss: its sides of the deck's own cells) */
 		else
 			boss_fill_end[0] = boss_fill_end[1] = -1;
-		simpsons_video_set_fixed((wide_right_now - wide_left_now) / 2, fixed_first, fixed_last);
+		view_set_text((wide_right_now - wide_left_now) / 2, fixed_first, fixed_last);
 	}
 	else
 	{
@@ -1458,7 +1337,7 @@ void console_wide_frame(void)
 		   drawn as a picture, stage 8's start, keeps the picture where the play had it: the board's part in the same
 		   place and the players' boxes too) */
 		const bool climb = shown_now == SHOW_PICTURE && in_play()
-			&& (elevator() || (climb_drawn && game_step == ELEVATOR_STEP));    /* (till its play comes: its scroll's step
+			&& (elevator() || (climb_drawn && game.game_step == ELEVATOR_STEP));    /* (till its play comes: its scroll's step
 			                                                                     5 may begin with a frame of its picture) */
 		const bool kept = shown_now == SHOW_PICTURE && in_play() && !climb;
 
@@ -1472,12 +1351,12 @@ void console_wide_frame(void)
 			{
 				follow_ring(layer);    /* (a play drawn as a picture: its rings kept as its scroll goes, for the play
 				                          after it) */
-				if (climb && !(edges_on(layer) && layer_rows_on))
+				if (climb && !(edges_on(layer) && game.layer_rows_on))
 					draw_side_columns(layer, &map, wide_left_now, wide_right_now);    /* (and the sides of its layers that
 						do not scroll up, under the black, as a play draws them: the columns under the cabinet's black edges,
 						which the game leaves as they were, its map's for the play after it) */
 			}
-			simpsons_video_set_layer_window(1 + layer, -0x10000, 0x10000);
+			view_set_layer_window(LAYER_A + layer, VIEW_NO_FIRST, VIEW_NO_LAST);
 		}
 		if (climb)
 			floor_back_to_board();    /* (the elevator's floor map the board's, cell for cell: its platform alone, the
@@ -1490,43 +1369,39 @@ void console_wide_frame(void)
 		else
 			climb_put_back();
 #endif
-		simpsons_video_set_fixed(kept ? (wide_right_now - wide_left_now) / 2 : 0, fixed_first, fixed_last);
+		view_set_text(kept ? (wide_right_now - wide_left_now) / 2 : 0, fixed_first, fixed_last);
 	}
-	simpsons_video_set_wide(wide_left_now, wide_right_now);
+	view_set_wide(wide_left_now, wide_right_now);
 	wide_screen_sides();    /* (the game's limits for the next frame) */
 	audit_frame(shown_now == SHOW_PLAY ? wide_left_now : 0, shown_now == SHOW_PLAY ? wide_right_now : 0);
 	if (debug_on())
 	{
-		const int data = rom16(STAGE_RECORDS_BANK, (uint16_t)(stage_record_entry + 2u));
+		const struct camera_check *rules = camera_rules(game.stage_record_entry);
 		const layer_map_area map_a = map_of(0), map_b = map_of(1);
 
 		fprintf(stderr, "frame %llu: show %d sides %d %d step %u phase %u/%u scroll %u held %d scene %02X/%u main %u "
 			"camera %04X,%04X "
-			"A %04X,%04X ring %d %d..%d w %d  B %04X,%04X ring %d %d..%d w %d edges %u%u%u%u entry %04X x %04X right %d %04X "
+			"A %04X,%04X ring %d %d..%d w %d  B %04X,%04X ring %d %d..%d w %d edges %u%u%u%u entry x %04X right %d %04X "
 			"left %d %04X\n",
-			(unsigned long long)simpsons_board.frame, shown_now, wide_left_now, wide_right_now, (unsigned)game_step,
-			(unsigned)step_phase, (unsigned)mode_phase, (unsigned)stage_scroll_step, held_left, (unsigned)map_scene,
-			(unsigned)map_area,
-			(unsigned)camera_main_layer, (unsigned)camera_x, (unsigned)camera_y, (unsigned)layer_a_scroll_x,
-			(unsigned)layer_a_scroll_y, rings[0].known, rings[0].first, rings[0].last, map_a.width,
-			(unsigned)layer_b_scroll_x, (unsigned)layer_b_scroll_y, rings[1].known, rings[1].first, rings[1].last,
-			map_b.width, (unsigned)layer_a_edges_on, (unsigned)layer_b_edges_on, (unsigned)layer_columns_on,
-			(unsigned)layer_rows_on, (unsigned)stage_record_entry,
-			(unsigned)rom16(STAGE_RECORDS_BANK, stage_record_entry), data < 0 ? -1 : rom8(STAGE_RECORDS_BANK, (uint16_t)data),
-			(unsigned)(data < 0 ? 0 : rom16(STAGE_RECORDS_BANK, (uint16_t)(data + 1))),
-			data < 0 ? -1 : rom8(STAGE_RECORDS_BANK, (uint16_t)(data + 3)),
-			(unsigned)(data < 0 ? 0 : rom16(STAGE_RECORDS_BANK, (uint16_t)(data + 4))));
+			(unsigned long long)game_frame_number(), shown_now, wide_left_now, wide_right_now, (unsigned)game.game_step,
+			(unsigned)game.step_phase, (unsigned)game.mode_phase, (unsigned)game.stage_scroll_step, held_left, (unsigned)game.map_scene,
+			(unsigned)game.map_area,
+			(unsigned)game.camera_main_layer, (unsigned)game.camera_x, (unsigned)game.camera_y, (unsigned)game.layer_a_scroll_x,
+			(unsigned)game.layer_a_scroll_y, rings[0].known, rings[0].first, rings[0].last, map_a.width,
+			(unsigned)game.layer_b_scroll_x, (unsigned)game.layer_b_scroll_y, rings[1].known, rings[1].first, rings[1].last,
+			map_b.width, (unsigned)game.layer_a_edges_on, (unsigned)game.layer_b_edges_on, (unsigned)game.layer_columns_on,
+			(unsigned)game.layer_rows_on, rules ? (unsigned)game.stage_record_entry->x : 0u,
+			rules ? rules[RULE_RIGHT].kind : -1, rules ? (unsigned)(uint16_t)rules[RULE_RIGHT].place : 0u,
+			rules ? rules[RULE_LEFT].kind : -1, rules ? (unsigned)(uint16_t)rules[RULE_LEFT].place : 0u);
 		for (int number = 0; number < 33; number++)
 		{
-			const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
+			const struct object *object = &game.objects[number];
 
-			if (OBJECT(object)->flags)
-				fprintf(stderr, "  object %d: type %02X kind %02X x %04X y %04X x_speed %d behaviour %04X action %02X step %02X "
-					"vitality %02X class %d\n", number, (unsigned)OBJECT(object)->type, (unsigned)OBJECT(object)->kind,
-					(unsigned)OBJECT(object)->x, (unsigned)OBJECT(object)->y, (int)OBJECT(object)->x_speed,
-					(unsigned)OBJECT(object)->behaviour, (unsigned)OBJECT(object)->action,
-					(unsigned)OBJECT(object)->action_step, (unsigned)OBJECT(object)->vitality,
-					(int)OBJECT(object)->enemy_class);
+			if (object->flags)
+				fprintf(stderr, "  object %d: type %02X kind %02X x %04X y %04X x_speed %d action %02X step %02X vitality %02X "
+					"class %d\n", number, (unsigned)(uint8_t)object->type, (unsigned)object->kind, (unsigned)object->x,
+					(unsigned)(uint16_t)object->y, (int)object->x_speed, (unsigned)object->action,
+					(unsigned)object->action_step, (unsigned)object->vitality, (int)object->enemy_class);
 		}
 	}
 }
@@ -1540,7 +1415,7 @@ static uint32_t edge_colour(const console_picture *frame, int x, uint32_t *most,
 	uint32_t colours[8];
 	int counts[8], kinds = 0, best = 0;
 
-	for (int y = 0; y < SIMPSONS_VIDEO_HEIGHT; y++)
+	for (int y = 0; y < SCREEN_HEIGHT; y++)
 	{
 		const uint32_t colour = frame->pixels[y * frame->stride + frame->left + x] & 0xFFFFFFu;
 		int kind = 0;
@@ -1561,13 +1436,13 @@ static uint32_t edge_colour(const console_picture *frame, int x, uint32_t *most,
 			best = kind;
 	*most = kinds ? colours[best] : 0x000000u;
 	*rows = kinds ? counts[best] : 0;
-	return kinds && counts[best] * 10 >= SIMPSONS_VIDEO_HEIGHT * 9 ? colours[best] : 0x000000u;
+	return kinds && counts[best] * 10 >= SCREEN_HEIGHT * 9 ? colours[best] : 0x000000u;
 }
 
 /* The sides' colour as a picture goes on: kept while both edges are still mostly it, whatever crosses them (the name
    entry's Maggies walking along its bottom took a tenth of its edges' rows, and its brown sides went black and back as
    each one passed: the players' issue 36, "this screen still has strange flashing") */
-#define SIDES_KEPT_ROWS     (SIMPSONS_VIDEO_HEIGHT * 2 / 3)
+#define SIDES_KEPT_ROWS     (SCREEN_HEIGHT * 2 / 3)
 static uint32_t sides_kept;
 static bool sides_kept_on;
 
@@ -1575,7 +1450,7 @@ static bool sides_kept_on;
    colour, or black */
 void wide_picture_sides(console_picture *frame)
 {
-	const int first = fixed_first ? fixed_first : 0, last = SIMPSONS_VIDEO_WIDTH - 1 - first;
+	const int first = fixed_first ? fixed_first : 0, last = SCREEN_WIDTH - 1 - first;
 
 	if (shown_drawn != SHOW_PICTURE || (CLIMB_SIDES && climb_drawn) || (!frame->left && !frame->right))
 	{
@@ -1604,8 +1479,8 @@ void wide_picture_sides(console_picture *frame)
 		else
 			sides_kept_on = false;
 
-		draw_fill(frame, PICTURE_FIRST(frame), 0, first - PICTURE_FIRST(frame), SIMPSONS_VIDEO_HEIGHT, sides);
-		draw_fill(frame, last + 1, 0, PICTURE_END(frame) - last - 1, SIMPSONS_VIDEO_HEIGHT, sides);
+		draw_fill(frame, PICTURE_FIRST(frame), 0, first - PICTURE_FIRST(frame), SCREEN_HEIGHT, sides);
+		draw_fill(frame, last + 1, 0, PICTURE_END(frame) - last - 1, SCREEN_HEIGHT, sides);
 	}
 }
 
@@ -1653,7 +1528,7 @@ void wide_hud_closed(console_picture *frame)
    the picture's edges */
 int wide_crop(const console_picture *frame)
 {
-	const int width = SIMPSONS_VIDEO_WIDTH + frame->left + frame->right, view = console_wide_view();
+	const int width = SCREEN_WIDTH + frame->left + frame->right, view = console_wide_view();
 
 	return width > view ? (width - view) / 2 : 0;
 }
@@ -1665,7 +1540,7 @@ int wide_crop(const console_picture *frame)
    board's, those that come in by themselves moved out of the wider screen's sight (spawn_as_play_begins) */
 static bool play_begins(int *left, int *right)
 {
-	if (shown_now == SHOW_PLAY || game_step != last_step || game_mode != last_mode || what_shows() != SHOW_PLAY)
+	if (shown_now == SHOW_PLAY || game.game_step != last_step || game.game_mode != last_mode || what_shows() != SHOW_PLAY)
 		return false;
 	play_sides(k_sides[wide_kind()], left, right);
 	return *left > 0 || *right > 0;
@@ -1696,13 +1571,47 @@ static void play_now(int *left, int *right)
 
 /* The game's screen limits (support.h's PAST_LEFT, PAST_RIGHT, SCREEN_SPAN, X_BETWEEN: the board's edges, object x
    0x40 and 0x180, and a margin) moved by these: WIDE's sides in a stage's play as play_now has them, 0 elsewhere and
-   with WIDE off (the arcade's own limits). Set at each frame's end for the next one and again as the game mode's
-   frame begins (console.c), so the frame a play begins in has the sides it comes with */
+   with WIDE off (the arcade's own limits). Set at each frame's end for the next one, again as the game mode's frame
+   begins (console.c) and as the stage's objects are put in (spawn_stage_objects), so the frame a play begins in has the
+   sides it comes with */
 int screen_more_left, screen_more_right;
 
 void wide_screen_sides(void)
 {
 	play_now(&screen_more_left, &screen_more_right);
+}
+
+static bool sides_on(void)
+{
+	return screen_more_left || screen_more_right;
+}
+
+/* One of the game's functions with its limits moved past the picture's sides as far as the board's are past the cabinet's
+   sight, its black edges (16 pixels: the enemies' moves, which stop at the board's 40 and 17F): between limits_past_edges
+   and limits_back */
+typedef struct
+{
+	int left, right;
+} screen_limits;
+
+static screen_limits limits_past_edges(void)
+{
+	const screen_limits kept = { screen_more_left, screen_more_right };
+	int left, right;
+
+	if (sides_on())
+	{
+		play_sides_now(&left, &right);
+		screen_more_left = MOST(left + fixed_first, 0);
+		screen_more_right = MOST(right + fixed_first, 0);
+	}
+	return kept;
+}
+
+static void limits_back(screen_limits kept)
+{
+	screen_more_left = kept.left;
+	screen_more_right = kept.right;
 }
 
 /* For checks (--wide-check): what the spawn list put in this frame, where it was put */
@@ -1717,13 +1626,13 @@ static struct
 } spawns_noted[SPAWNS_NOTED];
 static int spawns_noted_count;
 
-static void note_spawn(uint16_t object, int picture_left, int picture_right)
+static void note_spawn(const struct object *object, int picture_left, int picture_right)
 {
 	if (spawns_noted_count >= SPAWNS_NOTED)
 		return;
-	spawns_noted[spawns_noted_count].type = OBJECT(object)->type;
-	spawns_noted[spawns_noted_count].state = OBJECT(object)->parameter;
-	spawns_noted[spawns_noted_count].x = (int16_t)OBJECT(object)->x;
+	spawns_noted[spawns_noted_count].type = (uint8_t)object->type;
+	spawns_noted[spawns_noted_count].state = object->parameter;
+	spawns_noted[spawns_noted_count].x = (int16_t)object->x;
 	spawns_noted[spawns_noted_count].side_left = picture_left;    /* (the picture's: a side may be less than none) */
 	spawns_noted[spawns_noted_count].side_right = picture_right;
 	spawns_noted_count++;
@@ -1794,7 +1703,7 @@ static uint16_t past_left_side(uint16_t placed, int side_left, int side_right, i
 {
 	const int placed_x = (int16_t)placed, board_x = placed_x - SPAWN_LEFT, more = picture_left + fixed_first;
 
-	if (in_cemetery != 0u)
+	if (game.in_cemetery)
 		return (uint16_t)(board_x - side_left);
 	if (placed_x > SPAWN_EDGE)
 		return (uint16_t)(board_x - side_left - side_right);
@@ -1816,20 +1725,20 @@ static uint16_t past_left_side(uint16_t placed, int side_left, int side_right, i
    place meanwhile (the cook, by the figure beside her); one that has put itself somewhere stays there */
 static struct
 {
-	uint16_t object;
+	struct object *object;
 	int16_t moved, x;    /* (how far, and where it was put) */
 	uint8_t frames;
 } moved_spawns[MOVED_MOST];
 static int moved_count;
 static uint32_t objects_in_use;    /* (the enemies' objects in use at the last frame's end, bit n object n) */
 
-static void note_moved(uint16_t object, int moved)
+static void note_moved(struct object *object, int moved)
 {
 	if (moved && moved_count < MOVED_MOST)
 	{
 		moved_spawns[moved_count].object = object;
 		moved_spawns[moved_count].moved = (int16_t)moved;
-		moved_spawns[moved_count].x = (int16_t)OBJECT(object)->x;
+		moved_spawns[moved_count].x = (int16_t)object->x;
 		moved_spawns[moved_count].frames = 0;
 		moved_count++;
 	}
@@ -1838,23 +1747,31 @@ static void note_moved(uint16_t object, int moved)
 /* An object's sprites' priority against the layers taken again from the floor map where it stands now, as the game's
    start_object_from_setup takes it where it starts: a spawn moved past WIDE's side started on a cell that is not its
    place's (stage 2's mailbox by Otto's stall, put in at 01F0, stood behind the layers back at 0180: unseen, yet hiding
-   the sprites behind it, the players' issue 29). The floor's scratch the game keeps in its RAM (48E8-48EE: the
-   offsets, their signs, the column and the place) is left as it was */
-#define FLOOR_SCRATCH       0x48E8u
-#define FLOOR_SCRATCH_SIZE  7
-
-static void floor_priority_again(uint16_t object)
+   the sprites behind it, the players' issue 29). Where the game looked at the floor last is left as it was */
+typedef struct
 {
-	uint8_t scratch[FLOOR_SCRATCH_SIZE];
-	uint16_t cell = 0u;
-	uint32_t no_floor = 0u;
+	uint16_t column;
+	int16_t offset_x, offset_y;
+} floor_look;
 
-	for (int index = 0; index < FLOOR_SCRATCH_SIZE; index++)
-		scratch[index] = mem_read8((uint16_t)(FLOOR_SCRATCH + index));
-	floor_at_offset(object, &cell, &no_floor);
-	OBJECT(object)->attributes = (uint8_t)(((cell >> 8) & 0x30u) | (OBJECT(object)->attributes & 0xCFu));
-	for (int index = 0; index < FLOOR_SCRATCH_SIZE; index++)
-		mem_write8((uint16_t)(FLOOR_SCRATCH + index), scratch[index]);
+static floor_look floor_looked(void)
+{
+	return (floor_look){ game.floor_cell_column, game.floor_offset_x, game.floor_offset_y };
+}
+
+static void floor_look_back(floor_look look)
+{
+	game.floor_cell_column = look.column;
+	game.floor_offset_x = look.offset_x;
+	game.floor_offset_y = look.offset_y;
+}
+
+static void floor_priority_again(struct object *object)
+{
+	const floor_look look = floor_looked();
+
+	object->attributes = (uint8_t)((object->attributes & ~OBJECT_PRIORITY) | (floor_at_offset(object, 0) & OBJECT_PRIORITY));
+	floor_look_back(look);
 }
 
 /* An obstacle of list 1 (its type 00: obstacle_update) back at its place, still waiting to put itself up (state 0, set
@@ -1864,17 +1781,16 @@ static void floor_priority_again(uint16_t object)
    from their balloon: unseen through the walk-in, then up at once (the players' issues 32 and 38) */
 #define LIST_1_FIRST        22           /* (list 1: the objects 22 to 31) */
 #define LIST_1_END          32
-#define OBSTACLE_TYPE       0x00u
+#define OBSTACLE_TYPE       0
 
-static void obstacle_up_in_sight(uint16_t object)
+static void obstacle_up_in_sight(struct object *object)
 {
-	uint16_t floor_place = 0u;
-	uint32_t left_caller = 0u;
+	const int number = object_number(object);
 
-	if (object < OBJECT_ADDRESS(LIST_1_FIRST) || object >= OBJECT_ADDRESS(LIST_1_END)
-		|| (uint8_t)OBJECT(object)->type != OBSTACLE_TYPE || OBJECT(object)->state != 0u || OBJECT(object)->action == 0u)
+	if (number < LIST_1_FIRST || number >= LIST_1_END || object->type != OBSTACLE_TYPE || object->state != 0u
+		|| object->action == 0u)
 		return;
-	obstacle_start(object, &floor_place, &left_caller);
+	obstacle_start(object);
 }
 
 /* At each frame's end: what a moved spawn put in at its place this frame, moved with it; a moved spawn that is an
@@ -1887,15 +1803,15 @@ static void settle_moved_spawns(void)
 
 	for (int number = FIRST_ENEMY; number < OBJECTS; number++)
 	{
-		const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
+		struct object *object = &game.objects[number];
 
-		if (OBJECT(object)->flags == 0u)
+		if (object->flags == 0u)
 			continue;
 		in_use |= 1u << number;
 		if (objects_in_use & (1u << number))
 			continue;
 		for (int index = 0; index < count; index++)
-			if (moved_spawns[index].object != object && moved_spawns[index].x == (int16_t)OBJECT(object)->x
+			if (moved_spawns[index].object != object && moved_spawns[index].x == (int16_t)object->x
 				&& moved_count < MOVED_MOST)
 			{
 				moved_spawns[moved_count] = moved_spawns[index];
@@ -1907,10 +1823,10 @@ static void settle_moved_spawns(void)
 	objects_in_use = in_use;
 	for (int index = 0; index < moved_count; index++)
 	{
-		const uint16_t object = moved_spawns[index].object;
-		const int x = (int16_t)OBJECT(object)->x;
+		struct object *object = moved_spawns[index].object;
+		const int x = (int16_t)object->x;
 
-		if (OBJECT(object)->flags == 0u || (int8_t)OBJECT(object)->enemy_class > 0)
+		if (object->flags == 0u || (int8_t)object->enemy_class > 0)
 			continue;
 		if (++moved_spawns[index].frames < MOVED_FRAMES)
 		{
@@ -1919,7 +1835,7 @@ static void settle_moved_spawns(void)
 		}
 		if (x - moved_spawns[index].x <= MOVED_DRIFT && moved_spawns[index].x - x <= MOVED_DRIFT)
 		{
-			OBJECT(object)->x = (uint16_t)(x - moved_spawns[index].moved);
+			object->x = (uint16_t)(x - moved_spawns[index].moved);
 			floor_priority_again(object);
 			obstacle_up_in_sight(object);
 		}
@@ -1936,23 +1852,23 @@ static void spawn_as_play_begins(int left, int right)
 	bool used[OBJECTS];
 
 	for (int number = FIRST_ENEMY; number < OBJECTS; number++)
-		used[number] = OBJECT(OBJECT_ADDRESS(number))->flags != 0u;
+		used[number] = game.objects[number].flags != 0u;
 	original_spawn_stage_objects();
 	for (int number = FIRST_ENEMY; number < OBJECTS; number++)
 	{
-		const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
-		const int x = (int16_t)OBJECT(object)->x;
+		struct object *object = &game.objects[number];
+		const int x = (int16_t)object->x;
 
-		if (used[number] || OBJECT(object)->flags == 0u)
+		if (used[number] || object->flags == 0u)
 			continue;
-		if (comes_in_type(OBJECT(object)->type) && number != OBJECTS - 1)    /* (not the stage's event, object 32: its
+		if (comes_in_type((uint8_t)object->type) && number != OBJECTS - 1)    /* (not the stage's event, object 32: its
 			types are its own, put_in_spawn) */
 		{
 			if (x - SIGHT_HALF >= OBJECT_RIGHT - fixed_first)
-				OBJECT(object)->x = past_right_side((uint16_t)x, MOST(right, 0), left, right);
+				object->x = past_right_side((uint16_t)x, MOST(right, 0), left, right);
 			else if (x + SIGHT_HALF <= OBJECT_LEFT + fixed_first && left + fixed_first > 0)
-				OBJECT(object)->x = (uint16_t)(x - left - fixed_first);
-			note_moved(object, (int16_t)OBJECT(object)->x - x);
+				object->x = (uint16_t)(x - left - fixed_first);
+			note_moved(object, (int16_t)object->x - x);
 		}
 		note_spawn(object, left, right);
 	}
@@ -1970,9 +1886,9 @@ int console_wide_spawn_check(char *text, size_t size)
 	{
 		const int x = spawns_noted[index].x;
 		const bool cabinet = x + SIGHT_HALF > OBJECT_LEFT + fixed_first
-			&& x - SIGHT_HALF < OBJECT_LEFT + SIMPSONS_VIDEO_WIDTH - 1 - fixed_first;
+			&& x - SIGHT_HALF < OBJECT_LEFT + SCREEN_WIDTH - 1 - fixed_first;
 		const bool wide = x + SIGHT_HALF > OBJECT_LEFT - spawns_noted[index].side_left
-			&& x - SIGHT_HALF < OBJECT_LEFT + SIMPSONS_VIDEO_WIDTH - 1 + spawns_noted[index].side_right;
+			&& x - SIGHT_HALF < OBJECT_LEFT + SCREEN_WIDTH - 1 + spawns_noted[index].side_right;
 
 		if (wide && !cabinet)
 		{
@@ -1987,19 +1903,32 @@ int console_wide_spawn_check(char *text, size_t size)
 	return shown;
 }
 
-/* A spawn due as on the board, not as far earlier as WIDE's right side is wide: stage 2's teacup ride's hub (list 1's
-   type 0F, teacup_goon_ride_update), which takes itself off past the board's right side (its x 1E0 on, and its start
+/* A spawn due as on the board, not as far earlier as WIDE's right side is wide. Stage 2's teacup ride's hub (list 1's
+   type 0F, teacup_goon_ride_update) takes itself off past the board's right side (its x 1E0 on, and its start
    puts it 40 pixels on from its place: 1D0 on the board, 200 put in by WIDE's side), so in WIDE it was gone in its
    first frame and its arms and the goons riding them never came (a player's report: "the enemies inside the cups
-   (when you get the hammer) are not showing up"). Those after it in the list wait for it, as on the board */
-#define RIDE_HUB_KIND       0x0Fu
+   (when you get the hammer) are not showing up"). And the objects that a script moves (list 1's type 69 with its top bit,
+   objects/scripted_object.c: the man crawling behind stage 2's signs): their scripts put them at a place of the board's
+   screen, in its sight, that goes with what the camera shows when they are due there. Not stage 3's frogs on its signs: the
+   first one's place is past the board's right edge, and the others have the spawn's own. Those after one in the list wait
+   for it, as on the board */
+#define RIDE_HUB_KIND       0x0F
+#define SCRIPTED_KIND       (-0x17)
+#define FROG_SCRIPT         0            /* (the spawn's state with no top bit: the script's number) */
+#define FROG_SCRIPT_2       6
 #define SPAWN_LIST          0x0Cu        /* a spawn's flags: its object's list (take_free_object_for_spawn), */
 #define SPAWN_LIST_1        0x04u        /* list 1 */
 #define SPAWN_LIST_EVENT    0x0Cu        /* list 3, the stage's event */
+#define SPAWN_FROM_LEFT     0x80u
+#define SPAWN_LISTS_END     0xFF00u      /* the x past a list's last spawn */
+#define SPAWN_AHEAD         0x150        /* how far past the camera's x the board's edge for the spawns is */
 
-static bool due_as_on_board(uint16_t spawn)
+static bool due_as_on_board(const struct spawn *spawn)
 {
-	return SPAWN(spawn)->kind == RIDE_HUB_KIND && (SPAWN(spawn)->flags & SPAWN_LIST) == SPAWN_LIST_1;
+	const unsigned script = spawn->state & 0x7Fu;
+
+	return (spawn->flags & SPAWN_LIST) == SPAWN_LIST_1 && (spawn->kind == RIDE_HUB_KIND
+		|| (spawn->kind == SCRIPTED_KIND && script != FROG_SCRIPT && script != FROG_SCRIPT_2));
 }
 
 /* The stage's event (list 3, object 32: the scene's own actor), due as on the board too: brought in by WIDE's right
@@ -2008,66 +1937,50 @@ static bool due_as_on_board(uint16_t spawn)
    in that far into the picture (01C0 for 0190: the players' issue 38, "human characters and ghost characters appear out
    of almost the center"). It waits apart (put_in_waiting), the rest of the list going on: held behind it, the props
    and figures after it came in late, in WIDE's sight */
-static bool event_spawn(uint16_t spawn)
+static bool event_spawn(const struct spawn *spawn)
 {
-	return (SPAWN(spawn)->flags & SPAWN_LIST) == SPAWN_LIST_EVENT;
+	return (spawn->flags & SPAWN_LIST) == SPAWN_LIST_EVENT;
 }
 
-/* A spawn put in as the game's spawn_stage_objects puts it in (an object of its list free for it, or none), at its
-   place moved by WIDE's sides ('wide'), else at the board's: the object, 0 if none was free */
-static uint16_t put_in_spawn(uint16_t spawn, bool wide, int side_left, int side_right, int picture_left,
+/* The camera has not come yet to where the game puts a spawn in, 'more' pixels further right */
+static bool spawn_ahead(const struct spawn *spawn, int more)
+{
+	return (uint16_t)(game.camera_x + SPAWN_AHEAD + more) < spawn->x;
+}
+
+/* A spawn put in as the game's spawn_stage_objects puts it in (objects/spawning.c's spawn_set_up_object, an object of its
+   list free for it, or none), at its place moved by WIDE's sides ('wide'), else at the board's: the object, NULL if none
+   was free */
+static struct object *put_in_spawn(const struct spawn *spawn, bool wide, int side_left, int side_right, int picture_left,
 	int picture_right)
 {
-	uint32_t carry = 0;
-	uint8_t spawn_flags = 0, spawn_height = 0, flags_2 = 0, kind = 0, state = 0, flags_3 = 0, height_steps = 0, depth = 0;
-	uint16_t spawned = 0, spawn_stage_x = 0, camera_offset = 0, spawn_screen_x = 0, placed_x = 0, left_side_x = 0,
-		signed_steps = 0, height_pixels = 0, negated_height = 0, height_on_screen = 0, spawn_y = 0;
+	struct object *spawned = take_free_object_for_spawn(spawn->flags);
+	const uint16_t place = (uint16_t)(spawn->x - game.camera_x + SCREEN_LEFT);
 
-	flags_2 = SPAWN(spawn)->flags;
-	spawn_flags = flags_2;
-	take_free_object_for_spawn(spawn_flags, &spawned, &carry);
-	if (carry == 0u)
-		return 0u;
-	kind = SPAWN(spawn)->kind;
-	OBJECT(spawned)->type = kind;
-	AT16(OBJECT(spawned)->state, -1) = 0u;
-	state = SPAWN(spawn)->state;
-	OBJECT(spawned)->parameter = state;
-	spawn_stage_x = SPAWN(spawn)->x;
-	camera_offset = spawn_stage_x - camera_x;
-	spawn_screen_x = camera_offset + 0x40u;
-	OBJECT(spawned)->x = spawn_screen_x;
-	flags_3 = SPAWN(spawn)->flags;
-	if ((int8_t)flags_3 < 0)
-	{
-		placed_x = OBJECT(spawned)->x;
-		left_side_x = wide ? past_left_side(placed_x, side_left, side_right, picture_left)    /* (WIDE: past its
+	if (!spawned)
+		return NULL;
+	spawned->type = spawn->kind;
+	spawned->state = 0u;
+	spawned->parameter = spawn->state;
+	spawned->x = place;
+	if (spawn->flags & SPAWN_FROM_LEFT)
+		spawned->x = wide ? past_left_side(place, side_left, side_right, picture_left)    /* (WIDE: past its
 			left side, from the right side's distance; where the board has it if the cabinet shows it there) */
-			: (uint16_t)(placed_x - 0x160u);
-		OBJECT(spawned)->x = left_side_x;
-	}
-	else if (wide && in_cemetery == 0u && comes_in_type(kind) && !event_spawn(spawn))
+			: (uint16_t)(place - SPAWN_LEFT);
+	else if (wide && !game.in_cemetery && comes_in_type((uint8_t)spawn->kind) && !event_spawn(spawn))
 	{    /* (not the stage's event: its kinds are its own, 00 the camera's stop, 03 the scene's actor. Stage 3's tombstone
 	        by the secret way down came 63 pixels past its place in 16:9 and stayed there, the players' issue 45) */
-		OBJECT(spawned)->x = past_right_side(spawn_screen_x, side_right, picture_left, picture_right);    /* (WIDE: out of its sight) */
-		note_moved(spawned, (int16_t)OBJECT(spawned)->x - (int16_t)spawn_screen_x);
+		spawned->x = past_right_side(place, side_right, picture_left, picture_right);    /* (WIDE: out of its sight) */
+		note_moved(spawned, (int16_t)spawned->x - (int16_t)place);
 	}
-	OBJECT(spawned)->x_fraction = 0u;
-	height_steps = SPAWN(spawn)->y;
-	signed_steps = (int8_t)height_steps;
-	height_pixels = (uint32_t)signed_steps << 3;
-	negated_height = 0u - height_pixels;
-	height_on_screen = negated_height + camera_y;
-	spawn_y = height_on_screen + 0x190u;
-	OBJECT(spawned)->y = spawn_y;
-	OBJECT(spawned)->y_fraction = 0u;
-	depth = SPAWN(spawn)->depth;
-	spawn_height = depth;
-	OBJECT(spawned)->z = spawn_height;
-	OBJECT(spawned)->z_fraction = 0u;
-	OBJECT(spawned)->floor_z = spawn_height;
-	OBJECT(spawned)->carried = 0u;
-	OBJECT(spawned)->blocked = 0u;
+	spawned->x_fraction = 0u;
+	spawned->y = (int16_t)(game.camera_y - spawn->y * 8 + 400);
+	spawned->y_fraction = 0u;
+	spawned->z = spawn->depth;
+	spawned->z_fraction = 0u;
+	spawned->floor_z = spawn->depth;
+	spawned->carried = false;
+	spawned->blocked = 0u;
 	return spawned;
 }
 
@@ -2079,29 +1992,26 @@ static uint16_t put_in_spawn(uint16_t spawn, bool wide, int side_left, int side_
    goons came in with Otto) */
 static void put_in_sighted_spawns(int side_left, int side_right, int picture_left, int picture_right)
 {
-	uint16_t spawned;
+	struct object *spawned;
 
 	early_count = 0;
-	window_bank = 0x1Bu;    /* (the spawn lists' bank, as the game's spawn_stage_objects reads them) */
-	set_lines(window_bank);
-	for (uint16_t spawn = spawn_next; early_count < EARLY_MOST; spawn = (uint16_t)(spawn + 8u))
+	for (const struct spawn *spawn = game.spawn_next; early_count < EARLY_MOST; spawn++)
 	{
-		const int screen_x = (int16_t)(uint16_t)(SPAWN(spawn)->x - camera_x + 0x40u);
+		const int screen_x = (int16_t)(uint16_t)(spawn->x - game.camera_x + SCREEN_LEFT);
 
-		if ((uint8_t)(SPAWN(spawn)->x >> 8u) == 0xFFu
-			|| (uint16_t)(camera_x + 0x150u + (unsigned)side_right) < SPAWN(spawn)->x)
+		if (spawn->x >= SPAWN_LISTS_END || spawn_ahead(spawn, side_right))
 			break;
-		if (difficulty < SPAWN(spawn)->level || (int8_t)SPAWN(spawn)->flags < 0 || comes_in_type(SPAWN(spawn)->kind)
+		if (game.difficulty < spawn->level || (spawn->flags & SPAWN_FROM_LEFT) || comes_in_type((uint8_t)spawn->kind)
 			|| due_as_on_board(spawn) || event_spawn(spawn) || screen_x - SIGHT_HALF >= OBJECT_RIGHT + side_right)
 			continue;    /* (not one that stands in the wider screen's sight) */
-		if ((spawned = put_in_spawn(spawn, true, side_left, side_right, picture_left, picture_right)) != 0u)
+		if ((spawned = put_in_spawn(spawn, true, side_left, side_right, picture_left, picture_right)) != NULL)
 		{
 			early_spawns[early_count] = spawn;
 			early_objects[early_count++] = spawned;
 			if (debug_on())
-				fprintf(stderr, "frame %llu: put in ahead: object %04X type %02X x %04X\n",
-					(unsigned long long)simpsons_board.frame, (unsigned)spawned, (unsigned)OBJECT(spawned)->type,
-					(unsigned)OBJECT(spawned)->x);
+				fprintf(stderr, "frame %llu: put in ahead: object %d type %02X x %04X\n",
+					(unsigned long long)game_frame_number(), object_number(spawned), (unsigned)(uint8_t)spawned->type,
+					(unsigned)spawned->x);
 		}
 	}
 }
@@ -2110,13 +2020,13 @@ static void put_in_sighted_spawns(int side_left, int side_right, int picture_lef
    it ('wide'), and with WIDE turned off meanwhile, while it is there: one the game has taken off past the board's
    screen the list puts in again (stage 2's Otto, taken off as the play began, at his stall as the cabinet's camera
    comes). In WIDE one that took itself off is not put in again (stage 2's E9, gone in its first frame) */
-static bool put_in_early(uint16_t spawn, bool wide)
+static bool put_in_early(const struct spawn *spawn, bool wide)
 {
 	for (int index = 0; index < early_count; index++)
 		if (early_spawns[index] == spawn)
 		{
-			const uint16_t object = early_objects[index];
-			const bool there = OBJECT(object)->flags != 0u && OBJECT(object)->type == SPAWN(spawn)->kind;
+			const struct object *object = early_objects[index];
+			const bool there = object->flags != 0u && object->type == spawn->kind;
 
 			early_spawns[index] = early_spawns[--early_count];
 			early_objects[index] = early_objects[early_count];
@@ -2130,7 +2040,7 @@ static bool put_in_early(uint16_t spawn, bool wide)
    props and figures, and was never seen (the players' issues 32 and 38). Each waits here, tried again at each frame,
    till the board's own edge comes to it: then put in, or passed over as on the board. The rest of the list goes on
    (a first try held the whole list there: what came after it was put in late, in WIDE's sight) */
-static bool held_in_sight(uint16_t object);
+static bool held_in_sight(const struct object *object);
 
 /* Which objects have been in the board's picture (board_seen), from the frame before: the game's spawns come before
    its objects' turns */
@@ -2138,13 +2048,13 @@ static void note_board_seen(void)
 {
 	for (int number = 0; number < OBJECTS; number++)
 	{
-		const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
-		const int x = (int16_t)OBJECT(object)->x;
-		const uint16_t seen = (uint16_t)(OBJECT(object)->type | 0x100u);
+		const struct object *object = &game.objects[number];
+		const int x = (int16_t)object->x;
+		const uint16_t seen = (uint16_t)((uint8_t)object->type | 0x100u);
 
-		if (OBJECT(object)->flags == 0u || (board_seen[number] && board_seen[number] != seen))
+		if (object->flags == 0u || (board_seen[number] && board_seen[number] != seen))
 			board_seen[number] = 0u;    /* (free, or another object in the slot) */
-		if (OBJECT(object)->flags != 0u && x >= OBJECT_LEFT && x <= OBJECT_RIGHT)
+		if (object->flags != 0u && x >= OBJECT_LEFT && x <= OBJECT_RIGHT)
 			board_seen[number] = seen;
 	}
 }
@@ -2157,27 +2067,27 @@ static void note_board_seen(void)
    arcade's door (list 1 type 12, kind 0F: gone from x 0030 on the board, from 0000 in 16:9): with one player the list
    was full there and the car passed over (the players' issue 40; four players' objects had left room). Whether there
    was such an object */
-static bool board_room(uint16_t spawn)
+static bool board_room(const struct spawn *spawn)
 {
-	const unsigned list = (SPAWN(spawn)->flags & SPAWN_LIST) >> 2;
-	uint16_t object = object_lists[list], chosen = 0;
+	const unsigned list = (spawn->flags & SPAWN_LIST) >> 2;
+	struct object *chosen = NULL;
 
-	for (unsigned left = object_list_sizes[list]; left > 0u; left--, object = (uint16_t)(object + 0x60u))
+	for (unsigned number = object_lists[list]; number < (unsigned)object_lists[list] + object_list_sizes[list]; number++)
 	{
-		const unsigned number = (unsigned)(uint16_t)(object - OBJECT_ADDRESS(0)) / 0x60u;
-		const int x = (int16_t)OBJECT(object)->x;
+		struct object *object = &game.objects[number];
+		const int x = (int16_t)object->x;
 
-		if (number < OBJECTS && OBJECT(object)->flags != 0u && board_seen[number] != 0u && x < OBJECT_LEFT
-			&& !held_in_sight(object) && (!chosen || x < (int16_t)OBJECT(chosen)->x))
+		if (number < OBJECTS && object->flags != 0u && board_seen[number] != 0u && x < OBJECT_LEFT
+			&& !held_in_sight(object) && (!chosen || x < (int16_t)chosen->x))
 			chosen = object;
 	}
 	if (!chosen)
 		return false;
 	if (debug_on())
-		fprintf(stderr, "frame %llu: room for spawn %04X kind %02X: object %04X type %02X x %04X taken off\n",
-			(unsigned long long)simpsons_board.frame, (unsigned)spawn, (unsigned)SPAWN(spawn)->kind, (unsigned)chosen,
-			(unsigned)OBJECT(chosen)->type, (unsigned)OBJECT(chosen)->x);
-	OBJECT(chosen)->flags = 0u;
+		fprintf(stderr, "frame %llu: room for the spawn at %04X kind %02X: object %d type %02X x %04X taken off\n",
+			(unsigned long long)game_frame_number(), (unsigned)spawn->x, (unsigned)(uint8_t)spawn->kind,
+			object_number(chosen), (unsigned)(uint8_t)chosen->type, (unsigned)chosen->x);
+	chosen->flags = 0u;
 	return true;
 }
 
@@ -2187,9 +2097,9 @@ static void put_in_waiting(int side_left, int side_right, int picture_left, int 
 
 	for (int index = 0; index < waiting_count; index++)
 	{
-		const uint16_t spawn = waiting_spawns[index];
-		const bool short_of_board = (uint16_t)(camera_x + 0x150u) < SPAWN(spawn)->x;
-		uint16_t spawned;
+		const struct spawn *spawn = waiting_spawns[index];
+		const bool short_of_board = spawn_ahead(spawn, 0);
+		struct object *spawned;
 
 		if (short_of_board && event_spawn(spawn))
 		{
@@ -2214,14 +2124,12 @@ static void put_in_waiting(int side_left, int side_right, int picture_left, int 
    whose list was full, again (put_in_waiting) */
 void spawn_stage_objects(void)
 {
-	uint32_t carry = 0;
-	uint8_t enemy_speed = 0, flags = 0, level = 0;
-	uint16_t spawn = 0, spawned = 0;
-	uint16_t enemies_speed = 0, camera_position = 0, spawn_edge = 0, scroll_position = 0, spawn_place = 0, compared_scroll = 0;
 	int side_left, side_right, picture_left, picture_right;
+	bool wide;
 
+	wide_screen_sides();    /* (the sides the play comes with, in its first frame: its objects' turns come after this) */
 	note_board_seen();
-	if (in_cemetery == 0u && play_begins(&picture_left, &picture_right))
+	if (!game.in_cemetery && play_begins(&picture_left, &picture_right))
 	{
 		spawn_as_play_begins(picture_left, picture_right);    /* (the play's first frame: the board's spawns, */
 		put_in_sighted_spawns(MOST(picture_left, 0), MOST(picture_right, 0), picture_left, picture_right);    /* then
@@ -2231,162 +2139,94 @@ void spawn_stage_objects(void)
 	play_sides_now(&picture_left, &picture_right);
 	side_left = MOST(picture_left, 0);
 	side_right = MOST(picture_right, 0);
-	if (!side_left && !side_right && !early_count)
+	wide = side_left || side_right;
+	if (!wide && !early_count)
 	{
 		original_spawn_stage_objects();
 		return;
 	}    /* (and with some put in ahead of the list, WIDE turned off meanwhile: the board's, skipping them) */
-	enemy_speed = enemy_speeds_by_rank[(int8_t)rank];
-	enemies_speed = (uint32_t)enemy_speed << 1;
-	carry = 0u;
-	io_write16(enemy_walk_speed, enemies_speed);
-	io_write8(stage_player_count, player_count);
-	if (in_cemetery != 0u)
+	game.enemy_walk_speed = enemy_speeds_by_rank[game.rank] * 2;
+	game.stage_player_count = game.player_count;
+	if (!game.in_cemetery)
 	{
-		window_bank = 0x1Bu;
-		set_lines(window_bank);
-	}
-	else
-	{
-		carry = check_enemy_limit(carry);
-		if (carry)
+		if (check_enemy_limit())
 			return;
-		window_bank = 0x1Bu;
-		set_lines(window_bank);
 		put_in_waiting(side_left, side_right, picture_left, picture_right);
 	}
-	for (;;)
+	for (;; game.spawn_next++)
 	{
-		spawn = spawn_next;
-		if ((uint8_t)(SPAWN(spawn)->x >> 8u) == 0xFFu)
+		const struct spawn *spawn = game.spawn_next;
+		struct object *spawned;
+
+		if (spawn->x >= SPAWN_LISTS_END)
 			break;
-		if (in_cemetery == 0u)
+		if (!game.in_cemetery)
 		{
-			camera_position = camera_x;
-			spawn_edge = (uint16_t)(camera_position + 0x150u
-				+ (due_as_on_board(spawn) ? 0u : (unsigned)side_right));    /* (WIDE: its right side) */
-			if (spawn_edge < SPAWN(spawn)->x)
+			if (spawn_ahead(spawn, due_as_on_board(spawn) ? 0 : side_right))    /* (WIDE: its right side) */
 				break;
 		}
 		else
 		{
-			scroll_position = cemetery_scroll;
-			spawn_place = SPAWN(spawn)->x;
-			compared_scroll = scroll_position;
-			carry = compared_scroll < spawn_place;
-			if (compared_scroll < spawn_place)
+			if (game.cemetery_scroll < spawn->x)
 				break;
-			flags = SPAWN(spawn)->flags;
-			if ((flags & 0xCu) == 0u)
-			{
-				carry = check_enemy_limit(carry);
-				if (carry)
-				{
-					spawn_next = spawn + 8u;
-					continue;
-				}
-			}
+			if ((spawn->flags & SPAWN_LIST) == 0u && check_enemy_limit())
+				continue;
 		}
-		level = SPAWN(spawn)->level;
-		if (difficulty < level)
-		{
-			spawn_next = spawn + 8u;
+		if (game.difficulty < spawn->level)
 			continue;
-		}
-		if (put_in_early(spawn, side_left || side_right))
-		{
-			spawn_next = spawn + 8u;    /* (put in ahead of the list already: the play's first frame) */
-			continue;
-		}
-		if (in_cemetery == 0u && (side_left || side_right) && event_spawn(spawn)
-			&& (uint16_t)(camera_x + 0x150u) < SPAWN(spawn)->x)
+		if (put_in_early(spawn, wide))
+			continue;    /* (put in ahead of the list already: the play's first frame) */
+		if (!game.in_cemetery && wide && event_spawn(spawn) && spawn_ahead(spawn, 0))
 		{
 			if (waiting_count >= WAITING_MOST)
 				break;    /* (no room to wait apart: the list held behind it) */
 			waiting_spawns[waiting_count++] = spawn;    /* (the stage's event: at the board's edge, put_in_waiting) */
-			spawn_next = spawn + 8u;
 			continue;
 		}
-		spawned = put_in_spawn(spawn, side_left || side_right, side_left, side_right, picture_left, picture_right);
-		if (!spawned && in_cemetery == 0u && (side_left || side_right)
-			&& (uint16_t)(camera_x + 0x150u) >= SPAWN(spawn)->x && board_room(spawn))
+		spawned = put_in_spawn(spawn, wide, side_left, side_right, picture_left, picture_right);
+		if (!spawned && !game.in_cemetery && wide && !spawn_ahead(spawn, 0) && board_room(spawn))
 			spawned = put_in_spawn(spawn, true, side_left, side_right, picture_left, picture_right);    /* (the board's
 				edge: the room the board had) */
-		if (!spawned && in_cemetery == 0u && (side_left || side_right) && waiting_count < WAITING_MOST
-			&& (uint16_t)(camera_x + 0x150u) < SPAWN(spawn)->x)
+		if (!spawned && !game.in_cemetery && wide && waiting_count < WAITING_MOST && spawn_ahead(spawn, 0))
 			waiting_spawns[waiting_count++] = spawn;    /* (its list full, due by WIDE's right side alone: it waits) */
-		if (spawned && (side_left || side_right))
+		if (spawned && wide)
 			note_spawn(spawned, picture_left, picture_right);
-		spawn_next = spawn + 8u;
 	}
 }
 
-/* The game's enemy_remove_off_screen (objects/object_setup.c): the object removed 64 pixels past the wider screen's
-   sides */
-uint16_t enemy_remove_off_screen(uint16_t object, uint16_t target)
-{
-	uint8_t vitality = 0;
-	int16_t screen_x = 0;
-	int side_left, side_right;
+/* The game's own limits (remove_off_screen, enemy_remove_off_screen, stop_beyond_screen_edge, enemy_on_screen, an
+   obstacle's start, and its objects' own checks) go by screen_more_left and screen_more_right. What follows is what WIDE
+   changes past that */
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-		return original_enemy_remove_off_screen(object, target);
-	if (OBJECT(object)->flags == 0u)
-		return target;
-	screen_x = (int16_t)OBJECT(object)->x;
-	if (screen_x >= -side_left && screen_x < 0x1C0 + side_right)
-		return target;
-	OBJECT(object)->flags = 0u;
-	if (object >= OBJECT_ADDRESS(22))
-		return target;
-	vitality = OBJECT(object)->vitality;
-	if (vitality == 0u)
-		return enemy_mark_defeated(object, target);
-	return enemy_release_target(object, target);
-}
-
-/* The game's remove_off_screen (system/jump_table.c): the object removed past the wider screen's left side or 64
-   pixels past its right one */
 /* Whether an object is held by its carrier, still in play beside it: stage 2's fat goons coming in from the left
    past WIDE's left side pick up the obstacle they carry on their heads (fat_goon_thrower_pick_up) some pixels past
    it, where the board's has it right at its own limit; it was taken off at once and the goon walked in holding
    nothing (the players' issue 29). Thrown, it leaves its carrier and goes out as on the board */
 #define HELD_REACH          0x40         /* (on its head, as it walks: some 0x10 to 0x23 apart) */
 
-static bool held_in_sight(uint16_t object)
+static bool held_in_sight(const struct object *object)
 {
-	if (OBJECT(object)->carried == 0u)
+	if (!object->carried)
 		return false;
 	for (int number = 0; number < OBJECTS; number++)
 	{
 		/* (its carrier keeps it in its own fields, not in the obstacle's parent) */
-		const uint16_t carrier = (uint16_t)OBJECT_ADDRESS(number);
-		const int apart = (int16_t)OBJECT(object)->x - (int16_t)OBJECT(carrier)->x;
+		const struct object *carrier = &game.objects[number];
+		const int apart = (int16_t)object->x - (int16_t)carrier->x;
 
-		if (carrier != object && OBJECT(carrier)->flags != 0u
-			&& OBJECT(carrier)->fat_goon_thrower.carried_object == object && apart <= HELD_REACH && apart >= -HELD_REACH)
+		if (carrier != object && carrier->flags != 0u
+			&& carrier->fat_goon_thrower.carried_object == object && apart <= HELD_REACH && apart >= -HELD_REACH)
 			return true;
 	}
 	return false;
 }
 
-uint32_t remove_off_screen(uint16_t object, uint32_t carry)
+/* The game's remove_off_screen (objects/object_setup.c): not one its goon holds */
+bool remove_off_screen(struct object *object, bool on_screen)
 {
-	int16_t object_x = 0;
-	int side_left, side_right;
-
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-		return original_remove_off_screen(object, carry);
-	if (OBJECT(object)->flags != 0u)
-	{
-		object_x = (int16_t)OBJECT(object)->x;
-		carry = (object_x >= OBJECT_LEFT - side_left && object_x < 0x1C0 + side_right) || held_in_sight(object);
-		if (!carry)
-			OBJECT(object)->flags = 0u;
-	}
-	return carry;
+	if (sides_on() && object->flags != 0u && held_in_sight(object))
+		return true;
+	return original_remove_off_screen(object, on_screen);
 }
 
 /* The game's prop_leave (objects/stage_props.c): a prop (list 1 type 3D: the stages' scenery objects) is taken away
@@ -2394,141 +2234,39 @@ uint32_t remove_off_screen(uint16_t object, uint32_t carry)
    0040, the board's left edge), not a limit in the code (support.h's PAST_LEFT): stage 4's in 20:9 went at x 003F,
    in WIDE's left side in sight (SIMPSONS_WIDE_AUDIT). In WIDE: past the leave x less the left side, signed (the
    board's compare is unsigned, the same for the x it reaches there) */
-void prop_leave(uint16_t object)
+void prop_leave(struct object *object)
 {
-	int side_left, side_right;
-
-	play_now(&side_left, &side_right);
-	if (!side_left)
-	{
+	if (!screen_more_left)
 		original_prop_leave(object);
-		return;
-	}
-	if ((int16_t)OBJECT(object)->x < (int)OBJECT(object)->prop.leave_x - side_left)
-		OBJECT(object)->flags = 0u;
+	else if ((int16_t)object->x < (int)object->prop.leave_x - screen_more_left)
+		object->flags = 0u;
 }
 
-/* The game's carried_obstacle_update (objects/bank_entries.c): the obstacle a fat goon carries on his head (list 1
-   type 28) is removed past the board's sides by a check of its own (x short of 0010 or from 01B0 on), not by
-   remove_off_screen. A goon coming in past WIDE's left side puts it in at x 0000 or so: it was removed in its first
-   frame, and the goon walked in holding nothing; its slot free, the next object put in took it (stage 2's mailbox),
-   and the goon, holding that slot still, carried the mailbox to his head and threw it across the screen (the players'
-   issue 29). In WIDE: past the wider screen's sides, and not while its goon holds it (held_in_sight) */
-#define CARRIED_LEFT        0x10
-#define CARRIED_RIGHT       0x1B0
+/* The game's carried_obstacle_update (objects/obstacles.c): the obstacle a fat goon carries on his head (list 1
+   type 28) is removed past the screen's sides by a check of its own, not by remove_off_screen. A goon coming in past
+   WIDE's left side puts it in at x 0000 or so: it was removed in its first frame, and the goon walked in holding nothing;
+   its slot free, the next object put in took it (stage 2's mailbox), and the goon, holding that slot still, carried the
+   mailbox to his head and threw it across the screen (the players' issue 29). In WIDE: not while its goon holds it
+   (held_in_sight), so the game's check is put out of its reach and made here */
+#define CARRIED_MARGIN      48
+#define OUT_OF_REACH        0x400
 
-uint16_t carried_obstacle_update(uint16_t object, uint8_t state)
+void carried_obstacle_update(struct object *object, uint8_t state)
 {
-	uint16_t states = carried_obstacle_states_ADDRESS;
-	int side_left, side_right;
+	const screen_limits kept = { screen_more_left, screen_more_right };
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-		return original_carried_obstacle_update(object, state);
-	switch ((int8_t)(uint8_t)((uint32_t)state << 1))    /* (the game's, as it is) */
+	if (!sides_on())
 	{
-	case 0:
-	case 18:
-		states = carried_obstacle_start(object);
-		break;
-	case 2:
-		states = carried_obstacle_held(object);
-		break;
-	case 4:
-		carried_obstacle_thrown(object);
-		break;
-	case 6:
-	case 24:
-		carried_obstacle_fly(object);
-		break;
-	case 8:
-	case 26:
-		carried_obstacle_bounce(object);
-		break;
-	case 10:
-	case 28:
-		carried_obstacle_land(object);
-		break;
-	case 12:
-	case 30:
-		carried_obstacle_slide(object);
-		break;
-	case -4:
-	case 14:
-		states = carried_obstacle_break_steps(object);
-		break;
-	case -2:
-	case 16:
-		states = carried_obstacle_drop_steps(object);
-		break;
-	case 20:
-		states = tossed_obstacle_held(object);
-		break;
-	case 22:
-		tossed_obstacle_toss(object);
-		break;
-	}
-	states = object_take_special_hit(object, states);
-	carried_obstacle_check_floor(object);
-	if (OBJECT(object)->flags != 0u)
-	{
-		const int x = (int16_t)OBJECT(object)->x;
-
-		if ((x < CARRIED_LEFT - side_left || x >= CARRIED_RIGHT + side_right) && !held_in_sight(object))
-			OBJECT(object)->flags = 0u;
-	}
-	return states;
-}
-
-/* The game's stop_beyond_screen_edge (objects/object_setup.c): stopped 48 pixels past the wider screen's sides */
-void stop_beyond_screen_edge(uint16_t object)
-{
-	int16_t screen_x = 0;
-	int side_left, side_right;
-
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-	{
-		original_stop_beyond_screen_edge(object);
+		original_carried_obstacle_update(object, state);
 		return;
 	}
-	if (OBJECT(object)->flags != 0u)
-	{
-		screen_x = (int16_t)OBJECT(object)->x;
-		if (screen_x < 0x10 - side_left || screen_x > 0x1AF + side_right)
-			OBJECT(object)->x_speed = 0;
-	}
-}
-
-/* The game's enemy_on_screen (objects/object_setup.c): 16 pixels in from the wider screen's edges */
-/* An obstacle's start (list 1's type 00: stage 2's mailbox by Otto's stall), which waits to put itself up (2 pixels
-   up, shown, the floor under it raised by its height) till its x is short of 0180, the board's right side's sight:
-   in WIDE, short of the wider screen's right side's. As stage 2 began its mailbox stood at 0180, past the board's
-   but in WIDE's sight: unseen, and its floor not raised, till the scroll brought it in (the players' issue 29) */
-#define OBSTACLE_SHOWN      0x180
-
-void obstacle_start(uint16_t object, uint16_t *p_u, uint32_t *p_left_caller)
-{
-	const int x = (int16_t)OBJECT(object)->x;
-	int side_left, side_right;
-
-	play_now(&side_left, &side_right);
-	if (OBJECT(object)->action != 0u && x >= OBSTACLE_SHOWN && x < OBSTACLE_SHOWN + side_right)
-	{
-		/* (the board's own branch, short of 0180) */
-		const uint16_t moved_y = (uint16_t)(OBJECT(object)->y - 2u);
-
-		OBJECT(object)->y = moved_y;
-		OBJECT(object)->animation_flags = 0x80u;
-		obstacle_raise_floor(object, (uint16_t)((moved_y & 0xFFu) | ((uint16_t)OBJECT(object)->obstacle.height << 8)),
-			p_u, p_left_caller);
-		if (*p_left_caller != 0u)
-			*p_left_caller = 0u;
-		else
-			OBJECT(object)->state = (uint8_t)(OBJECT(object)->state + 1u);
-		return;
-	}
-	original_obstacle_start(object, p_u, p_left_caller);
+	screen_more_left += OUT_OF_REACH;
+	screen_more_right += OUT_OF_REACH;
+	original_carried_obstacle_update(object, state);
+	limits_back(kept);
+	if (object->flags != 0u && !X_BETWEEN(object->x, PAST_LEFT(CARRIED_MARGIN), PAST_RIGHT(CARRIED_MARGIN))
+		&& !held_in_sight(object))
+		object->flags = 0u;
 }
 
 /* Stage 3's barrels (list 1's type DF, cemetery_obstacle_update) raise the floor under them by 2 steps once short of
@@ -2542,47 +2280,27 @@ void obstacle_start(uint16_t object, uint16_t *p_u, uint32_t *p_left_caller)
 #define BARREL_RAISE        2            /* (the steps it raises the floor by) */
 #define FLOOR_RAISE_TOP     0x10         /* (a cell's height, its low 4 bits, raised to this or past fails) */
 
-static bool floor_ready_under(uint16_t object, int raise)
+static bool floor_ready_under(struct object *object, int raise)
 {
-	uint8_t scratch[FLOOR_SCRATCH_SIZE];
-	uint16_t place = 0u, cell = 0u;
-	uint8_t under;
+	const floor_look look = floor_looked();
+	const unsigned row = floor_cell_under(object), column = game.floor_cell_column;
+	const uint8_t under = FLOOR_CELL_AT(column, row);
 	bool ready = true;
 
-	for (int index = 0; index < FLOOR_SCRATCH_SIZE; index++)
-		scratch[index] = mem_read8((uint16_t)(FLOOR_SCRATCH + index));
-	floor_cell_under(object, &place, &cell);
-	for (int index = 0; index < FLOOR_SCRATCH_SIZE; index++)
-		mem_write8((uint16_t)(FLOOR_SCRATCH + index), scratch[index]);
-	under = (uint8_t)(cell >> 8);
-	for (int column = -1; column <= 1 && ready; column++)
-	{
-		const uint16_t at = (uint16_t)((place & 0xFFC0u) + ((place + column) & 0x3Fu));    /* (obstacle_raise_floor's
-			row and its columns, and the row under it) */
-
-		ready = mem_read8(at) == under && mem_read8((uint16_t)(at + 0x40u)) == under;
-	}
+	floor_look_back(look);
+	for (unsigned next = column - 1u; next != column + 2u && ready; next++)    /* (obstacle_raise_floor's row and its
+		columns, and the row under it) */
+		ready = FLOOR_CELL_AT(next, row) == under && FLOOR_CELL_AT(next, row + 1u) == under;
 	return ready && (under & 0xFu) + raise < FLOOR_RAISE_TOP;
 }
 
-void cemetery_obstacle_raise_floor(uint16_t object, uint16_t *p_floor_place, uint32_t *p_left_caller)
+void cemetery_obstacle_raise_floor(struct object *object)
 {
-	if (screen_more_right > 0 && (int16_t)OBJECT(object)->x >= BARREL_SHOWN && !floor_ready_under(object, BARREL_RAISE))
+	if (screen_more_right > 0 && (int16_t)object->x >= BARREL_SHOWN && !floor_ready_under(object, BARREL_RAISE))
 		return;    /* (past the board's sight, in WIDE's: it waits) */
-	original_cemetery_obstacle_raise_floor(object, p_floor_place, p_left_caller);
+	original_cemetery_obstacle_raise_floor(object);
 }
 
-uint32_t enemy_on_screen(uint16_t object)
-{
-	int16_t screen_x = 0;
-	int side_left, side_right;
-
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-		return original_enemy_on_screen(object);
-	screen_x = (int16_t)OBJECT(object)->x;
-	return screen_x >= 0x50 - side_left && screen_x <= 0x16F + side_right;
-}
 
 /* Whether an object at screen x 'x' is past a pair of the game's limits near the board's edges ('left' and 'right',
    as the enemies' moves' 40 and 17F, 16 pixels past the cabinet's sight, its black edges): those moved as far past the
@@ -2600,551 +2318,63 @@ static bool beyond_move_limits(int x)
 	return beyond_limits(x, OBJECT_LEFT, OBJECT_RIGHT);
 }
 
-/* The game's enemy_wait_while_target_down (enemies/enemy_moves.c, Move 9): stopped past the wider screen's sides,
-   not in them (a player's report: an enemy standing still in a side till it came to the board's 320) */
-void enemy_wait_while_target_down(uint16_t object, uint8_t step, uint16_t *p_step_handlers, uint32_t *p_left_caller)
+/* The game's enemy_wait_while_target_down and enemy_back_off (enemies/enemy_moves.c, moves 9 and 3): the enemy stopped past
+   the wider screen's sides, not in them (a player's report: an enemy standing still in a side till it came to the
+   board's 320) */
+void enemy_wait_while_target_down(struct object *object, uint8_t step)
 {
-	uint16_t step_handlers = 0;
-	int16_t enemy_x = 0;
-	int side_left, side_right;
+	const screen_limits kept = limits_past_edges();
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-	{
-		original_enemy_wait_while_target_down(object, step, p_step_handlers, p_left_caller);
-		return;
-	}
-	step_handlers = enemy_wait_while_target_down_steps_ADDRESS;
-	step = (uint8_t)((uint32_t)step << 1);
-	switch ((int8_t)step)
-	{
-	case 0:
-		enemy_wait_start(object);
-		break;
-	case 2:
-	case 8:
-		step_handlers = enemy_wait_for_target_to_stand(object);
-		break;
-	case 4:
-		enemy_back_off_start(object);
-		break;
-	case 6:
-		step_handlers = enemy_back_off_step(object, step_handlers);
-		break;
-	case 10:
-		enemy_step_toward_target_start(object);
-		break;
-	case 12:
-		enemy_step_toward_target_step(object);
-		break;
-	case 14:
-		step_handlers = enemy_circle_target_start(object, step_handlers);
-		break;
-	case 16:
-		step_handlers = enemy_circle_target_step(object, step_handlers);
-		break;
-	case 18:
-		step_handlers = enemy_wander_start(object, step_handlers);
-		break;
-	case 20:
-		step_handlers = enemy_wander_walk(object, step_handlers);
-		break;
-	case 22:
-		step_handlers = enemy_wander_rest(object, step_handlers);
-		break;
-	case 24:
-		enemy_rush_start(object);
-		break;
-	case 26:
-		enemy_rush_step(object);
-		break;
-	case 28:
-		enemy_rush_slow_down(object);
-		break;
-	case -14:
-	case 30:
-		enemy_line_up_start(object);
-		break;
-	case -12:
-	case 32:
-		enemy_line_up_in_depth(object);
-		break;
-	case 34:
-		enemy_pace_start(object);
-		break;
-	case 36:
-		enemy_pace_step(object);
-		break;
-	case 38:
-		enemy_pace_end(object);
-		break;
-	case -98:
-		enemy_climb_up_front(object, step, &step_handlers, p_left_caller);
-		break;
-	case -96:
-		enemy_climb_up_back(object, step, &step_handlers, p_left_caller);
-		break;
-	case -94:
-		enemy_climb_up_left(object, step, &step_handlers, p_left_caller);
-		break;
-	case -92:
-		enemy_climb_up_right(object, step, &step_handlers, p_left_caller);
-		break;
-	case -90:
-		enemy_hop_down_front(object, step, &step_handlers, p_left_caller);
-		break;
-	case -88:
-		enemy_hop_down_back(object, step, &step_handlers, p_left_caller);
-		break;
-	case -86:
-		enemy_hop_down_left(object, step, &step_handlers, p_left_caller);
-		break;
-	case -84:
-		enemy_hop_down_right(object, step, &step_handlers, p_left_caller);
-		break;
-	case -82:
-		step_handlers = enemy_climb_up_front_start(object);
-		break;
-	case -80:
-	case -56:
-		enemy_move_front_until_landed(object);
-		break;
-	case -78:
-	case -72:
-	case -66:
-	case -60:
-	case -54:
-	case -48:
-	case -42:
-	case -36:
-		enemy_back_to_thinking_after_wait(object);
-		break;
-	case -76:
-		step_handlers = enemy_climb_up_back_start(object);
-		break;
-	case -74:
-	case -50:
-		enemy_move_back_until_landed(object);
-		break;
-	case -70:
-		step_handlers = enemy_climb_up_left_start(object);
-		break;
-	case -68:
-	case -44:
-		enemy_move_left_until_landed(object);
-		break;
-	case -64:
-		step_handlers = enemy_climb_up_right_start(object);
-		break;
-	case -62:
-	case -38:
-		enemy_move_right_until_landed(object);
-		break;
-	case -58:
-	case -46:
-	case -40:
-		enemy_hop_start(object);
-		break;
-	case -52:
-		enemy_hop_back_start(object);
-		break;
-	case -34:
-		step_handlers = enemy_get_around_start(object, step_handlers);
-		break;
-	case -32:
-		step_handlers = enemy_get_around_step(object, step_handlers);
-		break;
-	case -30:
-		enemy_go_straight(object);
-		break;
-	case -28:
-	case -18:
-		enemy_walk_start_in_turn(object);
-		break;
-	case -26:
-		step_handlers = enemy_walk_to_target_side_step(object);
-		break;
-	case -24:
-		enemy_line_up_near_start(object);
-		break;
-	case -22:
-		enemy_line_up_near_in_depth(object);
-		break;
-	case -20:
-		step_handlers = enemy_line_up_near_in_x(object, step_handlers);
-		break;
-	case -16:
-		step_handlers = enemy_walk_to_target_step(object);
-		break;
-	case -10:
-		step_handlers = enemy_line_up_in_x(object, step_handlers);
-		break;
-	case -8:
-		enemy_keep_distance_start(object);
-		break;
-	case -6:
-		step_handlers = enemy_keep_distance_step(object, step_handlers);
-		break;
-	case -4:
-		enemy_keep_distance_back_off(object);
-		break;
-	case -2:
-		step_handlers = enemy_keep_distance_close_in(object, step_handlers);
-		break;
-	}
-	enemy_x = (int16_t)OBJECT(object)->x;
-	if (beyond_move_limits(enemy_x))    /* (WIDE: its sides) */
-	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->y_speed = 0;
-	}
-	*p_step_handlers = step_handlers;
+	original_enemy_wait_while_target_down(object, step);
+	limits_back(kept);
 }
 
-/* The game's enemy_back_off (enemies/enemy_moves.c, Move 3): stopped past the wider screen's sides, not in them */
-void enemy_back_off(uint16_t object, uint8_t step, uint16_t *p_step_handlers, uint32_t *p_left_caller)
+void enemy_back_off(struct object *object, uint8_t step)
 {
-	uint16_t step_handlers = 0;
-	int16_t enemy_x = 0;
-	int side_left, side_right;
+	const screen_limits kept = limits_past_edges();
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-	{
-		original_enemy_back_off(object, step, p_step_handlers, p_left_caller);
-		return;
-	}
-	step_handlers = enemy_back_off_steps_ADDRESS;
-	step = (uint8_t)((uint32_t)step << 1);
-	switch ((int8_t)step)
-	{
-	case 0:
-		enemy_back_off_start(object);
-		break;
-	case 2:
-		step_handlers = enemy_back_off_step(object, step_handlers);
-		break;
-	case -2:
-	case 4:
-		step_handlers = enemy_wait_for_target_to_stand(object);
-		break;
-	case 6:
-		enemy_step_toward_target_start(object);
-		break;
-	case 8:
-		enemy_step_toward_target_step(object);
-		break;
-	case 10:
-		step_handlers = enemy_circle_target_start(object, step_handlers);
-		break;
-	case 12:
-		step_handlers = enemy_circle_target_step(object, step_handlers);
-		break;
-	case 14:
-		step_handlers = enemy_wander_start(object, step_handlers);
-		break;
-	case 16:
-		step_handlers = enemy_wander_walk(object, step_handlers);
-		break;
-	case 18:
-		step_handlers = enemy_wander_rest(object, step_handlers);
-		break;
-	case 20:
-		enemy_rush_start(object);
-		break;
-	case 22:
-		enemy_rush_step(object);
-		break;
-	case 24:
-		enemy_rush_slow_down(object);
-		break;
-	case -18:
-	case 26:
-		enemy_line_up_start(object);
-		break;
-	case -16:
-	case 28:
-		enemy_line_up_in_depth(object);
-		break;
-	case 30:
-		enemy_pace_start(object);
-		break;
-	case 32:
-		enemy_pace_step(object);
-		break;
-	case 34:
-		enemy_pace_end(object);
-		break;
-	case -102:
-		enemy_climb_up_front(object, step, &step_handlers, p_left_caller);
-		break;
-	case -100:
-		enemy_climb_up_back(object, step, &step_handlers, p_left_caller);
-		break;
-	case -98:
-		enemy_climb_up_left(object, step, &step_handlers, p_left_caller);
-		break;
-	case -96:
-		enemy_climb_up_right(object, step, &step_handlers, p_left_caller);
-		break;
-	case -94:
-		enemy_hop_down_front(object, step, &step_handlers, p_left_caller);
-		break;
-	case -92:
-		enemy_hop_down_back(object, step, &step_handlers, p_left_caller);
-		break;
-	case -90:
-		enemy_hop_down_left(object, step, &step_handlers, p_left_caller);
-		break;
-	case -88:
-		enemy_hop_down_right(object, step, &step_handlers, p_left_caller);
-		break;
-	case -86:
-		step_handlers = enemy_climb_up_front_start(object);
-		break;
-	case -84:
-	case -60:
-		enemy_move_front_until_landed(object);
-		break;
-	case -82:
-	case -76:
-	case -70:
-	case -64:
-	case -58:
-	case -52:
-	case -46:
-	case -40:
-		enemy_back_to_thinking_after_wait(object);
-		break;
-	case -80:
-		step_handlers = enemy_climb_up_back_start(object);
-		break;
-	case -78:
-	case -54:
-		enemy_move_back_until_landed(object);
-		break;
-	case -74:
-		step_handlers = enemy_climb_up_left_start(object);
-		break;
-	case -72:
-	case -48:
-		enemy_move_left_until_landed(object);
-		break;
-	case -68:
-		step_handlers = enemy_climb_up_right_start(object);
-		break;
-	case -66:
-	case -42:
-		enemy_move_right_until_landed(object);
-		break;
-	case -62:
-	case -50:
-	case -44:
-		enemy_hop_start(object);
-		break;
-	case -56:
-		enemy_hop_back_start(object);
-		break;
-	case -38:
-		step_handlers = enemy_get_around_start(object, step_handlers);
-		break;
-	case -36:
-		step_handlers = enemy_get_around_step(object, step_handlers);
-		break;
-	case -34:
-		enemy_go_straight(object);
-		break;
-	case -32:
-	case -22:
-		enemy_walk_start_in_turn(object);
-		break;
-	case -30:
-		step_handlers = enemy_walk_to_target_side_step(object);
-		break;
-	case -28:
-		enemy_line_up_near_start(object);
-		break;
-	case -26:
-		enemy_line_up_near_in_depth(object);
-		break;
-	case -24:
-		step_handlers = enemy_line_up_near_in_x(object, step_handlers);
-		break;
-	case -20:
-		step_handlers = enemy_walk_to_target_step(object);
-		break;
-	case -14:
-		step_handlers = enemy_line_up_in_x(object, step_handlers);
-		break;
-	case -12:
-		enemy_keep_distance_start(object);
-		break;
-	case -10:
-		step_handlers = enemy_keep_distance_step(object, step_handlers);
-		break;
-	case -8:
-		enemy_keep_distance_back_off(object);
-		break;
-	case -6:
-		step_handlers = enemy_keep_distance_close_in(object, step_handlers);
-		break;
-	case -4:
-		enemy_wait_start(object);
-		break;
-	}
-	enemy_x = (int16_t)OBJECT(object)->x;
-	if (beyond_move_limits(enemy_x))    /* (WIDE: its sides) */
-	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->y_speed = 0;
-	}
-	*p_step_handlers = step_handlers;
+	original_enemy_back_off(object, step);
+	limits_back(kept);
 }
 
 /* The game's ninja_rush_leap (enemies/ninja.c): the leaping ninja bounces once off the wider screen's sides, not off
    the board's edges in their sight (stage 7's ninjas bounced 48 pixels in from the picture's edge in 16:9) */
-void ninja_rush_leap(uint16_t object)
+void ninja_rush_leap(struct object *object)
 {
-	uint32_t landed = 0;
-	uint8_t bounced = 0, bounced_2 = 0;
-	uint16_t z_speed = 0, x_speed = 0;
-	int16_t ninja_x = 0;
-	int side_left, side_right;
+	const screen_limits kept = limits_past_edges();
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-	{
-		original_ninja_rush_leap(object);
-		return;
-	}
-	z_speed = OBJECT(object)->z_speed;
-	OBJECT(object)->z_speed = z_speed - 0x20u;
-	landed = vector_check_landing(object);
-	if (landed)
-	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->action = 0x2Bu;
-		OBJECT(object)->action_step = 0u;
-		leftover_y = ninja_body_box_ADDRESS;
-		vector_set_hit_box(object);
-		return;
-	}
-	bounced = OBJECT(object)->ninja.bounced;
-	if (bounced == 0u)
-	{
-		ninja_x = (int16_t)OBJECT(object)->x;
-		if (beyond_limits(ninja_x, 0x48, 0x177))    /* (WIDE: its sides) */
-		{
-			x_speed = OBJECT(object)->x_speed;
-			OBJECT(object)->x_speed = 0u - x_speed;
-			OBJECT(object)->z_speed = 0x200;
-			OBJECT(object)->animation = 0x84u;
-			leftover_y = ninja_jump_attack_dive_box_ADDRESS;
-			vector_set_hit_box(object);
-			bounced_2 = OBJECT(object)->ninja.bounced;
-			OBJECT(object)->ninja.bounced = bounced_2 + 1u;
-			face_movement(object);
-			return;
-		}
-	}
+	original_ninja_rush_leap(object);
+	limits_back(kept);
 }
 
 /* The game's clown_on_ball_hop (objects/clown_on_ball.c): the clown on his ball hops on in the wider screen's sides,
    stopped past them (stage 2's stopped in the picture's right side, hopping where he was) */
-void clown_on_ball_hop(uint16_t object)
+void clown_on_ball_hop(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t hops_left = 0;
-	int16_t clown_x = 0;
-	int side_left, side_right;
+	const screen_limits kept = limits_past_edges();
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-	{
-		original_clown_on_ball_hop(object);
-		return;
-	}
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed == 0u)
-	{
-		clown_x = (int16_t)OBJECT(object)->x;
-		if (beyond_move_limits(clown_x))    /* (WIDE: its sides) */
-			OBJECT(object)->x_speed = 0;
-		return;
-	}
-	hops_left = OBJECT(object)->clown_on_ball.hops_left;
-	OBJECT(object)->clown_on_ball.hops_left = hops_left - 1u;
-	if (hops_left == 1u)
-	{
-		OBJECT(object)->state = 2u;
-		OBJECT(object)->timer = 0u;
-		return;
-	}
-	OBJECT(object)->z_speed = 0x400;
-	clown_x = (int16_t)OBJECT(object)->x;
-	if (beyond_move_limits(clown_x))    /* (WIDE: its sides) */
-		OBJECT(object)->x_speed = 0;
+	original_clown_on_ball_hop(object);
+	limits_back(kept);
 }
 
 /* The game's krusty_balloon_fly_up (bosses/krusty_balloon.c): Krusty's balloon, knocked up, bounces off the wider
-   screen's sides (stage 2's boss bounced off the board's left edge, 112 pixels in from the picture's in 16:9) */
-void krusty_balloon_fly_up(uint16_t object)
-{
-	uint8_t vitality = 0, step = 0, shadow_player = 0;
-	uint16_t z = 0, x_speed = 0, reversed_x_speed = 0, hit_by = 0;
-	int16_t screen_x = 0;
-	int side_left, side_right;
+   screen's sides (stage 2's boss bounced off the board's left edge, 112 pixels in from the picture's in 16:9). Its limits
+   are the game's own numbers, the board's edges, and all it does with the balloon's x: it is told one inside them, or
+   outside, by WIDE's */
+#define BALLOON_INSIDE      ((SCREEN_LEFT + SCREEN_RIGHT) / 2)
+#define BALLOON_OUTSIDE     0
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-	{
-		original_krusty_balloon_fly_up(object);
-		return;
-	}
-	z = OBJECT(object)->z;
-	if ((int16_t)z < 0x80)
-	{
-		screen_x = (int16_t)OBJECT(object)->x;
-		if (beyond_move_limits(screen_x))    /* (WIDE: its sides) */
-		{
-			x_speed = OBJECT(object)->x_speed;
-			reversed_x_speed = 0u - x_speed;
-			OBJECT(object)->x_speed = reversed_x_speed;
-			return;
-		}
-		return;
-	}
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->z_speed = 0;
-	vitality = OBJECT(object)->vitality;
-	if (krusty_balloon_beaten_health_by_players[(int8_t)((uint8_t)(player_count - 1u))] < vitality)
-	{
-		step = OBJECT(object)->krusty_balloon.step;
-		OBJECT(object)->krusty_balloon.step = step + 1u;
-		screen_x = (int16_t)OBJECT(object)->x;
-		if (beyond_move_limits(screen_x))    /* (WIDE: its sides) */
-		{
-			x_speed = OBJECT(object)->x_speed;
-			reversed_x_speed = 0u - x_speed;
-			OBJECT(object)->x_speed = reversed_x_speed;
-			return;
-		}
-		return;
-	}
-	OBJECT(object)->x_speed = 0;
-	OBJECT(object)->y_speed = 0;
-	OBJECT(object)->z_speed = 0;
-	hit_by = OBJECT(object)->hit_by;
-	shadow_player = OBJECT(hit_by)->shadow_player;
-	OBJECT(object)->points = shadow_player & ~0xFu;
-	OBJECT(object)->vitality = 0u;
-	OBJECT(object)->state = 0xFDu;
-	OBJECT(object)->krusty_balloon.step = 0u;
-	OBJECT(object)->krusty_balloon.squash_step = 0u;
+void krusty_balloon_fly_up(struct object *object)
+{
+	const uint16_t x = object->x;
+
+	if (sides_on())
+		object->x = beyond_move_limits((int16_t)x) ? BALLOON_OUTSIDE : BALLOON_INSIDE;
+	original_krusty_balloon_fly_up(object);
+	object->x = x;
 }
 
-#define STORY_OBJECT        32           /* the scene's own actor (5640): its end takes every actor off */
+#define STORY_OBJECT        32           /* the scene's own actor: its end takes every actor off */
 #define STORY_END_MOST      120          /* (the frames a scene's end waits at most) */
 
 static int story_end_waits;    /* (the frames the scene's end has waited) */
@@ -3159,10 +2389,10 @@ static bool story_actors_leaving(void)
 	if (story_end_waits < STORY_END_MOST)
 		for (int number = 0; number < STORY_OBJECT; number++)
 		{
-			const uint16_t object = (uint16_t)OBJECT_ADDRESS(number);
-			const int x = (int16_t)OBJECT(object)->x, speed = OBJECT(object)->x_speed;
+			const struct object *object = &game.objects[number];
+			const int x = (int16_t)object->x, speed = object->x_speed;
 
-			if (OBJECT(object)->flags == 0u)
+			if (object->flags == 0u)
 				continue;
 			if ((speed > 0 && x - SIGHT_HALF >= OBJECT_RIGHT - fixed_first && x - SIGHT_HALF < OBJECT_RIGHT + picture_right)
 				|| (speed < 0 && x + SIGHT_HALF <= OBJECT_LEFT + fixed_first && x + SIGHT_HALF > OBJECT_LEFT - picture_left))
@@ -3193,9 +2423,9 @@ static uint16_t story_last_camera[STORY_OBJECT];
    doors (objects 8 and 9, a scene's extra actors, kind AF), which the board takes off once past its left edge, went
    out through WIDE's side three times as fast as the ground under them, the caves left open in its sight (the players'
    issue 45) */
-static void story_actor_out_as_board(uint16_t object)
+static void story_actor_out_as_board(struct object *object)
 {
-	const int number = object >= OBJECT_ADDRESS(0) ? (int)((object - OBJECT_ADDRESS(0)) / 0x60u) : -1;
+	const int number = object_number(object);
 	const int seen_left = OBJECT_LEFT + fixed_first + SIGHT_HALF;    /* (its sprite beginning to leave the board's sight,
 		its black edges, which take 2 * SIGHT_HALF to cross; in the picture the side and those edges more) */
 	const int seen_right = OBJECT_RIGHT - fixed_first - SIGHT_HALF;
@@ -3203,14 +2433,14 @@ static void story_actor_out_as_board(uint16_t object)
 	int x, moved, scrolled, picture_left, picture_right, more = 0;
 	bool followed;
 
-	if (number < STORY_PLAYERS || number >= STORY_OBJECT || (object - OBJECT_ADDRESS(0)) % 0x60u)
-		return;    /* (the players, the scene's own actor and the children's slots elsewhere) */
-	x = (int16_t)OBJECT(object)->x;
-	followed = story_last_frame[number] + 1u == simpsons_board.frame;
+	if (number < STORY_PLAYERS || number >= STORY_OBJECT)
+		return;    /* (the players and the scene's own actor) */
+	x = (int16_t)object->x;
+	followed = story_last_frame[number] + 1u == game_frame_number();
 	moved = x - story_last_x[number];
-	story_last_frame[number] = simpsons_board.frame;
-	scrolled = (int16_t)(uint16_t)(camera_x - story_last_camera[number]);
-	story_last_camera[number] = (uint16_t)camera_x;
+	story_last_frame[number] = game_frame_number();
+	scrolled = (int16_t)(uint16_t)(game.camera_x - story_last_camera[number]);
+	story_last_camera[number] = (uint16_t)game.camera_x;
 	if (!followed || moved == -scrolled)
 	{
 		story_last_x[number] = (int16_t)x;    /* (and one still on the map: its screen's move the scroll's) */
@@ -3226,518 +2456,152 @@ static void story_actor_out_as_board(uint16_t object)
 		story_more[number] = 0;
 	if (more)
 	{
-		OBJECT(object)->x = (uint16_t)(x + more / 16);
+		object->x = (uint16_t)(x + more / 16);
 		story_more[number] = more % 16;
 	}
-	story_last_x[number] = (int16_t)OBJECT(object)->x;
+	story_last_x[number] = (int16_t)object->x;
 }
 
 /* The game's story_actor_finish_frame (scenes/story_actor.c): a scene's actor taken off the screen past the wider
    screen's sides, not in them (stage 1's opening: Smithers' goons gone where the cabinet's screen ended; Sebas,
    "Desaparece en 4:3"), and going out through them as fast as it left the board's screen (story_actor_out_as_board) */
-uint16_t story_actor_finish_frame(uint16_t object, uint16_t u)
-{
-	uint8_t actor_script = 0, count = 0;
-	uint16_t child_slot = 0, x_now = 0, z_now = 0;
-	uint8_t child_slots_left = 0;
-	uint16_t saved_actor = 0, saved_child_slot = 0;
-	uint8_t children_left = 0, players_signal = 0, parameter = 0;
-	uint16_t child_slot_at = 0, slot_child = 0, actor_x = 0, z = 0;
-	int side_left, side_right;
+#define STORY_TOP_GONE      640          /* (and in height) */
+#define STORY_BOTTOM_GONE   (-512)
+#define STORY_SCRIPTS_STAY  33           /* (the two kinds of actor the game never takes off so) */
+#define STORY_SCRIPTS_STAY_2 13
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-		return original_story_actor_finish_frame(object, u);
-	if ((int16_t)object < 0x4A40 || (int16_t)object > 0x4CE0)
+void story_actor_finish_frame(struct object *object)
+{
+	if (!sides_on())
 	{
-		count = 0xBu;
-		saved_actor = object;
-		child_slot = object + 0x43u;
-		do
-		{
-			child_slots_left = count;
-			child_slot_at = child_slot;
-			child_slot = child_slot_at + 2u;
-			slot_child = mem_read16(child_slot_at);
-			object = slot_child;
-			if (slot_child != 0u)
-			{
-				saved_child_slot = child_slot;
-				story_actor_run(&object, &u);
-				child_slot = saved_child_slot;
-			}
-			children_left = child_slots_left;
-			count = children_left - 1u;
-		} while (children_left != 1u);
-		object = saved_actor;
+		original_story_actor_finish_frame(object);
+		return;
 	}
-	if (object == OBJECT_ADDRESS(32))
+	if (!is_player(object))
+		for (int child = 0; child < (int)(sizeof(object->story_actor.children) / sizeof(object->story_actor.children[0]));
+			child++)
+			if (object->story_actor.children[child])
+				story_actor_run(object->story_actor.children[child]);
+	if (object == &game.objects[STORY_OBJECT])
 	{
-		players_signal = io_read8(players_all_idle);
-		if (players_signal != 0u)
-		{
-			saved_actor = object;
-			object = OBJECT_ADDRESS(0);
-			story_actor_run(&object, &u);
-			object = OBJECT_ADDRESS(1);
-			story_actor_run(&object, &u);
-			object = OBJECT_ADDRESS(2);
-			story_actor_run(&object, &u);
-			object = OBJECT_ADDRESS(3);
-			story_actor_run(&object, &u);
-			object = OBJECT_ADDRESS(4);
-			story_actor_run(&object, &u);
-			object = OBJECT_ADDRESS(5);
-			story_actor_run(&object, &u);
-			object = OBJECT_ADDRESS(6);
-			story_actor_run(&object, &u);
-			object = OBJECT_ADDRESS(7);
-			story_actor_run(&object, &u);
-			object = saved_actor;
-		}
+		for (int number = 0; game.players_all_idle && number < STORY_PLAYERS; number++)
+			story_actor_run(&game.objects[number]);
+		return;
 	}
-	if (object == OBJECT_ADDRESS(32))
-		return u;
-	parameter = OBJECT(object)->parameter;
-	actor_script = parameter;
-	if (actor_script == 0x21u || actor_script == 0xDu)
-		return u;
+	if (object->parameter == STORY_SCRIPTS_STAY || object->parameter == STORY_SCRIPTS_STAY_2)
+		return;
 	story_actor_out_as_board(object);    /* (WIDE: out as on the board) */
-	actor_x = OBJECT(object)->x;
-	x_now = actor_x;
-	if (!beyond_limits((int16_t)x_now, STORY_LEFT_GONE, STORY_RIGHT_GONE))    /* (WIDE: its sides) */
-	{
-		z = OBJECT(object)->z;
-		z_now = z;
-		if ((int16_t)z_now < 0x280 && (int16_t)z_now > -0x200)
-			return u;
-	}
-	return story_actor_remove(object, u);
+	if (beyond_limits((int16_t)object->x, STORY_LEFT_GONE, STORY_RIGHT_GONE) || object->z >= STORY_TOP_GONE
+		|| object->z <= STORY_BOTTOM_GONE)
+		story_actor_remove(object);
 }
 
 /* The game's story_actor_next_operation (scenes/story_actor.c): a scene's end (the script's FF of its own actor,
    object 32, which takes every actor off) waits while one of its actors leaves through the wider screen's
    sides, as the cabinet's had left its screen by then (stage 1's opening: Smithers' goons running off with
    Maggie, gone in the picture's right side; Sebas, "Desaparece en 4:3") */
-void story_actor_next_operation(uint16_t script, uint16_t *p_object, uint16_t *p_operations)
-{
-	uint16_t object = (uint16_t)*p_object;
-	uint16_t operations = (uint16_t)*p_operations;
-	uint8_t operation = 0;
-	uint16_t operation_at = 0;
-	int side_left, side_right;
+#define STORY_SCRIPT_END    0xFFu
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
-	{
+void story_actor_next_operation(const uint8_t *script, struct object *object)
+{
+	if (!sides_on())
 		story_end_waits = 0;
-		original_story_actor_next_operation(script, p_object, p_operations);
+	else if (*script == STORY_SCRIPT_END && object == &game.objects[STORY_OBJECT] && story_actors_leaving())
+	{
+		object->story_actor.wait = 1u;    /* (WIDE: the scene's end again at the next frame) */
+		object->story_actor.script = script;
+		story_actor_finish_frame(object);
 		return;
 	}
-	operation_at = script;
-	script = operation_at + 1u;
-	operation = mem_read8(operation_at);
-	if (operation == 0xFFu)
-	{
-		if (object == OBJECT_ADDRESS(STORY_OBJECT) && story_actors_leaving())
-		{
-			OBJECT(object)->story_actor.wait = 1u;    /* (WIDE: the scene's end again at the next frame) */
-			OBJECT(object)->story_actor.script = operation_at;
-			operations = story_actor_finish_frame(object, operations);
-		}
-		else
-			operations = story_actor_remove(object, operations);
-	}
-	else
-	{
-		operations = story_actor_operations_ADDRESS;
-		switch ((int8_t)(uint8_t)((uint32_t)operation << 1))
-		{
-		case 0:
-			story_actor_set_kind(script, &object, &operations);
-			break;
-		case 2:
-			story_actor_set_animation(script, &object, &operations);
-			break;
-		case 4:
-			story_actor_set_place(script, &object, &operations);
-			break;
-		case 6:
-			story_actor_set_speeds(script, &object, &operations);
-			break;
-		case 8:
-			story_actor_set_accelerations(script, &object, &operations);
-			break;
-		case 10:
-			story_actor_walk_to(script, &object, &operations);
-			break;
-		case 12:
-			leftover_y = script;
-			story_actor_put_in(&object, &operations);
-			break;
-		case 14:
-			operations = story_actor_wait(object, script, operations);
-			break;
-		case 16:
-			story_actor_set_accelerations_xy(script, &object, &operations);
-			break;
-		case 18:
-			story_actor_line_up_players(script, &object, &operations);
-			break;
-		case 20:
-			story_actor_set_hit_box(script, &object, &operations);
-			break;
-		case 22:
-			story_actor_play_sound(script, &object, &operations);
-			break;
-		case 24:
-			operations = story_actor_halt(object, script, operations);
-			break;
-		case 26:
-			story_actor_set_attributes(script, &object, &operations);
-			break;
-		case 28:
-			story_actor_toggle_airborne(script, &object, &operations);
-			break;
-		case 30:
-			story_actor_walk_to_partner(script, &object, &operations);
-			break;
-		case 32:
-			operations = story_actor_wait_for_object(object, script);
-			break;
-		case 34:
-			story_actor_wait_for_players(script, &object, &operations);
-			break;
-		case 36:
-			story_actor_random_player_faces(script, &object, &operations);
-			break;
-		case 38:
-			story_actor_set_players_animation(script, &object, &operations);
-			break;
-		case 40:
-			story_actor_face_object(script, &object, &operations);
-			break;
-		case 42:
-			operations = story_actor_wait_for_height(object, script, operations);
-			break;
-		case 44:
-			leftover_y = script;
-			story_actor_put_in_child(&object, &operations);
-			break;
-		case 46:
-			operations = story_actor_wait_for_camera(object, script, operations);
-			break;
-		case 48:
-			story_actor_set_variable(script, &object, &operations);
-			break;
-		case 50:
-			story_actor_drop_players_held(script, &object, &operations);
-			break;
-		case 52:
-			story_actor_walk_to_without_turning(script, &object, &operations);
-			break;
-		case 54:
-			operations = story_actor_wait_for_x(object, script, operations);
-			break;
-		case 56:
-			story_actor_place_players(script, &object, &operations);
-			break;
-		case 58:
-			story_actor_start_absent_players(script, &object, &operations);
-			break;
-		case 60:
-			story_actor_play_kind_sound(script, &object, &operations);
-			break;
-		case 62:
-			operations = story_actor_wait_for_floor(object, script, operations);
-			break;
-		case 64:
-			story_actor_play_sound_if_player(script, &object, &operations);
-			break;
-		case 66:
-			story_actor_player_speaks(script, &object, &operations);
-			break;
-		case 68:
-			story_actor_toggle_repeat_sound(script, &object, &operations);
-			break;
-		case 70:
-			story_actor_toggle_flag_08(script, &object, &operations);
-			break;
-		case 72:
-			operations = story_actor_wait_or_presses(object, script, operations);
-			break;
-		case 74:
-			story_actor_stop(script, &object, &operations);
-			break;
-		}
-	}
-	*p_object = object;
-	*p_operations = operations;
+	original_story_actor_next_operation(script, object);
 }
 
 /* ---- the players at the wider screen's edges ---- */
 
+#define PLAYER_LEFT         112          /* (the game's own limits for a player's x: player_stop_at_edges, */
+#define PLAYER_RIGHT        320
+#define PLAYER_RIGHT_CEMETERY 336
+#define PLAYER_LEFT_DOWN    22           /* so many pixels further for one that is down) */
+#define PLAYER_RIGHT_DOWN   38
+#define PLAYER_FRONT        152
+#define NO_FLOOR            0x80u        /* (a cell of the floor map: a wall) */
+
+/* Where a player's x speed takes it */
+static int player_next_x(const struct object *player)
+{
+	return (int16_t)((player->x * 256 + player->x_fraction + player->x_speed) >> 8);
+}
+
+/* A player stands on the floor where it goes, if it is no higher than it is: false, there is a wall */
+static bool player_goes_on_floor(struct object *player, struct object *mover, uint8_t cell, bool stops_y)
+{
+	int16_t floor_z;
+
+	if ((cell & NO_FLOOR) || (floor_z = player_take_floor_cell(cell)) > player->z)
+		return false;
+	if (stops_y)
+		player->y_speed = mover->y_speed = 0;
+	player->floor_z = floor_z;
+	player->attributes = (uint8_t)((player->attributes & ~OBJECT_PRIORITY) | game.player_floor_priority);
+	return true;
+}
+
 /* The game's player_check_motion (players/motion.c), its limits at the screen's edges moved by WIDE's sides: the same
    distance from the picture's edges */
-void player_check_motion(uint16_t player)
+void player_check_motion(struct object *player)
 {
-	uint32_t floor_at_height = 0, floor_below_height = 0, floor_compare_overflow = 0, carry = 0;
-	uint8_t floor_high = 0, floor_low = 0, floor_value = 0, next_x_high = 0, next_x_low = 0;
-	uint16_t floor_cell = 0, mover = 0, object = 0, player_vars = 0, right_limit = 0;
-	uint8_t next_position_byte = 0;
-	uint8_t teamed = 0, y_speed_2 = 0, y_high = 0, x_speed_2 = 0, x_high = 0, vitality = 0, vitality_2 = 0, scene_number = 0, attributes = 0, vitality_3 = 0;
-	uint16_t partner = 0, y_and_fraction = 0, y_speed = 0, y_low_and_fraction = 0, x_and_fraction = 0, x_speed = 0, x_low_and_fraction = 0, x_speed_3 = 0, running_values = 0;
-	int side_left, side_right;
+	const bool down = player->vitality == 0u;
+	struct object *mover = player->player.teamed >= 0 ? player : player->player.partner;
+	const int next_x = player_next_x(player), next_y = (int16_t)((player->y * 256 + player->y_fraction + player->y_speed) >> 8);
+	const int left = PLAYER_LEFT - (down ? PLAYER_LEFT_DOWN : 0) - screen_more_left;
+	const int right = (down ? PLAYER_RIGHT + PLAYER_RIGHT_DOWN : game.scene == SCENE_CEMETERY ? PLAYER_RIGHT_CEMETERY
+		: PLAYER_RIGHT) + screen_more_right;
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
+	if (!sides_on())
 	{
 		original_player_check_motion(player);
 		return;
 	}
-	teamed = OBJECT(player)->player.teamed;
-	if ((int8_t)teamed >= 0)
-		mover = player;
-	else
+	if (next_y < PLAYER_FRONT)
+		player->y_speed = mover->y_speed = 0;
+	if (next_x < left || next_x > right)
+		player->x_speed = 0;
+	if (!player_goes_on_floor(player, mover, floor_ahead(player), false)
+		&& !player_goes_on_floor(player, mover, floor_ahead_x(player), true))
 	{
-		partner = OBJECT(player)->player.partner;
-		mover = partner;
+		player->x_speed = 0;
+		if (!player_goes_on_floor(player, mover, floor_ahead_y(player), false))
+			player->y_speed = mover->y_speed = 0;
 	}
-	y_and_fraction = (((uint32_t)(OBJECT(player)->y & 0xFFu) << 8u) | OBJECT(player)->y_fraction);
-	y_speed = OBJECT(player)->y_speed;
-	y_low_and_fraction = y_and_fraction;
-	carry = (uint16_t)(y_low_and_fraction + y_speed) < y_low_and_fraction;
-	next_position_byte = (uint16_t)(y_low_and_fraction + y_speed) >> 8;
-	y_speed_2 = (uint8_t)(OBJECT(player)->y_speed >> 8u);
-	y_high = (uint8_t)(OBJECT(player)->y >> 8u);
-	if ((int16_t)(((uint32_t)(uint8_t)(((uint16_t)(int8_t)y_speed_2 >> 8) + y_high + carry) << 8) | next_position_byte) < 0x98)
-	{
-		OBJECT(player)->y_speed = 0;
-		OBJECT(mover)->y_speed = 0;
-	}
-	x_and_fraction = (((uint32_t)(OBJECT(player)->x & 0xFFu) << 8u) | OBJECT(player)->x_fraction);
-	x_speed = OBJECT(player)->x_speed;
-	x_low_and_fraction = x_and_fraction;
-	carry = (uint16_t)(x_low_and_fraction + x_speed) < x_low_and_fraction;
-	next_position_byte = (uint16_t)(x_low_and_fraction + x_speed) >> 8;
-	x_speed_2 = (uint8_t)(OBJECT(player)->x_speed >> 8u);
-	x_high = (uint8_t)(OBJECT(player)->x >> 8u);
-	next_x_high = ((uint16_t)(int8_t)x_speed_2 >> 8) + x_high + carry;
-	next_x_low = next_position_byte;
-	vitality = OBJECT(player)->vitality;
-	if ((int16_t)(((uint32_t)next_x_high << 8) | next_x_low) >= (vitality == 0u ? 0x5A : 0x70) - side_left)
-	{
-		right_limit = 0x140u;
-		vitality_2 = OBJECT(player)->vitality;
-		if (vitality_2 != 0u)
-		{
-			next_position_byte = next_x_high;
-			scene_number = scene;
-			next_x_high = next_position_byte;
-			if (scene_number == 4u)
-				right_limit = 0x150u;
-		}
-		else
-			right_limit += 0x26u;
-		player_x_limit = (uint16_t)(right_limit + side_right);    /* (WIDE: its right side) */
-		if ((int16_t)player_x_limit < (int16_t)(((uint32_t)next_x_high << 8) | next_x_low))
-			OBJECT(player)->x_speed = 0;
-	}
-	else
-		OBJECT(player)->x_speed = 0;
-	object = player;
-	vector_floor_ahead(object, &floor_cell, &floor_below_height);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	if ((int8_t)floor_value >= 0)
-	{
-		player_floor_against_height(player, &floor_cell, &floor_at_height, &floor_below_height, &floor_compare_overflow);
-		floor_high = (uint8_t)(floor_cell >> 8);
-		floor_low = (uint8_t)floor_cell;
-		if ((floor_below_height ^ floor_compare_overflow) | floor_at_height)
-		{
-			OBJECT(player)->floor_z = ((uint32_t)floor_high << 8) | floor_low;
-			attributes = OBJECT(player)->attributes;
-			OBJECT(player)->attributes = (attributes & 0xCFu) | player_floor_priority;
-			x_speed_3 = OBJECT(player)->x_speed;
-			OBJECT(mover)->x_speed = x_speed_3;
-			vitality_3 = OBJECT(player)->vitality;
-			running_values = io_read16(running_player_values);
-			player_vars = running_values;
-			PLAYER_VALUES(player_vars)->kept_life = vitality_3;
-			return;
-		}
-	}
-	object = player;
-	vector_floor_ahead_x(object, &floor_cell, &floor_below_height);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	if ((int8_t)floor_value >= 0)
-	{
-		player_floor_against_height(player, &floor_cell, &floor_at_height, &floor_below_height, &floor_compare_overflow);
-		floor_high = (uint8_t)(floor_cell >> 8);
-		floor_low = (uint8_t)floor_cell;
-		if ((floor_below_height ^ floor_compare_overflow) | floor_at_height)
-		{
-			OBJECT(player)->y_speed = 0;
-			OBJECT(mover)->y_speed = 0;
-			OBJECT(player)->floor_z = ((uint32_t)floor_high << 8) | floor_low;
-			attributes = OBJECT(player)->attributes;
-			OBJECT(player)->attributes = (attributes & 0xCFu) | player_floor_priority;
-			x_speed_3 = OBJECT(player)->x_speed;
-			OBJECT(mover)->x_speed = x_speed_3;
-			vitality_3 = OBJECT(player)->vitality;
-			running_values = io_read16(running_player_values);
-			player_vars = running_values;
-			PLAYER_VALUES(player_vars)->kept_life = vitality_3;
-			return;
-		}
-	}
-	OBJECT(player)->x_speed = 0;
-	object = player;
-	vector_floor_ahead_y(object, &floor_cell, &floor_below_height);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	if ((int8_t)floor_value < 0)
-	{
-		OBJECT(player)->y_speed = 0;
-		OBJECT(mover)->y_speed = 0;
-		x_speed_3 = OBJECT(player)->x_speed;
-		OBJECT(mover)->x_speed = x_speed_3;
-		vitality_3 = OBJECT(player)->vitality;
-		running_values = io_read16(running_player_values);
-		player_vars = running_values;
-		PLAYER_VALUES(player_vars)->kept_life = vitality_3;
-		return;
-	}
-	player_floor_against_height(player, &floor_cell, &floor_at_height, &floor_below_height, &floor_compare_overflow);
-	floor_high = (uint8_t)(floor_cell >> 8);
-	floor_low = (uint8_t)floor_cell;
-	if ((floor_below_height ^ floor_compare_overflow) | floor_at_height)
-	{
-		OBJECT(player)->floor_z = ((uint32_t)floor_high << 8) | floor_low;
-		attributes = OBJECT(player)->attributes;
-		OBJECT(player)->attributes = (attributes & 0xCFu) | player_floor_priority;
-		x_speed_3 = OBJECT(player)->x_speed;
-		OBJECT(mover)->x_speed = x_speed_3;
-		vitality_3 = OBJECT(player)->vitality;
-		running_values = io_read16(running_player_values);
-		player_vars = running_values;
-		PLAYER_VALUES(player_vars)->kept_life = vitality_3;
-		return;
-	}
-	OBJECT(player)->y_speed = 0;
-	OBJECT(mover)->y_speed = 0;
-	x_speed_3 = OBJECT(player)->x_speed;
-	OBJECT(mover)->x_speed = x_speed_3;
-	vitality_3 = OBJECT(player)->vitality;
-	running_values = io_read16(running_player_values);
-	player_vars = running_values;
-	PLAYER_VALUES(player_vars)->kept_life = vitality_3;
+	mover->x_speed = player->x_speed;
+	player_keep_life(player);
 }
 
 /* The game's player_check_screen_edges (players/motion.c), its screen's edges moved by WIDE's sides */
-void player_check_screen_edges(uint16_t player, uint32_t *p_no_crash, uint32_t *p_carry)
+bool player_check_screen_edges(struct object *player)
 {
-	uint32_t no_crash = *p_no_crash;
-	uint32_t carry = *p_carry;
-	uint32_t negative = 0;
-	uint8_t floor_value = 0, height_high = 0, height_low = 0, next_x_high = 0, next_x_low = 0, stopped_flag = 0;
-	uint16_t floor_cell = 0, floor_z = 0, left_limit = 0, object = 0, right_limit = 0;
-	uint8_t floor_or_next_x_low = 0, floor_z_high = 0;
-	uint8_t vitality = 0, vitality_2 = 0, attributes = 0, x_speed_2 = 0, x_high = 0;
-	uint16_t z = 0, floor_height_byte = 0, z_2 = 0, x_speed = 0, x_and_fraction = 0, speed_word = 0;
-	int side_left, side_right;
+	const bool down = player->vitality == 0u && player->z != 0;
+	const int left = PLAYER_LEFT - (down ? PLAYER_LEFT_DOWN : 0) - screen_more_left;
+	const int right = PLAYER_RIGHT + (down ? PLAYER_RIGHT_DOWN : 0) + screen_more_right;
+	uint8_t cell;
 
-	play_now(&side_left, &side_right);
-	if (!side_left && !side_right)
+	if (!sides_on())
+		return original_player_check_screen_edges(player);
+	cell = floor_ahead_x(player);
+	if (!(cell & NO_FLOOR))
 	{
-		original_player_check_screen_edges(player, p_no_crash, p_carry);
-		return;
-	}
-	left_limit = (uint16_t)(0x70 - side_left);    /* (WIDE: its sides) */
-	right_limit = (uint16_t)(0x140 + side_right);
-	vitality = OBJECT(player)->vitality;
-	if (vitality == 0u)
-	{
-		z = OBJECT(player)->z;
-		if (z != 0u)
+		const int16_t height = FLOOR_HEIGHT(cell);
+
+		player->attributes = (uint8_t)((player->attributes & ~OBJECT_PRIORITY) | (cell & OBJECT_PRIORITY));
+		if (player->z >= height && player_next_x(player) >= left && player_next_x(player) <= right)
 		{
-			left_limit -= 0x16u;
-			right_limit += 0x26u;
+			player->floor_z = height;
+			return false;
 		}
 	}
-	screen_left_edge = left_limit;
-	screen_right_edge = right_limit;
-	object = player;
-	vector_floor_ahead_x(object, &floor_cell, &negative);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	if ((int8_t)floor_value < 0)
-	{
-		OBJECT(player)->x_speed = 0;
-		OBJECT(player)->y_speed = 0;
-		vitality_2 = OBJECT(player)->vitality;
-		if (vitality_2 != 0u)
-			stopped_flag = 0xFFu;
-		else
-			stopped_flag = 0u;
-		carry = 1u;
-		no_crash = (uint8_t)~stopped_flag == 0u;
-	}
-	else
-	{
-		edge_floor_priority = floor_value & 0x30u;
-		attributes = OBJECT(player)->attributes;
-		OBJECT(player)->attributes = (attributes & 0xCFu) | edge_floor_priority;
-		floor_height_byte = (uint8_t)((((floor_value & 0xFu) << 1) << 1) << 1);
-		height_high = (uint8_t)(floor_height_byte >> 8);
-		height_low = (uint8_t)floor_height_byte;
-		z_2 = OBJECT(player)->z;
-		if ((int16_t)z_2 < (int16_t)(((uint32_t)height_high << 8) | height_low))
-		{
-			OBJECT(player)->x_speed = 0;
-			OBJECT(player)->y_speed = 0;
-			vitality_2 = OBJECT(player)->vitality;
-			if (vitality_2 != 0u)
-				stopped_flag = 0xFFu;
-			else
-				stopped_flag = 0u;
-			carry = 1u;
-			no_crash = (uint8_t)~stopped_flag == 0u;
-		}
-		else
-		{
-			floor_or_next_x_low = height_low;
-			floor_z_high = height_high;
-			floor_z = ((uint32_t)floor_z_high << 8) | floor_or_next_x_low;
-			x_speed = OBJECT(player)->x_speed;
-			x_and_fraction = (((uint32_t)(OBJECT(player)->x & 0xFFu) << 8u) | OBJECT(player)->x_fraction);
-			speed_word = x_speed;
-			carry = (uint16_t)(speed_word + x_and_fraction) < speed_word;
-			floor_or_next_x_low = (uint16_t)(speed_word + x_and_fraction) >> 8;
-			x_speed_2 = (uint8_t)(OBJECT(player)->x_speed >> 8u);
-			x_high = (uint8_t)(OBJECT(player)->x >> 8u);
-			next_x_high = ((uint16_t)(int8_t)x_speed_2 >> 8) + x_high + carry;
-			next_x_low = floor_or_next_x_low;
-			if ((int16_t)screen_left_edge <= (int16_t)(((uint32_t)next_x_high << 8) | next_x_low) && (int16_t)(((uint32_t)next_x_high << 8) | next_x_low) <= (int16_t)screen_right_edge)
-			{
-				OBJECT(player)->floor_z = floor_z;
-				no_crash = 1u;
-				carry = 0u;
-			}
-			else
-			{
-				OBJECT(player)->x_speed = 0;
-				OBJECT(player)->y_speed = 0;
-				vitality_2 = OBJECT(player)->vitality;
-				if (vitality_2 != 0u)
-					stopped_flag = 0xFFu;
-				else
-					stopped_flag = 0u;
-				carry = 1u;
-				no_crash = (uint8_t)~stopped_flag == 0u;
-			}
-		}
-	}
-	*p_no_crash = no_crash;
-	*p_carry = carry;
+	player->x_speed = 0;
+	player->y_speed = 0;
+	return true;
 }
 
 /* ---- checks ---- */
@@ -3755,15 +2619,15 @@ int console_wide_check(char *text, size_t size)
 	for (int layer = 0; layer < 2; layer++)
 	{
 		const layer_map_area map = rings[layer].known ? map_of(layer) : (layer_map_area){ 0 };
-		const int x = layer_scroll_x(layer);
-		const int shown_first = x - wide_left_now, shown_last = x + SIMPSONS_VIDEO_WIDTH - 1 + wide_right_now;
+		const int x = map_x(layer);
+		const int shown_first = x - wide_left_now, shown_last = x + SCREEN_WIDTH - 1 + wide_right_now;
 		int bad_left = 0, bad_right = 0, first_bad = -1;
 
 		if (!map.known)
 			continue;
 		for (int column = (shown_first + TILE - 1) & ~(TILE - 1); column + TILE - 1 <= shown_last; column += TILE)
 		{
-			if (column >= (x & ~(TILE - 1)) && column + TILE - 1 <= x + SIMPSONS_VIDEO_WIDTH - 1)
+			if (column >= (x & ~(TILE - 1)) && column + TILE - 1 <= x + SCREEN_WIDTH - 1)
 				continue;    /* (the board's) */
 			if (column < 0 || column + TILE > map.width || column < boss_fill_end[layer])
 				continue;    /* (and stage 2's boss's sides, of the deck's own cells: boss_side_fill) */
@@ -3785,7 +2649,7 @@ int console_wide_check(char *text, size_t size)
 		{
 			used += snprintf(text + used, size - (size_t)used, "layer %c: %d columns at the left, %d at the right (map %d, "
 				"board's first %d, sides %d %d, step %u) ", 'A' + layer, bad_left, bad_right, first_bad, x, wide_left_now,
-				wide_right_now, (unsigned)game_step);
+				wide_right_now, (unsigned)game.game_step);
 			bad += bad_left + bad_right;
 		}
 	}
@@ -3800,7 +2664,7 @@ void wide_power_on(void)
 {
 	memset(rings, 0, sizeof(rings));
 	fixed_first = 0;
-	fixed_last = SIMPSONS_VIDEO_WIDTH - 1;
+	fixed_last = SCREEN_WIDTH - 1;
 	last_step = last_mode = 0xFFu;
 	shown_now = shown_drawn = SHOW_BOARD;
 	wide_left_now = wide_right_now = 0;
@@ -3811,6 +2675,8 @@ void wide_power_on(void)
 	early_count = 0;
 	waiting_count = 0;
 	memset(board_seen, 0, sizeof(board_seen));
+	memset(floor_put, 0, sizeof(floor_put));
+	memset(story_last_frame, 0, sizeof(story_last_frame));
 	climb_now = climb_drawn = false;
 	held_left = -1;
 #if CLIMB_SIDES
@@ -3830,17 +2696,30 @@ void wide_state(simpsons_state *state)
 
 	simpsons_state_part(state, "wide");
 	simpsons_state_bytes(state, rings, sizeof(rings));
+	simpsons_state_bytes(state, floor_wide, sizeof(floor_wide));
+	simpsons_state_bytes(state, floor_board, sizeof(floor_board));
+	simpsons_state_bytes(state, floor_put, sizeof(floor_put));
 	simpsons_state_bytes(state, &floor_layer, sizeof(floor_layer));
 	simpsons_state_bytes(state, &floor_camera_seen, sizeof(floor_camera_seen));
 	simpsons_state_bytes(state, &story_end_waits, sizeof(story_end_waits));
-	simpsons_state_bytes(state, moved_spawns, sizeof(moved_spawns));
-	simpsons_state_bytes(state, &moved_count, sizeof(moved_count));
+	simpsons_state_bytes(state, story_last_x, sizeof(story_last_x));
+	simpsons_state_bytes(state, story_last_frame, sizeof(story_last_frame));
+	simpsons_state_bytes(state, story_last_camera, sizeof(story_last_camera));
+	simpsons_state_bytes(state, story_more, sizeof(story_more));
 	simpsons_state_bytes(state, &objects_in_use, sizeof(objects_in_use));
-	simpsons_state_bytes(state, early_spawns, sizeof(early_spawns));
-	simpsons_state_bytes(state, early_objects, sizeof(early_objects));
+	simpsons_state_bytes(state, &moved_count, sizeof(moved_count));
+	simpsons_state_bytes(state, moved_spawns, sizeof(moved_spawns));
+	for (int index = 0; index < MOVED_MOST; index++)
+		game_state_pointer(state, &moved_spawns[index].object);
 	simpsons_state_bytes(state, &early_count, sizeof(early_count));
-	simpsons_state_bytes(state, waiting_spawns, sizeof(waiting_spawns));
+	for (int index = 0; index < EARLY_MOST; index++)
+	{
+		game_state_pointer(state, &early_spawns[index]);
+		game_state_pointer(state, &early_objects[index]);
+	}
 	simpsons_state_bytes(state, &waiting_count, sizeof(waiting_count));
+	for (int index = 0; index < WAITING_MOST; index++)
+		game_state_pointer(state, &waiting_spawns[index]);
 	simpsons_state_bytes(state, board_seen, sizeof(board_seen));
 	simpsons_state_bytes(state, &fixed_first, sizeof(fixed_first));
 	simpsons_state_bytes(state, &fixed_last, sizeof(fixed_last));
@@ -3863,9 +2742,9 @@ void wide_state(simpsons_state *state)
 		wide_left_now = wide_right_now = 0;
 		held_left = -1;
 		shown_now = SHOW_BOARD;
-		simpsons_video_set_wide(0, 0);
-		simpsons_video_set_fixed(0, fixed_first, fixed_last);
+		view_set_wide(0, 0);
+		view_set_text(0, fixed_first, fixed_last);
 		for (int layer = 0; layer < 2; layer++)
-			simpsons_video_set_layer_window(1 + layer, -0x10000, 0x10000);
+			view_set_layer_window(LAYER_A + layer, VIEW_NO_FIRST, VIEW_NO_LAST);
 	}
 }

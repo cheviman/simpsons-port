@@ -114,6 +114,12 @@ enum
 
 extern console_state console;
 
+/* Whether the Japanese version can be played here (console_set_japan_there) */
+bool console_japan_there(void);
+
+/* The console as at power-on, its presentation over: black over the boot, then 'page' at its line 'choice' (console.c) */
+void console_power_on(int page, int choice);
+
 /* Each player's slot (0-3, the cabinet's: 1 Marge, 2 Homer, 3 Bart, 4 Lisa), -1 for none */
 extern int console_slot_of[CONSOLE_PLAYERS];
 
@@ -134,6 +140,10 @@ void console_end_game(void);
 /* The menus' side of the LAN game: HOST, JOIN (the rooms found, one joined), the room's devices, the host's START,
    LEAVE; what went wrong last (NULL: nothing); console_lan_update each frame on its pages */
 bool console_lan_host(void);
+
+/* The version the LAN game being started or played has, the host's (*japan); false: there is no such game */
+bool console_lan_version(bool *japan);
+
 void console_lan_search(void);
 void console_lan_leave(void);
 void console_lan_name_changed(void);
@@ -182,7 +192,7 @@ bool console_arcade_testing(void);
 
 /* OPTIONS' cabinet settings into the EEPROM (the boot's) and, once the game has booted, into the work RAM's copy of
    the EEPROM's settings and the game's variables (apply_settings) */
-void console_settings_into_eeprom(void);
+void console_settings_into_cabinet(void);
 void console_settings_into_game(void);
 
 /* A game of the console's started by 'player' (the console's own modes, guideline 10: MR. PLOW MODE's, the Konami
@@ -351,7 +361,7 @@ void console_bart_shirt_apply(void);
 
 /* The picture's first column and the one past its last, in the board's x; the middle, where centred lines go */
 #define PICTURE_FIRST(picture)  (-(picture)->left)
-#define PICTURE_END(picture)    (SIMPSONS_VIDEO_WIDTH + (picture)->right)
+#define PICTURE_END(picture)    (SCREEN_WIDTH + (picture)->right)
 int draw_centred_x(const console_picture *frame, int width);
 
 /* Kenney Mini (font.bmp): loaded from 'folder'; a line of it at x, y (its top), 'scale' times, in 0x00RRGGBB with a
@@ -382,6 +392,14 @@ void draw_small_letters_centred(console_picture *frame, int y, uint32_t colour, 
 void draw_shade(console_picture *frame, int x, int y, int width, int height, int keep);
 void draw_fill(console_picture *frame, int x, int y, int width, int height, uint32_t colour);
 void draw_outline(console_picture *frame, int x, int y, int width, int height, int thickness, uint32_t colour);
+
+/* ---- a slot's player in the game (game.h: for the files that take it) ---- */
+
+/* His object (his second sprite is the one after it: what is over his head, his balloons, what he throws), his lives, and
+   whether he has come in (0: not yet) */
+#define PLAYER_OBJECT(slot) (&game.objects[2 * (slot)])
+#define SLOT_LIVES(slot)    (game.player_variables[slot].lives)
+#define ENTRY_STATUS(slot)  (game.player_variables[slot].entry_status)
 
 /* ---- save states (states.c) and the high scores kept (scores.c) ---- */
 

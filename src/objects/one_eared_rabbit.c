@@ -1,260 +1,208 @@
 /**
  *    Name:        objects/one_eared_rabbit.c
- *    Description: Krustyland's kind 98 enemy, let out by the doors
+ *    Description: Krustyland's rabbit with one ear, let out by the doors
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Sets up the kind 98 enemy: state 0 fights at once, the others walk out of a door first. */
-uint16_t one_eared_rabbit_start(uint16_t object)
+/* Runs the one-eared rabbit enemy of Krustyland: its walk out of a door, then the enemies' shared fight. */
+void one_eared_rabbit_update(struct object *object, uint8_t state)
 {
-	uint16_t behaviour = 0, setup = 0;
-	uint8_t setup_count = 0, parameter = 0, state = 0;
-
-	setup = one_eared_rabbit_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->one_eared_rabbit.vanishes = 1u;
-	setup_count = OBJECT(object)->one_eared_rabbit.setup_count;
-	OBJECT(object)->one_eared_rabbit.setup_count = setup_count + 1u;
-	behaviour = 0x7CE6u;
-	OBJECT(object)->behaviour = 0x7CE6u;
-	OBJECT(object)->retarget_time = 0x10u;
-	parameter = OBJECT(object)->parameter;
-	if (parameter == 0u)
+	switch (state)
 	{
-		OBJECT(object)->parameter = 0u;
-		OBJECT(object)->state = 2u;
-		return behaviour;
+	case ONE_EARED_RABBIT_START:
+		one_eared_rabbit_start(object);
+		break;
+	case ONE_EARED_RABBIT_ENTRANCE_STEPS:
+		one_eared_rabbit_entrance_steps(object);
+		break;
+	case ENEMY_THINK:
+		enemy_think(object);
+		break;
+	case ENEMY_ACT:
+		enemy_attack(object);
+		break;
+	case ENEMY_HURT:
+		enemy_hurt(object);
+		break;
+	case ENEMY_CLIMB:
+		enemy_climb(object);
+		break;
 	}
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->attributes = 0x20u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return behaviour;
+	enemy_check_hit(object);
+	enemy_remove_off_screen(object);
 }
 
-/* Runs the kind 98 enemy's walk out of the door by its substep. */
-uint16_t one_eared_rabbit_entrance_steps(uint16_t object)
+/* The one-eared rabbit strikes, by the step of this action. */
+void one_eared_rabbit_strike_update(struct object *object, uint8_t step)
 {
-	uint16_t step_handlers = 0;
-	uint8_t action_step = 0;
-
-	step_handlers = one_eared_rabbit_entrance_step_handlers_ADDRESS;
-	action_step = OBJECT(object)->action_step;
-	switch ((int8_t)(uint8_t)((uint32_t)action_step << 1))
+	switch (step)
 	{
-	case 0:
-		one_eared_rabbit_entrance_show(object);
-		return step_handlers;
-	case 2:
-		one_eared_rabbit_entrance_next(object);
-		return step_handlers;
-	case 4:
-		one_eared_rabbit_entrance_wait(object);
-		return step_handlers;
-	case 6:
-		one_eared_rabbit_entrance_walk(object);
-		return step_handlers;
-	case 8:
-		one_eared_rabbit_entrance_reach_floor(object);
-		return step_handlers;
-	case 10:
-		one_eared_rabbit_step_back(object);
-		return step_handlers;
-	case 12:
-		one_eared_rabbit_step_back_end(object);
-		return step_handlers;
-	case 14:
+	case ONE_EARED_RABBIT_STRIKE_SWING:
 		one_eared_rabbit_strike_swing(object);
-		return step_handlers;
-	case 16:
+		return;
+	case ONE_EARED_RABBIT_STRIKE_HIT:
 		one_eared_rabbit_strike_hit(object);
-		return step_handlers;
-	case 18:
+		return;
+	case ONE_EARED_RABBIT_STRIKE_RECOVER:
 		one_eared_rabbit_strike_recover(object);
-		return step_handlers;
-	case 20:
+		return;
+	case ONE_EARED_RABBIT_STRIKE_END:
 		one_eared_rabbit_strike_end(object);
-		return step_handlers;
-	case 22:
-	case 24:
-		return clown_ball_burst_steps(object);
-	case 26:
-		return clown_ball_start(object);
-	case 28:
-	case 30:
-		clown_ball_fall(object);
-		return step_handlers;
-	case 32:
-		clown_ball_vanish(object);
-		return step_handlers;
-	case 34:
-		clown_ball_burst(object);
-		return step_handlers;
-	case 36:
-		clown_ball_burst_end(object);
-		return step_handlers;
+		return;
 	}
 	unreachable();
 }
 
-/* Shows the enemy in the doorway. */
-void one_eared_rabbit_entrance_show(uint16_t object)
+/* The one-eared rabbit steps toward its target, by the step of this action. */
+void one_eared_rabbit_step_forward_update(struct object *object, uint8_t step)
 {
-	uint8_t action_step = 0;
+	switch (step)
+	{
+	case ONE_EARED_RABBIT_STEP_FORWARD:
+		one_eared_rabbit_step_forward(object);
+		return;
+	case ONE_EARED_RABBIT_STEP_FORWARD_END:
+		enemy_end_action_with_time(object);
+		return;
+	}
+	unreachable();
+}
 
-	OBJECT(object)->timer = 0x40u;
-	OBJECT(object)->z = 4u;
-	OBJECT(object)->animation = 0x86u;
-	OBJECT(object)->floor_z = 0u;
-	OBJECT(object)->parameter = 0u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+/* Sets up the one-eared rabbit: with a zero parameter it fights at once, otherwise it walks out of a
+   door first. */
+void one_eared_rabbit_start(struct object *object)
+{
+	start_object_from_setup(object, one_eared_rabbit_setup);
+	object->one_eared_rabbit.vanishes = 1;
+	object->behaviour = one_eared_rabbit_behaviour;
+	if (enemy_start_fighting(object))
+		return;
+	object->flags = OBJECT_SHOWN;
+	object->attributes = OBJECT_PRIORITY_2;
+	object->state++;
+}
+
+/* Runs the one-eared rabbit's walk out of the door, one step at a time. */
+void one_eared_rabbit_entrance_steps(struct object *object)
+{
+	switch (object->action_step)
+	{
+	case ONE_EARED_RABBIT_ENTRANCE_SHOW:
+		one_eared_rabbit_entrance_show(object);
+		return;
+	case ONE_EARED_RABBIT_ENTRANCE_NEXT:
+		one_eared_rabbit_entrance_next(object);
+		return;
+	case ONE_EARED_RABBIT_ENTRANCE_WAIT:
+		one_eared_rabbit_entrance_wait(object);
+		return;
+	case ONE_EARED_RABBIT_ENTRANCE_WALK:
+		one_eared_rabbit_entrance_walk(object);
+		return;
+	case ONE_EARED_RABBIT_ENTRANCE_REACH_FLOOR:
+		one_eared_rabbit_entrance_reach_floor(object);
+		return;
+	}
+}
+
+/* Shows the enemy in the doorway. */
+void one_eared_rabbit_entrance_show(struct object *object)
+{
+	object->timer = 64;
+	object->z = 4;
+	object->animation = ANIMATION_RESTART | 6;
+	object->floor_z = 0;
+	object->parameter = 0;
+	object->action_step++;
 }
 
 /* Goes on to the next substep. */
-void one_eared_rabbit_entrance_next(uint16_t object)
+void one_eared_rabbit_entrance_next(struct object *object)
 {
-	uint8_t action_step = 0;
-
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	object->action_step++;
 }
 
 /* Waits 64 frames in the doorway. */
-void one_eared_rabbit_entrance_wait(uint16_t object)
+void one_eared_rabbit_entrance_wait(struct object *object)
 {
-	uint8_t timer = 0, action_step = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->timer = 0x20u;
-		action_step = OBJECT(object)->action_step;
-		OBJECT(object)->action_step = action_step + 1u;
+		object->timer = 32;
+		object->action_step++;
 	}
 }
 
 /* After 32 frames more, walks out. */
-void one_eared_rabbit_entrance_walk(uint16_t object)
+void one_eared_rabbit_entrance_walk(struct object *object)
 {
-	uint8_t timer = 0, action_step = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->y_speed = -0x100;
-		OBJECT(object)->animation = 0x81u;
-		action_step = OBJECT(object)->action_step;
-		OBJECT(object)->action_step = action_step + 1u;
+		object->y_speed = -PIXELS(1);
+		object->animation = ANIMATION_RESTART | 1;
+		object->action_step++;
 	}
 }
 
 /* Walks until there is floor under it, then fights. */
-void one_eared_rabbit_entrance_reach_floor(uint16_t object)
+void one_eared_rabbit_entrance_reach_floor(struct object *object)
 {
-	uint32_t negative = 0;
-	uint8_t floor_value = 0;
-	uint16_t floor_cell = 0;
-
-	floor_cell = 0u;
-	vector_floor_at_offset(object, &floor_cell, &negative);
-	floor_value = (uint8_t)(floor_cell >> 8);
-	if ((int8_t)floor_value >= 0)
+	if (!(floor_at_offset(object, 0) & 0x80))
 	{
-		OBJECT(object)->flags = 0xC0u;
-		OBJECT(object)->state = 2u;
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+		object->state = ENEMY_THINK;
 	}
 }
 
-/* Steps back from its target for 32 frames. */
-void one_eared_rabbit_step_back(uint16_t object)
+/* Steps toward its target for 32 frames. */
+void one_eared_rabbit_step_forward(struct object *object)
 {
-	uint8_t attributes = 0, action_step = 0;
-	uint16_t x_speed = 0;
-
-	OBJECT(object)->animation = 0x87u;
+	object->animation = ANIMATION_RESTART | 7;
 	face_target(object);
-	OBJECT(object)->timer = 0x20u;
-	OBJECT(object)->x_speed = 0x80;
-	attributes = OBJECT(object)->attributes;
-	if ((attributes & 0x40u) != 0u)
-	{
-		x_speed = OBJECT(object)->x_speed;
-		OBJECT(object)->x_speed = 0u - x_speed;
-	}
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-}
-
-/* Goes back to the fight. */
-void one_eared_rabbit_step_back_end(uint16_t object)
-{
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
-		return;
-	OBJECT(object)->state = 2u;
-	OBJECT(object)->timer = 0u;
+	object->timer = 32;
+	object->x_speed = PIXELS(1) / 2;
+	if (object->attributes & OBJECT_FACES_LEFT)
+		object->x_speed = -object->x_speed;
+	object->action_step++;
 }
 
 /* Starts its strike facing the target. */
-void one_eared_rabbit_strike_swing(uint16_t object)
+void one_eared_rabbit_strike_swing(struct object *object)
 {
-	uint8_t action_step = 0;
-
-	OBJECT(object)->animation = 0x90u;
+	object->animation = ANIMATION_RESTART | 16;
 	face_target(object);
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	object->action_step++;
 }
 
 /* At the strike's mark, puts out its hit box. */
-void one_eared_rabbit_strike_hit(uint16_t object)
+void one_eared_rabbit_strike_hit(struct object *object)
 {
-	uint8_t animation_flags = 0, action_step = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 2u) == 0u)
+	if (!(object->animation_flags & ANIMATION_MARK))
 		return;
-	leftover_y = one_eared_rabbit_strike_hit_box_ADDRESS;
-	vector_set_hit_box(object);
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	take_hit_box(object, one_eared_rabbit_strike_hit_box);
+	object->action_step++;
 }
 
 /* Takes its body's hit box back and waits for the animation's end. */
-void one_eared_rabbit_strike_recover(uint16_t object)
+void one_eared_rabbit_strike_recover(struct object *object)
 {
-	uint8_t action_step = 0;
-
-	leftover_y = one_eared_rabbit_body_box_ADDRESS;
-	vector_set_hit_box(object);
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	take_hit_box(object, one_eared_rabbit_body_box);
+	object->action_step++;
 	one_eared_rabbit_strike_end(object);
 }
 
 /* When the animation ends, goes back to the fight. */
-void one_eared_rabbit_strike_end(uint16_t object)
+void one_eared_rabbit_strike_end(struct object *object)
 {
-	uint8_t animation_flags = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if (animation_flags & 1u)
+	if (object->animation_flags & ANIMATION_ENDED)
 	{
-		OBJECT(object)->state = 2u;
-		OBJECT(object)->timer = 0u;
-		return;
+		object->state = ENEMY_THINK;
+		object->timer = 0;
 	}
 }

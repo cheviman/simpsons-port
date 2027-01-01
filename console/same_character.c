@@ -39,22 +39,18 @@
 #include "console_internal.h"
 
 #include "game.h"
-#include "game/data.h"
+#include "game/pictures.h"
 
 #include <string.h>
 
-#define PLAYER_OBJECT(slot) OBJECT_ADDRESS(2u * (uint32_t)(slot))      /* (4A40 + C0 x the slot) */
-#define SECOND_OFFSET       0x60u      /* the player's second sprite (his mark, balloons, what he throws) */
-#define OBJECT_STRIDE       0xC0u
 #define PORTRAIT_KIND       0x0Au      /* the characters' portraits' sets: 0A Marge ... 0D Lisa */
 #define SHADOW_PLAYER_BITS  0x30u      /* shadow_player: the player whose the blows are (bits 4-5) */
 #define TEAM_CODE           0x80u      /* a player's attack ready to team up: 80 plus its kind */
-#define ENTRY_STATUS(slot)  RAM8(marge_entry_status_ADDRESS + 8u * (uint32_t)(slot))    /* (0: not come in yet) */
 #define PHASE_STEPS         1u
 #define STEP_PORTRAITS      0u         /* game_step: the game start's portraits, */
 #define STEP_BONUS_1        3u         /* the bonus games */
 #define STEP_BONUS_2        12u
-#define PORTRAIT_OBJECT(slot) OBJECT_ADDRESS(14u + 2u * (uint32_t)(slot))    /* (game_start_run_portraits) */
+#define PORTRAIT_OBJECT(slot) (&game.objects[14 + 2 * (slot)])    /* (game_start_run_portraits) */
 #define PORTRAIT_WAIT_JOIN  1u         /* a portrait's step: waiting for its slot's credit, */
 #define PORTRAIT_WAIT       2u         /* its credit in, */
 #define PORTRAIT_ALIVE      3u         /* coming alive */
@@ -129,14 +125,12 @@ int console_slot_for_character(int player, int character)
 /* ---- the game's functions in the console's versions ---- */
 
 /* The slot of a player's object or of its second sprite, -1 for another object; whether it is the second sprite */
-static int player_slot(uint16_t object, bool *second)
+static int player_slot(const struct object *object, bool *second)
 {
-	const uint32_t offset = (uint32_t)object - PLAYER_OBJECT(0);
-
-	if (object < PLAYER_OBJECT(0) || offset >= CONSOLE_PLAYERS * OBJECT_STRIDE || offset % SECOND_OFFSET != 0u)
+	if (object < PLAYER_OBJECT(0) || object >= PLAYER_OBJECT(CONSOLE_PLAYERS))
 		return -1;
-	*second = (offset % OBJECT_STRIDE) != 0u;
-	return (int)(offset / OBJECT_STRIDE);
+	*second = ((object - PLAYER_OBJECT(0)) & 1) != 0;
+	return (int)(object - PLAYER_OBJECT(0)) / 2;
 }
 
 /* The slot a team-up's player bits were written for, from the character the code read them from: the object's own
@@ -144,13 +138,13 @@ static int player_slot(uint16_t object, bool *second)
 static uint8_t player_bits_for(int slot, uint8_t shadow)
 {
 	const int written = (shadow & SHADOW_PLAYER_BITS) >> 4;
-	const uint16_t partner = OBJECT(PLAYER_OBJECT(slot))->player.partner;
+	const struct object *partner = PLAYER_OBJECT(slot)->player.partner;
 	bool second = false;
 	int partner_slot;
 
 	if (written == console_slot_character[slot])
 		return (uint8_t)((shadow & ~SHADOW_PLAYER_BITS) | (unsigned)slot << 4);
-	if ((int8_t)OBJECT(PLAYER_OBJECT(slot))->player.teamed >= 0)
+	if ((int8_t)PLAYER_OBJECT(slot)->player.teamed >= 0)
 		return shadow;    /* (no team-up: the bits are the slot's own, its player's coming in) */
 	partner_slot = player_slot(partner, &second);
 	if (partner_slot >= 0 && !second && console_slot_character[partner_slot] == written)
@@ -164,20 +158,20 @@ static void kinds_to_characters(bool swapped[CONSOLE_PLAYERS])
 {
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
-		const uint16_t object = PLAYER_OBJECT(slot);
+		struct object *object = PLAYER_OBJECT(slot);
 
-		swapped[slot] = console_slot_character[slot] != slot && OBJECT(object)->kind == slot
+		swapped[slot] = console_slot_character[slot] != slot && object->kind == slot
 			&& ENTRY_STATUS(slot) != 0u;
 		if (swapped[slot])
-			OBJECT(object)->kind = (uint8_t)console_slot_character[slot];
+			object->kind = (uint8_t)console_slot_character[slot];
 	}
 }
 
 static void kinds_to_slots(const bool swapped[CONSOLE_PLAYERS])
 {
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
-		if (swapped[slot] && OBJECT(PLAYER_OBJECT(slot))->kind == console_slot_character[slot])
-			OBJECT(PLAYER_OBJECT(slot))->kind = (uint8_t)slot;
+		if (swapped[slot] && PLAYER_OBJECT(slot)->kind == console_slot_character[slot])
+			PLAYER_OBJECT(slot)->kind = (uint8_t)slot;
 }
 
 /* Two players of the same character never team up: a team-up starts when two players standing by each other touch
@@ -189,10 +183,10 @@ static void no_team_with_self(void)
 {
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
-		const uint16_t object = PLAYER_OBJECT(slot);
+		struct object *object = PLAYER_OBJECT(slot);
 
-		if (OBJECT(object)->hit == TEAM_CODE + (unsigned)console_slot_character[slot])
-			OBJECT(object)->hit = 0u;
+		if (object->hit == TEAM_CODE + (unsigned)console_slot_character[slot])
+			object->hit = 0u;
 	}
 }
 
@@ -212,42 +206,43 @@ void player_run_all(void)
 	kinds_to_characters(swapped);
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
-		shadows[slot][0] = OBJECT(PLAYER_OBJECT(slot))->shadow_player;
-		shadows[slot][1] = OBJECT(PLAYER_OBJECT(slot) + SECOND_OFFSET)->shadow_player;
+		shadows[slot][0] = PLAYER_OBJECT(slot)->shadow_player;
+		shadows[slot][1] = PLAYER_OBJECT(slot)[1].shadow_player;
 	}
 	original_player_run_all();
 	kinds_to_slots(swapped);
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
-		const uint16_t object = PLAYER_OBJECT(slot);
+		struct object *object = PLAYER_OBJECT(slot);
 
-		if (OBJECT(object)->shadow_player != shadows[slot][0])
-			OBJECT(object)->shadow_player = player_bits_for(slot, OBJECT(object)->shadow_player);
-		if (OBJECT(object + SECOND_OFFSET)->shadow_player != shadows[slot][1])
-			OBJECT(object + SECOND_OFFSET)->shadow_player = player_bits_for(slot,
-				OBJECT(object + SECOND_OFFSET)->shadow_player);
+		if (object->shadow_player != shadows[slot][0])
+			object->shadow_player = player_bits_for(slot, object->shadow_player);
+		if (object[1].shadow_player != shadows[slot][1])
+			object[1].shadow_player = player_bits_for(slot,
+				object[1].shadow_player);
 	}
 }
 
 /* The players' second sprites run (what is over each one's head and how high, the balloons and their words, what
    each throws and from how high) with their characters' kinds */
-uint16_t players_update_second_sprites(void)
+void players_update_second_sprites(void)
 {
 	bool swapped[CONSOLE_PLAYERS];
-	uint16_t result;
 
 	if (!any_remapped())
-		return original_players_update_second_sprites();
+	{
+		original_players_update_second_sprites();
+		return;
+	}
 	kinds_to_characters(swapped);
-	result = original_players_update_second_sprites();
+	original_players_update_second_sprites();
 	kinds_to_slots(swapped);
-	return result;
 }
 
 /* The kind 'object' is drawn with: a slot's player object of the slot's own kind, its character's; a portrait of a
    slot's (kind 0A plus the slot: on the player's objects in the second bonus game, the bonus games' results),
    its character's portrait */
-static uint8_t drawn_kind(uint16_t object, uint8_t kind)
+static uint8_t drawn_kind(const struct object *object, uint8_t kind)
 {
 	bool second = false;
 	const int slot = player_slot(object, &second);
@@ -264,27 +259,27 @@ static uint8_t drawn_kind(uint16_t object, uint8_t kind)
 			return (uint8_t)(PORTRAIT_KIND + character);
 		return kind;
 	}
-	if (mode_phase == PHASE_STEPS && (game_step == STEP_BONUS_1 || game_step == STEP_BONUS_2)
+	if (game.mode_phase == PHASE_STEPS && (game.game_step == STEP_BONUS_1 || game.game_step == STEP_BONUS_2)
 		&& kind >= PORTRAIT_KIND && kind < PORTRAIT_KIND + CHARACTERS)
 		return (uint8_t)(PORTRAIT_KIND + console_slot_character[kind - PORTRAIT_KIND]);
 	return kind;
 }
 
 /* An object drawn: a slot's character's looks on the slot's objects */
-uint16_t draw_object(uint16_t object, uint16_t sprites)
+struct object *draw_object(struct object *object, struct sprite_entry *sprites)
 {
 	uint8_t kind, drawn;
-	uint16_t result;
+	struct object *result;
 
-	if (!any_remapped() || game_mode != GAME_MODE_GAME)
+	if (!any_remapped() || game.game_mode != GAME_MODE_GAME)
 		return original_draw_object(object, sprites);
-	kind = OBJECT(object)->kind;
+	kind = object->kind;
 	drawn = drawn_kind(object, kind);
 	if (drawn == kind)
 		return original_draw_object(object, sprites);
-	OBJECT(object)->kind = drawn;
+	object->kind = drawn;
 	result = original_draw_object(object, sprites);
-	OBJECT(object)->kind = kind;
+	object->kind = kind;
 	return result;
 }
 
@@ -292,20 +287,16 @@ uint16_t draw_object(uint16_t object, uint16_t sprites)
    animates pen 11 of palettes 20-23: the four boxes' colours, red, blue, green, orange, in the fixed layer), so it is
    the slot's: a slot playing another character flashes its own box, not that character's slot's (two Barts: the
    second hit flashed the first one's green box, and both seemed to flash together) */
-uint16_t player_flash_palette(uint16_t y, uint16_t player)
+void player_flash_palette(struct object *player)
 {
 	bool second = false;
 	const int slot = player_slot(player, &second);
-	uint8_t kind;
-	uint16_t result;
+	const uint8_t kind = player->kind;
 
-	if (slot < 0 || second || OBJECT(player)->kind == slot)
-		return original_player_flash_palette(y, player);
-	kind = OBJECT(player)->kind;
-	OBJECT(player)->kind = (uint8_t)slot;
-	result = original_player_flash_palette(y, player);
-	OBJECT(player)->kind = kind;
-	return result;
+	if (slot >= 0 && !second)
+		player->kind = (uint8_t)slot;
+	original_player_flash_palette(player);
+	player->kind = kind;
 }
 
 /* ---- what names the slot's character ---- */
@@ -313,54 +304,46 @@ uint16_t player_flash_palette(uint16_t y, uint16_t player)
 /* The join mark over a player coming in, "1UP MARGE" (each set's animation 87: a sprite of two cells, 7828 Marge,
    782C Homer, 782A Bart, 782E Lisa, in its colour's pen 9, 4, A, 8; the slot's number in rows 0-9, the name in rows
    11-15 under it, colour 08 of each). The game has no "1UP BART", so while a slot plays another character the
-   slot's mark's name rows are that character's, in the slot's pen, in the sprite data in memory (game_sprites, the
-   assets'), and the game's own again out of such a game: the slot's number over the character's name. Nothing else
-   reads those cells but the test mode's ROM check (the K053246's), which no game reaches */
-#define MARK_CELL_BYTES     128u       /* a 16 x 16 cell, 4 bits a pixel */
-#define MARK_ROW_BYTES      8u
-#define MARK_NAME_ROW       11u        /* the name's rows: 11 to 15 */
-#define MARK_NAME_ROWS      5u
+   slot's mark's cells are these instead (game/pictures.h: picture_cell_set), its own rows but the name's, that
+   character's in the slot's pen; and the game's own again out of such a game */
+#define MARK_NAME_ROW       11         /* the name's rows: 11 to 15 */
 static const uint16_t mark_cells[CHARACTERS] = { 0x7828u, 0x782Cu, 0x782Au, 0x782Eu };
 static const uint8_t mark_pens[CHARACTERS] = { 0x9u, 0x4u, 0xAu, 0x8u };
-static uint8_t mark_names[CHARACTERS][2][MARK_NAME_ROWS * MARK_ROW_BYTES];    /* (each one's name rows as loaded) */
-static bool marks_taken;
+static const uint64_t *mark_own[CHARACTERS][2];    /* (each one's two cells as loaded) */
+static uint64_t mark_named[CHARACTERS][2][CELL_SIDE];
 static int mark_shown[CHARACTERS];    /* the character each slot's mark names now, plus one (0: its own, as loaded) */
-
-static uint8_t *mark_name_rows(int slot, int cell)
-{
-	return &game_sprites[(size_t)(mark_cells[slot] + (unsigned)cell) * MARK_CELL_BYTES + MARK_NAME_ROW * MARK_ROW_BYTES];
-}
 
 /* 'slot''s mark naming 'character': its name rows, the character's pen the slot's */
 static void mark_name(int slot, int character)
 {
 	for (int cell = 0; cell < 2; cell++)
 	{
-		uint8_t *rows = mark_name_rows(slot, cell);
+		uint64_t *rows = mark_named[slot][cell];
 
-		for (unsigned index = 0; index < MARK_NAME_ROWS * MARK_ROW_BYTES; index++)
+		memcpy(rows, mark_own[slot][cell], sizeof(mark_named[slot][cell]));
+		for (int row = MARK_NAME_ROW; row < CELL_SIDE; row++)
 		{
-			const uint8_t pixels = mark_names[character][cell][index];
-			const uint8_t high = (uint8_t)(pixels >> 4), low = pixels & 0x0Fu;
+			rows[row] = 0;
+			for (unsigned pixel = 0; pixel < CELL_SIDE; pixel++)
+			{
+				const uint8_t pen = mark_own[character][cell][row] >> (4u * pixel) & 0x0Fu;
 
-			rows[index] = (uint8_t)((high == mark_pens[character] ? mark_pens[slot] : high) << 4
-				| (low == mark_pens[character] ? mark_pens[slot] : low));
+				rows[row] |= (uint64_t)(pen == mark_pens[character] ? mark_pens[slot] : pen) << (4u * pixel);
+			}
 		}
+		picture_cell_set((uint32_t)mark_cells[slot] + (uint32_t)cell, character == slot ? mark_own[slot][cell] : rows);
 	}
 	mark_shown[slot] = character == slot ? 0 : character + 1;
 }
 
 void same_character_marks(void)
 {
-	const bool playing = game_mode == GAME_MODE_GAME && !console_arcade_testing();
+	const bool playing = game.game_mode == GAME_MODE_GAME && !console_arcade_testing();
 
-	if (!marks_taken)
-	{
+	if (!mark_own[0][0])
 		for (int character = 0; character < CHARACTERS; character++)
 			for (int cell = 0; cell < 2; cell++)
-				memcpy(mark_names[character][cell], mark_name_rows(character, cell), sizeof(mark_names[0][0]));
-		marks_taken = true;
-	}
+				mark_own[character][cell] = picture_cell((uint32_t)mark_cells[character] + (uint32_t)cell);
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
 		const int character = playing ? console_slot_character[slot] : slot;
@@ -373,53 +356,51 @@ void same_character_marks(void)
 /* The high score table: a slot played by another character goes in as that character (the ranking's icon by it), and
    the slot's initials a player's last score goes in with as he joins again (player_join: MRG, HMR, BRT, LSA, the
    player records') the character's; initials a player typed go in as typed (the name entry's) */
-uint16_t insert_high_score(uint16_t place)
+void insert_high_score(int8_t place)
 {
-	const unsigned slot = new_high_score_player;
+	const unsigned slot = game.new_high_score_player;
 
 	if (slot < CONSOLE_PLAYERS && console_slot_character[slot] != (int)slot)
 	{
 		const int character = console_slot_character[slot];
-		const struct player *own = PLAYER(player_variable_records_ADDRESS + slot * (unsigned)sizeof(struct player));
-		const struct player *chosen = PLAYER(player_variable_records_ADDRESS
-			+ (unsigned)character * (unsigned)sizeof(struct player));
+		const struct player *own = player_records[slot], *chosen = player_records[character];
 
-		if (new_high_score == (uint16_t)(own->initial_1 << 8 | own->initial_2)
-			&& new_high_score_initial_3 == own->initial_3)
+		if (game.new_high_score_initial_1 == own->initial_1 && game.new_high_score_initial_2 == own->initial_2
+			&& game.new_high_score_initial_3 == own->initial_3)
 		{
-			new_high_score = (uint16_t)(chosen->initial_1 << 8 | chosen->initial_2);
-			new_high_score_initial_3 = chosen->initial_3;
+			game.new_high_score_initial_1 = chosen->initial_1;
+			game.new_high_score_initial_2 = chosen->initial_2;
+			game.new_high_score_initial_3 = chosen->initial_3;
 		}
-		new_high_score_player = (uint8_t)character;
+		game.new_high_score_player = (uint8_t)character;
 	}
-	return original_insert_high_score(place);
+	original_insert_high_score(place);
 }
 
 /* The name entry's column of a slot: its face (pictures 4-7, Marge to Lisa) the character's the slot plays */
 #define NAME_ENTRY_FACES    4u
 
-void name_entry_draw_picture(uint16_t column_and_picture)
+void name_entry_draw_picture(uint8_t column_or_blank, uint8_t picture)
 {
-	const unsigned column = (column_and_picture >> 8) & 0x7Fu, picture = column_and_picture & 0xFFu;
+	const unsigned column = column_or_blank & 0x7Fu;
 
 	if (column < CONSOLE_PLAYERS && picture == NAME_ENTRY_FACES + column)
-		column_and_picture = (uint16_t)((column_and_picture & 0xFF00u)
-			| (NAME_ENTRY_FACES + (unsigned)console_slot_character[column]));
-	original_name_entry_draw_picture(column_and_picture);
+		picture = (uint8_t)(NAME_ENTRY_FACES + (unsigned)console_slot_character[column]);
+	original_name_entry_draw_picture(column_or_blank, picture);
 }
 
 /* ---- the portraits ---- */
 
 void same_character_portraits(void)
 {
-	if (game_mode != GAME_MODE_GAME || mode_phase != PHASE_STEPS || game_step != STEP_PORTRAITS)
+	if (game.game_mode != GAME_MODE_GAME || game.mode_phase != PHASE_STEPS || game.game_step != STEP_PORTRAITS)
 		return;
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
-		const uint16_t portrait = PORTRAIT_OBJECT(slot);
-		const uint8_t step = OBJECT(portrait)->portrait.step;
+		struct object *portrait = PORTRAIT_OBJECT(slot);
+		const uint8_t step = portrait->portrait.step;
 
 		if (console_slot_character[slot] != slot && (step == PORTRAIT_WAIT || step == PORTRAIT_ALIVE))
-			OBJECT(portrait)->portrait.step = PORTRAIT_WAIT_JOIN;    /* (it waits for its credit again: never alive) */
+			portrait->portrait.step = PORTRAIT_WAIT_JOIN;    /* (it waits for its credit again: never alive) */
 	}
 }

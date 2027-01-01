@@ -3,88 +3,87 @@
  *    Description: the bird that rises, flutters and turns into an object to pick up
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Sets the bird up under the floor, rising. */
-uint16_t bird_item_start(uint16_t object)
+/* Runs the bird that rises, flutters and comes down as an object to pick up. */
+void bird_item_update(struct object *object, uint8_t state)
 {
-	uint16_t setup = 0;
-	uint8_t state = 0;
-
-	setup = bird_item_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	OBJECT(object)->z = 0xFF80u;
-	OBJECT(object)->flags = 0x80u;
-	OBJECT(object)->attributes = 0x20u;
-	OBJECT(object)->z_speed = 0xC0;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
-	return setup;
+	switch (state)
+	{
+	case BIRD_ITEM_START:
+		bird_item_start(object);
+		break;
+	case BIRD_ITEM_RISE:
+		bird_item_rise(object);
+		break;
+	case BIRD_ITEM_FLUTTER:
+		bird_item_flutter(object);
+		break;
+	case BIRD_ITEM_LAND:
+		bird_item_land(object);
+		break;
+	}
+	remove_off_screen(object, false);
 }
 
-/* Rises until 0070 over the floor. */
-void bird_item_rise(uint16_t object)
+/* Sets the bird up under the floor, rising. */
+void bird_item_start(struct object *object)
 {
-	uint16_t height = 0;
-	uint8_t state = 0;
-	uint16_t z = 0;
+	start_object_from_setup(object, bird_item_setup);
+	object->z = -128;
+	object->flags = OBJECT_SHOWN;
+	object->attributes = OBJECT_PRIORITY_2;
+	object->z_speed = PIXELS(3) / 4;
+	object->state++;
+}
 
-	z = OBJECT(object)->z;
-	height = z;
-	if ((int16_t)z >= 0 && height >= 0x70u)
+/* Rises until 112 pixels over the floor, then flutters there for 48 frames. */
+void bird_item_rise(struct object *object)
+{
+	int16_t z = object->z;
+
+	if (z >= 0 && (z < 0 || z >= 112))
 	{
-		OBJECT(object)->z_speed = -0x100;
-		OBJECT(object)->timer = 0x30u;
-		state = OBJECT(object)->state;
-		OBJECT(object)->state = state + 1u;
+		object->z_speed = -PIXELS(1);
+		object->timer = 48;
+		object->state++;
 	}
 }
 
-/* Flutters in place for 48 frames, then flies up the screen. */
-void bird_item_flutter(uint16_t object)
+/* Flutters in place for 48 frames, then hops up and toward the front, to fall onto a floor 80 high. */
+void bird_item_flutter(struct object *object)
 {
-	uint8_t timer = 0, state = 0;
-	uint16_t z_speed = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer != 0)
 	{
-		z_speed = OBJECT(object)->z_speed;
-		OBJECT(object)->z_speed = 0u - z_speed;
+		object->z_speed = -object->z_speed;
 		return;
 	}
-	OBJECT(object)->attributes = 0x10u;
-	OBJECT(object)->y_speed = -0x100;
-	OBJECT(object)->z_speed = 0x200;
-	OBJECT(object)->floor_z = 0x50u;
-	OBJECT(object)->animation = 0x81u;
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	object->attributes = OBJECT_PRIORITY_1;
+	object->y_speed = -PIXELS(1);
+	object->z_speed = PIXELS(2);
+	object->floor_z = 80;
+	object->animation = ANIMATION_RESTART | 1;
+	object->state++;
 }
 
-/* Comes down as a kind 05 object (animation 8C) lying as a throwable (list 1 type 01). */
-void bird_item_land(uint16_t object)
+/* On landing it becomes an obstacle object lying there as something to pick up and throw. */
+void bird_item_land(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-
-	vector_apply_gravity(object, &ignored16, &landed);
-	if (landed)
+	if (apply_gravity(object))
 	{
-		OBJECT(object)->flags = 0xC0u;
-		OBJECT(object)->y_speed = 0;
-		OBJECT(object)->kind = 5u;
-		OBJECT(object)->animation = 0x8Cu;
-		OBJECT(object)->type = 1;
-		OBJECT(object)->state = 2u;
-		OBJECT(object)->blocked = 1u;
-		OBJECT(object)->carried = 0u;
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+		object->y_speed = 0;
+		object->kind = KIND_OBSTACLES;
+		object->animation = ANIMATION_RESTART | 12;
+		object->type = OBJECT_TYPE_THROWABLE;
+		object->state = 2;
+		object->blocked = 1;
+		object->carried = false;
 	}
 }

@@ -5,7 +5,7 @@
 # Modified:    13-11-2026
 # Author:      Sebastian Toyos
 cmake_minimum_required(VERSION 3.20)
-project(simpsons VERSION 1.0.6 LANGUAGES C CXX)    # (the port's release: The Simpsons' OPTIONS shows it)
+project(simpsons VERSION 2.0.0 LANGUAGES C CXX)    # (the port's release: The Simpsons' OPTIONS shows it)
 
 # A generator of one configuration (Makefiles, Ninja: Linux's and macOS's by default) given no build type builds the
 # game optimized, as the packages are (outrunners-port's: without, it is slower)
@@ -70,220 +70,129 @@ if(MSVC)
 	endif()
 endif()
 
-# The game's executables nest their calls as the program's do (a jump to another function is a call that returns,
-# and the translated code's locals are many): their main thread gets a stack of 64 MB, which on Windows the
-# executable sets at link time: /STACK for MSVC and clang-cl, through the compiler's driver for Clang aimed at MSVC's
-# runtime, --stack for MinGW's GCC and Clang (ld, lld). On Linux and macOS the main thread's stack is the system's,
-# not the executable's: the limit the game is started under (`ulimit -s`, 8 MB by default on most systems; macOS's
-# linker can also write one into the executable, -stack_size), and nothing here asks for one. The game has been run
-# with 64 MB only.
-function(simpsons_game_stack target)
-	if(MSVC)
-		target_link_options(${target} PRIVATE /STACK:67108864)
-	elseif(WIN32 AND CMAKE_C_SIMULATE_ID STREQUAL "MSVC")
-		target_link_options(${target} PRIVATE LINKER:/STACK:67108864)
-	elseif(WIN32)
-		target_link_options(${target} PRIVATE LINKER:--stack,67108864)
-	endif()
-endfunction()
+# The sets of warnings that the decompiled C does not go by
+if(MSVC)
+	set(SIMPSONS_GAME_OPTIONS /bigobj /wd4244 /wd4146 /wd4102 /wd4305)
+else()
+	set(SIMPSONS_GAME_OPTIONS -fno-strict-aliasing)
+endif()
 
-# The board as the program sees it (memory map, banks, interrupts, the EEPROM), the controls' scripts, the ROM set's
-# regions, and a save state's file and parts (runtime/src/state.c, simpsons/state.h: each part visits its own)
-add_library(simpsons_runtime STATIC
-	runtime/src/machine.c
-	runtime/src/sound.c
-	runtime/src/script.c
-	runtime/src/game_data.c
-	runtime/src/state.c
-)
-target_include_directories(simpsons_runtime PUBLIC runtime/include PRIVATE runtime/src)
+# A strict build, for the plays (tools/check_plays.py): it stops where the C follows a NULL, reads past the end of a
+# table, reads a number at an address that is not for its size, divides by 0, shifts too far or overflows a signed
+# number. GCC and Clang
+option(SIMPSONS_STRICT "Stop at what C does not define" OFF)
+if(SIMPSONS_STRICT)
+	add_compile_options(-fsanitize=alignment,bounds,null,shift,integer-divide-by-zero,signed-integer-overflow,bool
+		-fsanitize-trap=all -fno-sanitize-recover=all)
+endif()
+
+find_package(Python3 COMPONENTS Interpreter)
 
 # zlib's inflate (the ROM set's .zip, the assets' PNG files)
 add_library(simpsons_inflate STATIC runtime/src/inflate.c)
 target_include_directories(simpsons_inflate PUBLIC runtime/src)
 
-# The reader of the player's ROM set: for the tools that run the original code, and for the game's first run, which
-# takes from it only what the assets give (the assets pack's block below)
-add_library(simpsons_rom_set STATIC runtime/src/rom_set.c)
-target_link_libraries(simpsons_rom_set PUBLIC simpsons_runtime simpsons_inflate)
-target_include_directories(simpsons_rom_set PRIVATE runtime/src)
+# The game's tiles and sprites' cells, by their numbers (runtime/src/pictures.c, game/pictures.h)
+add_library(simpsons_pictures STATIC runtime/src/pictures.c)
+target_include_directories(simpsons_pictures PUBLIC runtime/include)
 
-# The game's own video (runtime/src/video.c, simpsons/video.h): the frames MAME's video draws, pixel for pixel
-# (kref --video-check)
-add_library(simpsons_video STATIC runtime/src/video.c)
-target_link_libraries(simpsons_video PUBLIC simpsons_runtime)
+# The game's assets (game/assets.h), each file as it is, and its settings and high scores (settings.c, game/settings.h)
+add_library(simpsons_assets STATIC runtime/src/assets.c runtime/src/assets_pack.c runtime/src/rom_set.c
+	runtime/src/rom_data.c runtime/src/rom_pictures.c runtime/src/layout_simpsons.c
+	runtime/src/layout_simpsons2pj.c runtime/src/asset_text.c runtime/src/data_lists.c
+	runtime/src/settings.c runtime/src/png.c)
+target_include_directories(simpsons_assets PUBLIC runtime/include)
+target_link_libraries(simpsons_assets PUBLIC simpsons_pictures simpsons_inflate)
 
-# The game's own sound chips (runtime/src/ym2151.c, k053260.c): the samples MAME's make (kref --sound-check)
-add_library(simpsons_sound_chips STATIC runtime/src/ym2151.c runtime/src/k053260.c)
-target_link_libraries(simpsons_sound_chips PUBLIC simpsons_runtime)
+# The save states' file (runtime/src/state.c, simpsons/state.h); what the game puts in it is runtime/src/game_state.c's
+add_library(simpsons_state STATIC runtime/src/state.c)
+target_include_directories(simpsons_state PUBLIC runtime/include)
 
-# The game's assets (runtime/src/assets.c, png.c, game/assets.h): the ROM set's bytes back from the files
-# tools/extract_assets.py writes (kref --assets-check)
-add_library(simpsons_assets STATIC runtime/src/assets.c runtime/src/png.c runtime/src/music.c)
-target_link_libraries(simpsons_assets PUBLIC simpsons_runtime simpsons_inflate)
+# The game's screen (runtime/src/screen.c, game/screen.h, docs/screen.md): its three layers of tiles, its sprites and its
+# colours into a picture; and the ports' drawing of it, the same picture made for slow computers and with WIDE
+# (runtime/src/view.c, game/view.h)
+add_library(simpsons_screen STATIC runtime/src/screen.c runtime/src/view.c)
+target_link_libraries(simpsons_screen PUBLIC simpsons_pictures simpsons_state)
 
-# The game's own sound board: the Z80 sound program decompiled to C (src/sound/, tools/decompile_sound.py) on its
-# timing model and the board's chips (runtime/src/sound_cpu.c, sound_board.c, simpsons/sound_board.h): the samples and
-# the RAM MAME's board makes under the same timing model (kref --sound-timing --sound-board-check)
+# The plays' scripts (simpsons/script.h)
+add_library(simpsons_script STATIC runtime/src/script.c)
+target_include_directories(simpsons_script PUBLIC runtime/include)
+
+# The game's sound (game/native_sound.h, docs/native_sound.md): its songs and its effects (src/sound) over a synthesizer of
+# four operators and a sampler, in integers
 file(GLOB SIMPSONS_SOUND_PROGRAM CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/sound/*.c)
-add_library(simpsons_sound STATIC runtime/src/sound_cpu.c runtime/src/sound_board.c ${SIMPSONS_SOUND_PROGRAM})
-target_include_directories(simpsons_sound PUBLIC runtime/include PRIVATE runtime/src src/sound)
-target_link_libraries(simpsons_sound PUBLIC simpsons_sound_chips simpsons_runtime)
-if(MSVC)
-	target_compile_options(simpsons_sound PRIVATE /wd4102 /wd4244)
-endif()
+add_library(simpsons_native_sound STATIC runtime/src/native_sound.c runtime/src/sound_program.c
+	runtime/src/music.c runtime/src/rom_sound.c runtime/src/sound_synth.c runtime/src/sound_sampler.c runtime/src/game_sound.c
+	${SIMPSONS_SOUND_PROGRAM})
+target_include_directories(simpsons_native_sound PUBLIC runtime/include runtime/src PRIVATE src/sound)
+target_link_libraries(simpsons_native_sound PUBLIC simpsons_assets simpsons_state)
+target_compile_options(simpsons_native_sound PRIVATE ${SIMPSONS_GAME_OPTIONS})
 
-find_package(Python3 COMPONENTS Interpreter)
+# What the sound tells its voices in each song and each effect (tools/check_sounds.py): the sound's C once more, its calls of
+# the layer under another name (heard_...), which tools/sound_calls.c writes down and makes
+add_executable(simpsons_sound_calls EXCLUDE_FROM_ALL tools/sound_calls.c)
+add_library(simpsons_heard_sound OBJECT EXCLUDE_FROM_ALL ${SIMPSONS_SOUND_PROGRAM})
+target_include_directories(simpsons_heard_sound PRIVATE runtime/include)
+foreach(call IN ITEMS synth_instrument synth_level synth_pitch synth_key_on synth_key_off synth_fast_release synth_connection
+		synth_lfo_frequency synth_lfo_waveform synth_vibrato_depth synth_tremolo_depth synth_lfo_sensitivity sampler_reset
+		sample_choose sample_volume sample_pitch sample_pan sample_start sample_stop)
+	target_compile_definitions(simpsons_heard_sound PRIVATE ${call}=heard_${call})
+endforeach()
+target_include_directories(simpsons_sound_calls PRIVATE src/sound)
+target_link_libraries(simpsons_sound_calls PRIVATE simpsons_heard_sound simpsons_native_sound)
 
-# The reference tools: the original program on MAME's cores (tools/core/konami/reference): Konami's CPU, its
-# disassembler's oracle and kref on the board model; the video and the sound board follow
-option(SIMPSONS_REFERENCE_TOOLS "Build the MAME-based reference tools" ON)
-if(SIMPSONS_REFERENCE_TOOLS)
-	if(NOT Python3_FOUND)
-		message(FATAL_ERROR "The reference tools need Python 3 (MAME's Konami CPU core is written by m6809make.py)")
-	endif()
-	set(K_CPU 053248)
-	set(K_GAME_RUNTIME simpsons_rom_set simpsons_video simpsons_sound_chips simpsons_assets)
-	set(K_GAME_SOUND simpsons_sound)
-	include(${CMAKE_SOURCE_DIR}/tools/core/konami/reference/reference.cmake)
-	# the reference's sound board runs the game's own chips beside MAME's (kref --sound-check), wherever it goes
-	target_link_libraries(ksound_053260_reference PUBLIC simpsons_sound_chips)
-	# the translated program's helpers on all their inputs (tools/core/konami/reference/compare_konami_ops.py)
-	add_executable(konami_ops_check tools/core/konami/reference/konami_ops_check.c runtime/src/konami_ops.c)
-	target_include_directories(konami_ops_check PRIVATE runtime/include)
-endif()
-
-# The game: the decompiled 053248 program (src/, tools/decompile.py; SIMPSONS_DECOMPILED_DIR picks another copy) on
-# its runtime (runtime/src/game_program.c: the frame, the bank, the interrupt mask and the interrupts, the tables it
-# reads by name from the assets), the board's code in place of the boot's ROM sum (runtime/src/board_game.c), the
-# game's own video and sound board, from its assets (runtime/src/game.c). simpsons_game_headless runs it with no
-# screen or sound (check_scenarios.py compares it with kref), simpsons in a window. It opens no ROM
-set(SIMPSONS_DECOMPILED_DIR ${CMAKE_SOURCE_DIR}/src CACHE PATH "The game's C (tools/decompile.py)")
-file(GLOB_RECURSE SIMPSONS_DECOMPILED CONFIGURE_DEPENDS ${SIMPSONS_DECOMPILED_DIR}/*.c)
-list(FILTER SIMPSONS_DECOMPILED EXCLUDE REGEX "/sound/[^/]*\\.c$")    # (the sound program's: simpsons_sound)
-if(SIMPSONS_DECOMPILED)
-	add_library(simpsons_game_program STATIC runtime/src/game_program.c runtime/src/konami_ops.c
-		runtime/src/board_game.c ${SIMPSONS_DECOMPILED})
-	target_include_directories(simpsons_game_program PUBLIC runtime/include PRIVATE ${SIMPSONS_DECOMPILED_DIR})
-	target_link_libraries(simpsons_game_program PUBLIC simpsons_runtime)
-	if(MSVC)
-		target_compile_options(simpsons_game_program PRIVATE /bigobj /wd4244 /wd4146 /wd4102)
-	else()
-		target_compile_options(simpsons_game_program PRIVATE -fno-strict-aliasing)
-	endif()
-	add_library(simpsons_game_decompiled STATIC runtime/src/game.c)
-	target_link_libraries(simpsons_game_decompiled PUBLIC simpsons_game_program simpsons_video simpsons_sound
-		simpsons_assets)
-	add_executable(simpsons_game_headless ports/headless/main.c)
+# The game: its program (src/) on its runtime: its screen, its controls (cabinet.c), its frames (game_program.c), its data by
+# name, from the assets (program_data.c), the rules it is played by (rules.c), and game.c, what the ports run (game/game.h).
+# simpsons_game_headless runs it with no screen or sound, for the plays of tests/ (tools/check_plays.py)
+file(GLOB_RECURSE SIMPSONS_DECOMPILED CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.c)
+list(FILTER SIMPSONS_DECOMPILED EXCLUDE REGEX "/sound/[^/]*\\.c$")    # (the sound's: simpsons_native_sound)
+set(SIMPSONS_GAME_SOURCES runtime/src/game.c runtime/src/game_program.c runtime/src/cabinet.c runtime/src/program_data.c
+	runtime/src/play_record.c runtime/src/rules.c runtime/src/game_state.c ${SIMPSONS_DECOMPILED})
+add_library(simpsons_game_decompiled STATIC ${SIMPSONS_GAME_SOURCES})
+target_include_directories(simpsons_game_decompiled PUBLIC runtime/include PRIVATE runtime/src src src/sound)
+target_link_libraries(simpsons_game_decompiled PUBLIC simpsons_screen simpsons_native_sound simpsons_assets simpsons_script)
+target_compile_options(simpsons_game_decompiled PRIVATE ${SIMPSONS_GAME_OPTIONS})
+set(SIMPSONS_WINDOW_PROGRAM simpsons_game_decompiled)
+if(NOT SIMPSONS_DEVICE)
+	add_executable(simpsons_game_headless ports/headless/main.c ports/headless/port_options.c)
 	target_link_libraries(simpsons_game_headless PRIVATE simpsons_game_decompiled)
-	# (the decompiled calls nest as the program's do; a jump to another function is a call that returns)
-	simpsons_game_stack(simpsons_game_headless)
-	set(SIMPSONS_WINDOW_PROGRAM simpsons_game_decompiled)
-else()
-	message(STATUS "No decompiled program in src/ (tools/decompile.py): no simpsons_game_headless")
-endif()
-
-# The game: the 053248 program translated to C an instruction at a time (the translation scaffold: tools/recompile.py
-# writes build/generated, from the player's ROM: never part of the repository) with the board's own code in place of
-# its ROM test, on the board model with frame timing, the game's own video and sound board, from its assets
-# (runtime/src/game.c). simpsons_headless runs it with no screen or sound (check_scenarios.py --translated compares it
-# with kref), simpsons in a window (SDL2). Neither opens the ROM set (tools/rom_in_executables.py: they hold none of it).
-file(GLOB SIMPSONS_GENERATED CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/build/generated/*.c)
-if(SIMPSONS_GENERATED)
-	add_library(simpsons_program STATIC runtime/src/konami_cpu.c runtime/src/konami_ops.c runtime/src/board_code.c
-		${SIMPSONS_GENERATED})
-	target_include_directories(simpsons_program PUBLIC runtime/include PRIVATE ${CMAKE_SOURCE_DIR}/build/generated)
-	target_link_libraries(simpsons_program PUBLIC simpsons_runtime)
-	add_library(simpsons_game STATIC runtime/src/game.c)
-	target_link_libraries(simpsons_game PUBLIC simpsons_program simpsons_video simpsons_sound simpsons_assets)
-	add_executable(simpsons_headless ports/headless/main.c)
-	target_link_libraries(simpsons_headless PRIVATE simpsons_game)
-	if(MSVC)
-		target_compile_options(simpsons_program PRIVATE /bigobj /wd4102 /wd4244)
-	endif()
-	# (the translated calls nest as the program's do, and the code's locals are many)
-	simpsons_game_stack(simpsons_headless)
-	if(NOT SIMPSONS_WINDOW_PROGRAM)
-		set(SIMPSONS_WINDOW_PROGRAM simpsons_game)
-	endif()
-else()
-	message(STATUS "No generated program in build/generated (tools/recompile.py): no game")
-endif()
-
-# The assets pack (simpsons.assets, runtime/src/assets_pack.c): what the assets load as one file, for the devices; and
-# the same load from the player's ROM set straight, through the assets' layout (runtime/src/assets_layout.c: places
-# and lengths only, which simpsons_assets_check --write-layout writes from the assets folder), so the ROM set's reader
-# is the game's first run too. The pack's version is the layout's and the names and places of the tables both
-# programs' C reads by name: the decompiled program's registry (src/table.c) and the sound program's, the sound
-# program's alone for the translation scaffold. simpsons_assets_check (ports/headless/assets_check.c) checks that the
-# folder's pack and the ROM set's are the same, byte for byte. Each game's library (runtime/src/game.c: game_load takes
-# a folder or a pack, game_load_rom_set the ROM set) links the pack of its own program
-function(simpsons_add_assets_pack target program)
-	add_library(${target} STATIC runtime/src/assets_pack.c runtime/src/assets_layout.c)
-	target_include_directories(${target} PRIVATE runtime/src)
-	target_link_libraries(${target} PUBLIC simpsons_assets simpsons_rom_set simpsons_sound ${program})
-endfunction()
-if(TARGET simpsons_game_decompiled)
-	simpsons_add_assets_pack(simpsons_assets_pack simpsons_game_program)
-	target_link_libraries(simpsons_game_decompiled PUBLIC simpsons_assets_pack)
-	target_link_libraries(simpsons_game_headless PRIVATE simpsons_assets_pack)
+	# simpsons_assets_check: what the game makes from the player's ROM set against the assets folder (ports/headless/assets_check.c)
 	add_executable(simpsons_assets_check ports/headless/assets_check.c)
-	target_link_libraries(simpsons_assets_check PRIVATE simpsons_assets_pack simpsons_game_decompiled)
-endif()
-if(TARGET simpsons_game)
-	simpsons_add_assets_pack(simpsons_assets_pack_scaffold "")
-	target_compile_definitions(simpsons_assets_pack_scaffold PRIVATE SIMPSONS_TRANSLATION_SCAFFOLD)
-	target_link_libraries(simpsons_game PUBLIC simpsons_assets_pack_scaffold)
-	target_link_libraries(simpsons_headless PRIVATE simpsons_assets_pack_scaffold)
+	target_include_directories(simpsons_assets_check PRIVATE runtime/src src/sound)
+	target_link_libraries(simpsons_assets_check PRIVATE simpsons_game_decompiled)
 endif()
 
-# The console version (The Simpsons, console/PLAN.md): the same decompiled game with the console's own versions of
-# the functions console/replaced.txt lists (console/*.c, SIMPSONS_CONSOLE: their originals are the decompiled C's
+# The console version (The Simpsons Mr. Plow Edition, console/PLAN.md): the same game with the console's own versions of the
+# functions console/replaced.txt lists (console/*.c, SIMPSONS_CONSOLE: their originals are the decompiled C's
 # CONSOLE_ORIGINAL definitions, original_name there), its menus written with the game's own letters. Its OPTIONS show
 # the version (SIMPSONS_VERSION: the project's, and SIMPSONS_VERSION_SUFFIX)
 file(GLOB SIMPSONS_CONSOLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/console/*.c)
-if(SIMPSONS_DECOMPILED AND SIMPSONS_CONSOLE_SOURCES)
-	# (and its save states, from the pause: runtime/src/game_state.c, game/state.h)
-	add_library(simpsons_console_program STATIC runtime/src/game_program.c runtime/src/konami_ops.c
-		runtime/src/board_game.c runtime/src/game_state.c ${SIMPSONS_DECOMPILED} ${SIMPSONS_CONSOLE_SOURCES})
-	target_include_directories(simpsons_console_program PUBLIC runtime/include console PRIVATE ${SIMPSONS_DECOMPILED_DIR})
-	target_compile_definitions(simpsons_console_program PUBLIC SIMPSONS_CONSOLE
-		SIMPSONS_VERSION="${PROJECT_VERSION}${SIMPSONS_VERSION_SUFFIX}")
-	target_link_libraries(simpsons_console_program PUBLIC simpsons_runtime)
-	if(MSVC)
-		target_compile_options(simpsons_console_program PRIVATE /bigobj /wd4244 /wd4146 /wd4102)
-	else()
-		target_compile_options(simpsons_console_program PRIVATE -fno-strict-aliasing)
+add_library(simpsons_console_game STATIC ${SIMPSONS_GAME_SOURCES} ${SIMPSONS_CONSOLE_SOURCES})
+target_include_directories(simpsons_console_game PUBLIC runtime/include console PRIVATE runtime/src src src/sound)
+target_compile_definitions(simpsons_console_game PUBLIC SIMPSONS_CONSOLE
+	SIMPSONS_VERSION="${PROJECT_VERSION}${SIMPSONS_VERSION_SUFFIX}")
+target_link_libraries(simpsons_console_game PUBLIC simpsons_screen simpsons_native_sound simpsons_assets simpsons_script)
+target_compile_options(simpsons_console_game PRIVATE ${SIMPSONS_GAME_OPTIONS})
+# simpsons_console_headless: The Simpsons Mr. Plow Edition with no window, for quick checks (ports/headless/port_options.c: its
+# menus' actions, WIDE, its frames as pictures, and it ends at --frames), its letters' font.bmp beside it
+if(NOT SIMPSONS_DEVICE)
+	add_executable(simpsons_console_headless ports/headless/main.c ports/headless/port_options.c)
+	target_link_libraries(simpsons_console_headless PRIVATE simpsons_console_game)
+	add_custom_command(TARGET simpsons_console_headless POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/ports/sdl2/font/font.bmp
+			${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp $<TARGET_FILE_DIR:simpsons_console_headless>)
+endif()
+# MULTIPLAYER, the LAN game (console/PLAN.md, 11): arcade-lan, a repository of its own (lan/, or ARCADE_LAN_DIR
+# where it is), as tmnt-port's; without it the LAN page says NO NETWORK. iOS refuses broadcasts to an app without
+# Apple's multicast entitlement: the rooms there found by the library's SEEKs and sweeps (ARCADE_LAN_NO_BROADCAST)
+set(ARCADE_LAN_DIR ${CMAKE_SOURCE_DIR}/lan CACHE PATH "arcade-lan's sources, for The Simpsons' LAN game")
+if(EXISTS ${ARCADE_LAN_DIR}/CMakeLists.txt)
+	if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+		set(ARCADE_LAN_NO_BROADCAST ON CACHE BOOL "" FORCE)
 	endif()
-	add_library(simpsons_console_game STATIC runtime/src/game.c)
-	target_link_libraries(simpsons_console_game PUBLIC simpsons_console_program simpsons_video simpsons_sound
-		simpsons_assets)
-	# (its pack's version: the same layout and the same src/table.c as The Simpsons Arcade Game's, so the same pack)
-	simpsons_add_assets_pack(simpsons_assets_pack_console simpsons_console_program)
-	target_link_libraries(simpsons_console_game PUBLIC simpsons_assets_pack_console)
-	# simpsons_console_headless: The Simpsons Mr. Plow Edition with no window, for quick checks (ports/headless/main.c:
-	# its menus' actions, WIDE, its frames as pictures, and it ends at --frames; as tmnt-port's tmnt_console_headless),
-	# its letters' font.bmp beside it
-	if(NOT SIMPSONS_DEVICE)
-		add_executable(simpsons_console_headless ports/headless/main.c)
-		target_link_libraries(simpsons_console_headless PRIVATE simpsons_console_game)
-		simpsons_game_stack(simpsons_console_headless)
-		add_custom_command(TARGET simpsons_console_headless POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/ports/sdl2/font/font.bmp
-				${CMAKE_SOURCE_DIR}/console/art/chevimanports.bmp $<TARGET_FILE_DIR:simpsons_console_headless>)
-	endif()
-	# MULTIPLAYER, the LAN game (console/PLAN.md, 11): arcade-lan, a repository of its own (lan/, or ARCADE_LAN_DIR
-	# where it is), as tmnt-port's; without it the LAN page says NO NETWORK. iOS refuses broadcasts to an app without
-	# Apple's multicast entitlement: the rooms there found by the library's SEEKs and sweeps (ARCADE_LAN_NO_BROADCAST)
-	set(ARCADE_LAN_DIR ${CMAKE_SOURCE_DIR}/lan CACHE PATH "arcade-lan's sources, for The Simpsons' LAN game")
-	if(EXISTS ${ARCADE_LAN_DIR}/CMakeLists.txt)
-		if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-			set(ARCADE_LAN_NO_BROADCAST ON CACHE BOOL "" FORCE)
-		endif()
-		add_subdirectory(${ARCADE_LAN_DIR} ${CMAKE_BINARY_DIR}/arcade_lan)
-		target_link_libraries(simpsons_console_program PUBLIC arcade_lan)
-		target_compile_definitions(simpsons_console_program PUBLIC SIMPSONS_LAN)
-	endif()
+	add_subdirectory(${ARCADE_LAN_DIR} ${CMAKE_BINARY_DIR}/arcade_lan)
+	target_link_libraries(simpsons_console_game PUBLIC arcade_lan)
+	target_compile_definitions(simpsons_console_game PUBLIC SIMPSONS_LAN)
 endif()
 
 # SDL_GameControllerDB (ports/sdl2/controllerdb, zlib License): the community's mappings of game controllers, this
@@ -439,7 +348,7 @@ if(SIMPSONS_WINDOW_PROGRAM AND NOT SIMPSONS_DEVICE)
 		# pictures (font.bmp, and the CONTROLS page's input_prompts.bmp) beside it, in the .app's Resources on macOS (a
 		# bundle, 'identifier' its own: SDL_GetBasePath finds them there), and on Linux the icon's picture beside it
 		# (ports/sdl2/icon/simpsons.png: the desktop entries take it); SDL2's library
-		# beside it unless it is inside; the game's stack
+		# beside it unless it is inside
 		# (a ROM set packed as .7z: the LZMA SDK's 7z decoder, public domain, ports/sdl2/lzma, unchanged)
 		if(NOT TARGET simpsons_7z)
 			file(GLOB SIMPSONS_7Z_SOURCES ${CMAKE_SOURCE_DIR}/ports/sdl2/lzma/*.c)
@@ -455,7 +364,6 @@ if(SIMPSONS_WINDOW_PROGRAM AND NOT SIMPSONS_DEVICE)
 			set_target_properties(${target} PROPERTIES OUTPUT_NAME ${name}
 				MACOSX_BUNDLE_BUNDLE_NAME ${name} MACOSX_BUNDLE_GUI_IDENTIFIER ${identifier}
 				MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION} MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
-			simpsons_game_stack(${target})
 			if(SIMPSONS_TOUCH_CHECK)
 				target_sources(${target} PRIVATE ports/sdl2/touch.c)
 				target_compile_definitions(${target} PRIVATE SIMPSONS_TOUCH SIMPSONS_TOUCH_CHECK)
@@ -498,7 +406,7 @@ if(SIMPSONS_WINDOW_PROGRAM AND NOT SIMPSONS_DEVICE)
 			endif()
 		endfunction()
 
-		# The Simpsons Arcade Game, the arcade game as it is: its EEPROM kept (simpsons.nv), its players' controls in
+		# The Simpsons Arcade Game, the arcade game as it is: its settings kept (simpsons-arcade.ini), its players' controls in
 		# controls.ini
 		simpsons_window(simpsons "The Simpsons Arcade Game" io.github.cheviman.simpsons-arcade ${SIMPSONS_WINDOW_PROGRAM})
 		# The Simpsons, the console version: its settings in simpsons.ini, OPTIONS > CONTROLS drawing the keys and
@@ -507,7 +415,7 @@ if(SIMPSONS_WINDOW_PROGRAM AND NOT SIMPSONS_DEVICE)
 			simpsons_window(simpsons_console "The Simpsons Mr. Plow Edition" io.github.cheviman.simpsons simpsons_console_game)
 			if(SIMPSONS_SWITCH_CHECK)
 				# (ports/switch/switch.cmake's definitions, and the Switch's pictures of the buttons)
-				target_compile_definitions(simpsons_console_program PUBLIC SIMPSONS_HANDHELD SIMPSONS_SCREEN_WIDE
+				target_compile_definitions(simpsons_console_game PUBLIC SIMPSONS_HANDHELD SIMPSONS_SCREEN_WIDE
 					SIMPSONS_SYSTEM_EXIT SIMPSONS_DEVICE_CONTROLS)
 				target_compile_definitions(simpsons_console PRIVATE SIMPSONS_SWITCH_PROMPTS)
 				target_link_libraries(simpsons_console PRIVATE simpsons_prompts simpsons_splash)

@@ -1,0 +1,3 @@
+# The attract mode from the start, no input: the
+# title, the family's profiles, the demo game, and the attract mode again
+7200 end

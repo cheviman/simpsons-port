@@ -1,28 +1,28 @@
 /**
  *    Name:        main.c
  *    Description: the game in a window: SDL2 shows its screen, plays its sound, reads the controls and keeps the
- *                 pace, around the same game and board the headless runs check
- *    Version:     0.2.0
+ *                 pace, around the same game the headless runs check
+ *    Version:     0.3.0
  *    Created:     06-11-2026
- *    Modified:    15-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
  *    Usage: "The Simpsons Arcade Game" [--game ROMSET] [--prepare] [--script FILE [--fast]] [--hashes FILE]
  *                                 [--video-hashes FILE] [--sound-hashes FILE] [--service] [--assets FOLDER|PACK]
- *                                 [--video-dump FRAME ... --video-dir DIR] [--eeprom FILE] [--slow MS]
+ *                                 [--video-dump FRAME ... --video-dir DIR] [--cabinet FILE] [--slow MS]
  *                                 [--no-vsync]
  *           "The Simpsons Mr. Plow Edition" [--game ROMSET] [--prepare] [--assets FOLDER|PACK] [--script FILE] [--fast]
  *                          [--actions FILE]
  *                          [--video-dump FRAME ... --video-dir DIR] [--wide KIND] [--wide-check] [--arcade-start]
  *                          [--stereo] [--scores FILE] [--state FILE [--state-save FRAME] [--state-load]]
- *                          [--settings FILE] [--slow MS] [--no-vsync]
+ *                          [--settings FILE] [--slow MS] [--no-vsync] [--rumble-log]
  *
  *    The Simpsons Arcade Game, the arcade game as it is (runtime/src/game.c and the program): this file only wraps it.
- *    When each frame is done (game_frame_done) the port reads the keyboard and the game controllers into the board's
- *    inputs for the next one, closes the frame's sound and queues it, puts the frame in the window, and waits for the
- *    frame's time (the board's 59.185 a second) to pass. Its EEPROM (the test mode's settings) is kept in simpsons.nv,
- *    in the folder of what the game keeps, written when the game writes it; the factory one (the assets') where there
+ *    When each frame is done (game_frame_done) the port reads the keyboard and the game controllers into the game's
+ *    controls for the next one, closes the frame's sound and queues it, puts the frame in the window, and waits for the
+ *    frame's time (the cabinet's 59.185 a second) to pass. Its settings (the test mode's) are kept in simpsons-arcade.ini,
+ *    in the folder of what the game keeps, written when the game changes them; the factory's (the assets') where there
  *    is none.
  *
  *    The Simpsons, the console version (SIMPSONS_CONSOLE, console/): the same window around the console's game, which
@@ -30,12 +30,13 @@
  *    frame; its settings (OPTIONS: the cabinet's, the pixels, the volume) in simpsons.ini, in the folder of what the
  *    game keeps; the pause on Escape, a game controller's Back, or START of a player in the game. The high score table
  *    is kept in simpsons.scores (console/scores.c), and the pause's SAVE STATE writes the whole game's state in
- *    simpsons.state, which its LOAD STATE puts back (game/state.h: one state, the game's whole board, program, video,
- *    sound board and the console's, refused if of another version), both in the folder of what the game keeps.
+ *    simpsons.state, which its LOAD STATE puts back (game/state.h: one state, the whole game's, its picture's, its
+ *    sound's and the console's, refused if of another version), both in the folder of what the game keeps. VERSION JAPAN's
+ *    are simpsons-japan.scores and simpsons-japan.state.
  *
  *    The folder of what the game keeps (saves_folder): beside the executable on Windows, the user's own folder for
  *    the game elsewhere (SDL_GetPrefPath), or beside the game with a portable.txt there. There: simpsons.ini,
- *    simpsons.scores, simpsons.state, controls.ini (each player's keys and buttons, both games), simpsons.nv,
+ *    simpsons.scores, simpsons.state, controls.ini (each player's keys and buttons, both games), simpsons-arcade.ini,
  *    gamecontrollerdb.txt (the player's own mappings, or beside the executable), and the log (simpsons.log,
  *    simpsons-arcade.log, the two runs before as .1.log and .2.log) when the game was started with nowhere for it to go
  *    (not from a terminal).
@@ -88,7 +89,7 @@
  *    game controllers of SDL's own making and --actions' "FRAME pad BUTTON PLAYER" presses their buttons: CONTROLS'
  *    bindings with no controller there. --hashes, --video-hashes and --sound-hashes write for each
  *    frame the hashes kref writes, so a run in the window compares with the reference frame by frame. --service holds
- *    the test switch all along (from the start: the board then resets its EEPROM). --video-dump writes the frames
+ *    the test switch all along (from the start: the game then goes back to the factory's settings). --video-dump writes the frames
  *    FRAME ... as the window shows them (the console's picture over them) into DIR, frame_FRAME.bmp. In the console
  *    version --actions FILE plays its menus' actions, a line each: the frame, then up, down, left, right, accept,
  *    back, start, pause or dump, and a player (1-4) for his own stick, buttons or START (start: player 1's when none);
@@ -105,10 +106,10 @@
  *    the first frame it can (the boot over), so that a run from a state compares with the one it was saved in, frame by
  *    frame (the state keeps a script's place too). --settings FILE reads OPTIONS' settings from FILE and writes them
  *    there in place of simpsons.ini, a scripted run's too (a check's: the menu's KONAMI CODE line kept from one run to
- *    the next).
+ *    the next). --japan plays the Japanese version (simpsons2pj), as OPTIONS > VERSION.
  *    Each picture written says on the standard output where the console stands. A scripted run (--script, --actions,
- *    the hashes, --video-dump) reads and writes no settings, controls, EEPROM, high scores or state: it starts from the
- *    factory's, but with --eeprom FILE (The Simpsons Arcade Game), which keeps the EEPROM there in place of simpsons.nv,
+ *    the hashes, --video-dump) reads and writes no settings, controls, high scores or state: it starts from the
+ *    factory's, but with --cabinet FILE (The Simpsons Arcade Game), which keeps the settings there in place of simpsons-arcade.ini,
  *    --scores FILE, --state FILE and --settings FILE (The Simpsons), for checks.
  *
  *    Controls (controls.ini; the cabinet has four players, each with a coin slot and a start button, which the
@@ -131,19 +132,17 @@
 #endif
 #include "game/assets.h"
 #include "game/game.h"
-#include "simpsons/machine.h"
-#include "simpsons/program.h"
+#include "game/play_record.h"
+#include "game/screen.h"
+#include "game/view.h"
 #include "simpsons/script.h"
-#include "simpsons/video.h"
 #ifdef SIMPSONS_CONSOLE
 #include "console.h"
+#include "game/native_sound.h"   /* (OPTIONS > SOUND: STEREO or MONO) */
 #include "game/state.h"    /* (the pause's SAVE STATE and LOAD STATE) */
 #endif
 #ifdef SIMPSONS_TOUCH
 #include "touch.h"         /* (Android's touch screen: player 1's controls) */
-#endif
-#ifdef __ANDROID__
-#include "game/data.h"     /* (the APK's pack, read whole: load_apk_pack) */
 #endif
 
 #include <SDL.h>
@@ -180,12 +179,15 @@
 #define TITLE               "The Simpsons Mr. Plow Edition"
 #define FILE_NAME           "simpsons"
 #define SETTINGS_FILE       "simpsons.ini"
-#define SCORES_FILE         "simpsons.scores"    /* the high score table (console/scores.c) */
-#define STATE_FILE          "simpsons.state"     /* the pause's saved state, one (game/state.h) */
+#define SCORES_FILE         "simpsons.scores"    /* the high score table (console/scores.c), */
+#define JAPAN_SCORES_FILE   "simpsons-japan.scores"    /* and the Japanese version's, which gives other points */
+#define STATE_FILE          "simpsons.state"     /* the pause's saved state, one (game/state.h), */
+#define JAPAN_STATE_FILE    "simpsons-japan.state"    /* and the Japanese version's: neither loads the other's */
 #else
 #define TITLE               "The Simpsons Arcade Game"
 #define FILE_NAME           "simpsons-arcade"
-#define EEPROM_FILE         "simpsons.nv"     /* the ER5911's 128 bytes, as MAME keeps them */
+#define CABINET_FILE        "simpsons-arcade.ini"    /* the test mode's settings, */
+#define OLD_EEPROM_FILE     "simpsons.nv"     /* which were the EEPROM's 128 bytes up to 1.0.6, as MAME keeps them */
 #endif
 #define SAVES_NAME          "The Simpsons"    /* the folder of what both games keep, where it is the user's own */
 #ifdef __SWITCH__
@@ -215,13 +217,13 @@
 #endif
 #ifdef SIMPSONS_CONSOLE
 #define USAGE "Usage: \"" TITLE "\"" ROM_SET_USAGE " [--assets FOLDER|PACK] [--script FILE] [--fast] [--actions FILE]" \
-	" [--video-dump FRAME ... --video-dir DIR] [--wide KIND] [--wide-check] [--arcade-start] [--stereo]" \
+	" [--video-dump FRAME ... --video-dir DIR] [--wide KIND] [--wide-check] [--rumble-log] [--arcade-start] [--stereo]" \
 	" [--scores FILE] [--state FILE [--state-save FRAME] [--state-load]] [--lan-name NAME] [--lan-hashes FILE]" \
-	" [--settings FILE] [--slow MS] [--no-vsync]"
+	" [--settings FILE] [--japan] [--slow MS] [--no-vsync]"
 #else
 #define USAGE "Usage: \"" TITLE "\"" ROM_SET_USAGE " [--script FILE [--fast]] [--hashes FILE] [--video-hashes FILE]" \
-	" [--sound-hashes FILE] [--service] [--assets FOLDER|PACK] [--video-dump FRAME ... --video-dir DIR] [--eeprom FILE]" \
-	" [--slow MS] [--no-vsync]"
+	" [--sound-hashes FILE] [--service] [--assets FOLDER|PACK] [--video-dump FRAME ... --video-dir DIR] [--cabinet FILE]" \
+	" [--japan] [--slow MS] [--no-vsync]"
 #endif
 
 static SDL_Window *window;
@@ -251,6 +253,15 @@ static struct
 static simpsons_script *script;
 static uint64_t script_frames;
 static bool fast;
+#ifdef SIMPSONS_CONSOLE
+/* A script's controls: its players', as any others' (the console puts them on their slots), or with --arcade-start the cabinet's own */
+static struct controls script_players = CONTROLS_IDLE;
+static struct controls *script_controls = &script_players;
+#define SCRIPT_CONTROLS     script_controls
+#else
+#define SCRIPT_CONTROLS     &game_controls
+#endif
+static bool japan_option;             /* --japan: the Japanese version (OPTIONS > VERSION, a check's; The Simpsons Arcade Game's) */
 #ifndef SIMPSONS_HANDHELD
 static const char *rom_set_option;    /* --game: the player's ROM set, for the pack (find_assets, prepare) */
 #endif
@@ -268,7 +279,7 @@ static uint64_t frames_before;        /* the run's frames before a LAN game's bo
 #ifdef SIMPSONS_CONSOLE
 static FILE *lan_hashes;              /* --lan-hashes: each LAN frame's state hash, two devices' runs compared */
 static bool lan_given;                /* a LAN frame's controls on the board: its hash after the frame */
-static jmp_buf lan_restart_point;     /* (main's: a LAN game's start leaves the program there, the board reset) */
+static jmp_buf restart_point;     /* (main's: a LAN game's start leaves the program there, the board reset) */
 #endif
 static FILE *video_hashes;
 static FILE *sound_hashes;
@@ -281,12 +292,13 @@ static void write_picture(const char *name);
 /* ---- the picture the window shows: the frame the video drew, the console's own over it ---- */
 
 #ifdef SIMPSONS_CONSOLE
-/* (the board's 320 columns, or WIDE's wider frame: its rows SIMPSONS_VIDEO_MAX_WIDTH apart) */
-static uint32_t picture_pixels[SIMPSONS_VIDEO_MAX_WIDTH * SIMPSONS_VIDEO_HEIGHT];
-static console_picture picture = { picture_pixels, SIMPSONS_VIDEO_MAX_WIDTH, 0, 0 };
+/* (the board's 320 columns, or WIDE's wider frame: its rows VIEW_MAX_WIDTH apart) */
+static uint32_t picture_pixels[VIEW_MAX_WIDTH * SCREEN_HEIGHT];
+static console_picture picture = { picture_pixels, VIEW_MAX_WIDTH, 0, 0 };
 static bool wide_check;               /* --wide-check: each frame, WIDE's sides' columns that are not their map's */
+static bool rumble_log;               /* --rumble-log: each vibration on the standard output, with a game controller or not */
 #else
-static uint32_t picture_pixels[SIMPSONS_VIDEO_WIDTH * SIMPSONS_VIDEO_HEIGHT];
+static uint32_t picture_pixels[SCREEN_WIDTH * SCREEN_HEIGHT];
 #endif
 
 /* ---- the pixels: sharp, smooth ("sharp bilinear": a whole number of times with sharp pixels into 'scaled',
@@ -321,7 +333,7 @@ static void make_crt_overlay(int width, int height)
 		return;
 	for (int y = 0; y < height; y++)
 	{
-		const double row = (y + 0.5) * SIMPSONS_VIDEO_HEIGHT / height;
+		const double row = (y + 0.5) * SCREEN_HEIGHT / height;
 		const double scan = 1.0 - CRT_SCANLINE_DARK * (1.0 - sin(3.14159265358979 * (row - floor(row))));
 		const double dy = (2.0 * y / height - 1.0);
 
@@ -406,7 +418,7 @@ static void draw_fps(const SDL_Rect *shown)
 	SDL_Rect cells[2][14 * 15];
 	int count = 0;
 	char text[16];
-	const int pixel = SDL_max(1, shown->h / SIMPSONS_VIDEO_HEIGHT);
+	const int pixel = SDL_max(1, shown->h / SCREEN_HEIGHT);
 	int x;
 
 	if (!console_settings.fps || fps_counted < 0)
@@ -582,8 +594,8 @@ static void draw_prompt(console_picture *into, const prompt *icon, int x, int y)
 		{
 			const uint32_t colour = sheet[(icon->row * PROMPT_SIZE + row) * pitch + icon->column * PROMPT_SIZE + column];
 
-			if ((colour | 0xFF000000u) == PROMPT_CLEAR || y + row < 0 || y + row >= SIMPSONS_VIDEO_HEIGHT
-				|| x + column < -into->left || x + column >= SIMPSONS_VIDEO_WIDTH + into->right)
+			if ((colour | 0xFF000000u) == PROMPT_CLEAR || y + row < 0 || y + row >= SCREEN_HEIGHT
+				|| x + column < -into->left || x + column >= SCREEN_WIDTH + into->right)
 				continue;
 			into->pixels[(y + row) * into->stride + into->left + x + column] = colour & 0xFFFFFFu;
 		}
@@ -596,7 +608,7 @@ static void draw_controls(console_picture *into)
 
 	if (!prompt_sheet)
 		return;
-	for (int control = 0; control < CONTROLS; control++)
+	for (int control = 0; control < BINDINGS; control++)
 	{
 		const prompt *icon, *first = NULL;
 		int shown = 0, x, y;
@@ -644,13 +656,13 @@ static int view_width(void)
 #ifdef SIMPSONS_CONSOLE
 	return console_wide_view();
 #else
-	return SIMPSONS_VIDEO_WIDTH;
+	return SCREEN_WIDTH;
 #endif
 }
 
 /* The part of the texture the frame shows: the board's picture, or WIDE's wider one, its middle as wide as the
    window's picture; a narrower one (a screen WIDE leaves at the board's 320) between black bars */
-static SDL_Rect content = { 0, 0, SIMPSONS_VIDEO_WIDTH, SIMPSONS_VIDEO_HEIGHT };
+static SDL_Rect content = { 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT };
 
 #if defined(__APPLE__) && TARGET_OS_IOS
 /* ---- iOS and iPadOS (ports/ios) ---- */
@@ -810,7 +822,7 @@ static int check_screen_width, check_screen_height;
 static void check_screen_dump(void)
 {
 	for (int index = 0; index < dump_count; index++)
-		if (dump_frames[index] == simpsons_board.frame)
+		if (dump_frames[index] == game_frame_number())
 		{
 			char path[1200];
 			int width = 0, height = 0;
@@ -820,7 +832,7 @@ static void check_screen_dump(void)
 			screen = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_ARGB8888);
 			if (!screen)
 				return;
-			snprintf(path, sizeof(path), "%s/screen_%" PRIu64 ".bmp", dump_dir, simpsons_board.frame);
+			snprintf(path, sizeof(path), "%s/screen_%" PRIu64 ".bmp", dump_dir, game_frame_number());
 			if (SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888, screen->pixels, screen->pitch) != 0
 				|| SDL_SaveBMP(screen, path) != 0)
 				fprintf(stderr, "%s: cannot be written (%s)\n", path, SDL_GetError());
@@ -852,11 +864,11 @@ static void present(void)
 #ifdef SIMPSONS_CONSOLE
 	follow_screen();    /* (WIDE AUTO: a Fold opened or closed, the window on another monitor: from the next frame) */
 #endif
-	scale = SDL_min((double)out_width / view, (double)out_height / SIMPSONS_VIDEO_HEIGHT);
+	scale = SDL_min((double)out_width / view, (double)out_height / SCREEN_HEIGHT);
 	if (integer_scale() && scale >= 1.0)
 		scale = floor(scale);    /* (every pixel of the game's the same size) */
 	shown.w = (int)(source.w * scale);
-	shown.h = (int)(SIMPSONS_VIDEO_HEIGHT * scale);
+	shown.h = (int)(SCREEN_HEIGHT * scale);
 	shown.x = (out_width - shown.w) / 2;
 	shown.y = (out_height - shown.h) / 2;
 #if defined(__APPLE__) && TARGET_OS_IOS
@@ -870,7 +882,7 @@ static void present(void)
 			if (integer_scale() && scale >= 1.0)
 				scale = floor(scale);
 			shown.w = (int)(source.w * scale);
-			shown.h = (int)(SIMPSONS_VIDEO_HEIGHT * scale);
+			shown.h = (int)(SCREEN_HEIGHT * scale);
 			shown.x = (out_width - shown.w) / 2;
 			shown.y = (out_height - shown.h) / 2;
 		}
@@ -891,14 +903,14 @@ static void present(void)
 	if (kind == 1 || kind == 3)
 	{
 		const int times = SDL_max(1, (int)scale);
-		const SDL_Rect whole = { 0, 0, source.w * times, SIMPSONS_VIDEO_HEIGHT * times };
+		const SDL_Rect whole = { 0, 0, source.w * times, SCREEN_HEIGHT * times };
 
 		if (!scaled || scaled_times != times || scaled_width != source.w)
 		{
 			if (scaled)
 				SDL_DestroyTexture(scaled);
 			scaled = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
-				source.w * times, SIMPSONS_VIDEO_HEIGHT * times);
+				source.w * times, SCREEN_HEIGHT * times);
 			if (scaled)
 				SDL_SetTextureScaleMode(scaled, SDL_ScaleModeLinear);
 			scaled_times = times;
@@ -942,35 +954,24 @@ static void present(void)
 }
 
 #ifdef SIMPSONS_CONSOLE
-/* The frame the video drew into 'into' (its rows SIMPSONS_VIDEO_MAX_WIDTH apart): WIDE's, with its sides, or the
+/* The frame the video drew into 'into' (its rows VIEW_MAX_WIDTH apart): WIDE's, with its sides, or the
    board's */
 static void take_frame(console_picture *into)
 {
-	int width;
-	const uint32_t *wide = simpsons_video_wide_frame(&width);
+	const struct view_picture drawn = view_picture();
 
-	if (width > SIMPSONS_VIDEO_WIDTH)
-	{
-		into->left = simpsons_video_wide_left();
-		into->right = width - SIMPSONS_VIDEO_WIDTH - into->left;
-		for (int y = 0; y < SIMPSONS_VIDEO_HEIGHT; y++)
-			memcpy(&into->pixels[y * into->stride], &wide[y * SIMPSONS_VIDEO_MAX_WIDTH], (size_t)width * sizeof(uint32_t));
-	}
-	else
-	{
-		into->left = into->right = 0;
-		for (int y = 0; y < SIMPSONS_VIDEO_HEIGHT; y++)
-			memcpy(&into->pixels[y * into->stride], &game_frame()->pixels[y * SIMPSONS_VIDEO_WIDTH],
-				SIMPSONS_VIDEO_WIDTH * sizeof(uint32_t));
-	}
+	into->left = drawn.left;
+	into->right = drawn.width - SCREEN_WIDTH - drawn.left;
+	for (int y = 0; y < SCREEN_HEIGHT; y++)
+		memcpy(&into->pixels[y * into->stride], &drawn.pixels[y * drawn.width], (size_t)drawn.width * sizeof(uint32_t));
 }
 
 /* The picture into the texture, and the part of it the window shows: WIDE's middle as wide as the window's picture,
    or the board's 320 */
 static void upload_picture(const console_picture *shown_picture)
 {
-	const int width = SIMPSONS_VIDEO_WIDTH + shown_picture->left + shown_picture->right;
-	const SDL_Rect place = { 0, 0, width, SIMPSONS_VIDEO_HEIGHT };
+	const int width = SCREEN_WIDTH + shown_picture->left + shown_picture->right;
+	const SDL_Rect place = { 0, 0, width, SCREEN_HEIGHT };
 	const int view = view_width();
 
 	SDL_UpdateTexture(texture, &place, shown_picture->pixels, shown_picture->stride * (int)sizeof(uint32_t));
@@ -992,8 +993,8 @@ static void show_frame(void)
 	draw_controls(&picture);    /* (OPTIONS > CONTROLS: the keys' and buttons' pictures) */
 	upload_picture(&picture);
 #else
-	memcpy(picture_pixels, game_frame()->pixels, sizeof(picture_pixels));
-	SDL_UpdateTexture(texture, NULL, picture_pixels, SIMPSONS_VIDEO_WIDTH * (int)sizeof(uint32_t));
+	memcpy(picture_pixels, game_picture()->pixels, sizeof(picture_pixels));
+	SDL_UpdateTexture(texture, NULL, picture_pixels, SCREEN_WIDTH * (int)sizeof(uint32_t));
 #endif
 	present();
 }
@@ -1303,13 +1304,13 @@ static void controller_removed(SDL_JoystickID which)
 /* ---- the end ---- */
 
 #ifndef SIMPSONS_CONSOLE
-static void save_eeprom(void);
+static void save_cabinet(void);
 #endif
 
 static void quit(void)
 {
 #ifndef SIMPSONS_CONSOLE
-	save_eeprom();
+	save_cabinet();
 #endif
 	if (hashes)
 		fclose(hashes);
@@ -1380,6 +1381,24 @@ static void bind_button(SDL_JoystickID which, SDL_GameControllerButton pressed)
 }
 #endif
 
+#if defined(SIMPSONS_CONSOLE) && !defined(SIMPSONS_HANDHELD)
+/* A file dropped on the window: the player's Japanese set (simpsons2pj), for OPTIONS > VERSION, from now on */
+static void japan_dropped(const char *file)
+{
+	char *saves = saves_folder();
+	const char *failed = game_has_japan() ? NULL : first_run_japan_dropped(file, saves ? saves : "");
+
+	if (failed)
+	{
+		fprintf(stderr, "The Japanese version: %s: %s\n", file, failed);
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, TITLE, "OPTIONS > VERSION: JAPAN takes MAME's simpsons2pj set "
+			"(The Simpsons, 2 Players Japan): simpsons2pj.zip or .7z. This file is not it.", window);
+	}
+	console_set_japan_there(game_has_japan());
+	SDL_free(saves);
+}
+#endif
+
 static void read_events(void)
 {
 	SDL_Event event;
@@ -1396,6 +1415,12 @@ static void read_events(void)
 			case SDL_QUIT:
 				quit();
 				return;
+#if defined(SIMPSONS_CONSOLE) && !defined(SIMPSONS_HANDHELD)
+			case SDL_DROPFILE:
+				japan_dropped(event.drop.file);
+				SDL_free(event.drop.file);
+				break;
+#endif
 #if defined(__ANDROID__) && defined(SIMPSONS_CONSOLE)
 			case SDL_APP_WILLENTERBACKGROUND:
 				if (console_can_pause())
@@ -1494,7 +1519,7 @@ static void read_events(void)
 	}
 }
 
-/* Each player's stick and buttons as controls.c binds them (simpsons/machine.h's bits, set when pressed): his keys,
+/* Each player's stick and buttons as controls.c binds them (game/controls.h's bits, set when pressed): his keys,
    his game controller's buttons and its left stick. For the menus and the pause ('menus') with OPTIONS > MENU BUTTONS
    on A B (the console's; the players' issue 46), his game controller's A is ATTACK, the menus' ACCEPT, and its B is
    JUMP, their BACK, whatever its buttons for ATTACK and JUMP are in the game; his keys as CONTROLS binds them */
@@ -1509,20 +1534,20 @@ static uint8_t player_pressed(int player, bool menus)
 	uint8_t pressed = 0;
 
 	(void)menus;
-	pressed |= controls_holds(player, pad, CONTROL_LEFT) || stick(pad, SDL_CONTROLLER_AXIS_LEFTX, -1) ? SIMPSONS_LEFT : 0;
-	pressed |= controls_holds(player, pad, CONTROL_RIGHT) || stick(pad, SDL_CONTROLLER_AXIS_LEFTX, 1) ? SIMPSONS_RIGHT : 0;
-	pressed |= controls_holds(player, pad, CONTROL_UP) || stick(pad, SDL_CONTROLLER_AXIS_LEFTY, -1) ? SIMPSONS_UP : 0;
-	pressed |= controls_holds(player, pad, CONTROL_DOWN) || stick(pad, SDL_CONTROLLER_AXIS_LEFTY, 1) ? SIMPSONS_DOWN : 0;
+	pressed |= controls_holds(player, pad, BINDING_LEFT) || stick(pad, SDL_CONTROLLER_AXIS_LEFTX, -1) ? CONTROL_LEFT : 0;
+	pressed |= controls_holds(player, pad, BINDING_RIGHT) || stick(pad, SDL_CONTROLLER_AXIS_LEFTX, 1) ? CONTROL_RIGHT : 0;
+	pressed |= controls_holds(player, pad, BINDING_UP) || stick(pad, SDL_CONTROLLER_AXIS_LEFTY, -1) ? CONTROL_UP : 0;
+	pressed |= controls_holds(player, pad, BINDING_DOWN) || stick(pad, SDL_CONTROLLER_AXIS_LEFTY, 1) ? CONTROL_DOWN : 0;
 	if (menu_buttons)
 	{
-		pressed |= controls_holds(player, NULL, CONTROL_ATTACK)
-			|| SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A) ? SIMPSONS_ATTACK : 0;
-		pressed |= controls_holds(player, NULL, CONTROL_JUMP)
-			|| SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B) ? SIMPSONS_JUMP : 0;
+		pressed |= controls_holds(player, NULL, BINDING_ATTACK)
+			|| SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A) ? CONTROL_ATTACK : 0;
+		pressed |= controls_holds(player, NULL, BINDING_JUMP)
+			|| SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B) ? CONTROL_JUMP : 0;
 		return pressed;
 	}
-	pressed |= controls_holds(player, pad, CONTROL_ATTACK) ? SIMPSONS_ATTACK : 0;
-	pressed |= controls_holds(player, pad, CONTROL_JUMP) ? SIMPSONS_JUMP : 0;
+	pressed |= controls_holds(player, pad, BINDING_ATTACK) ? CONTROL_ATTACK : 0;
+	pressed |= controls_holds(player, pad, BINDING_JUMP) ? CONTROL_JUMP : 0;
 	return pressed;
 }
 
@@ -1663,9 +1688,9 @@ static const char *load_actions(const char *path)
    pauses) leaves the frame's next actions to the pause */
 static void scripted_actions(uint8_t players[PLAYERS], uint8_t *starts)
 {
-	static const uint8_t controls[ACTIONS] = { SIMPSONS_UP, SIMPSONS_DOWN, SIMPSONS_LEFT, SIMPSONS_RIGHT,
-		SIMPSONS_ATTACK, SIMPSONS_JUMP, 0 };
-	const uint64_t frame = frames_before + simpsons_board.frame;
+	static const uint8_t controls[ACTIONS] = { CONTROL_UP, CONTROL_DOWN, CONTROL_LEFT, CONTROL_RIGHT,
+		CONTROL_ATTACK, CONTROL_JUMP, 0 };
+	const uint64_t frame = frames_before + game_frame_number();
 
 #ifdef SIMPSONS_PAD_CHECK
 	pads_frame();
@@ -1687,7 +1712,7 @@ static void scripted_actions(uint8_t players[PLAYERS], uint8_t *starts)
 #endif
 		if (kind == KIND_PAUSE)
 		{
-			if (console_can_pause())
+			if (console_can_pause() || console_lan_playing())    /* (MULTIPLAYER's game is left) */
 			{
 				pause_requested = true;
 				return;
@@ -1754,7 +1779,7 @@ static void device_controls(int player, uint8_t *pressed, bool *start)
 	if (controllers[player] && is_remote(controllers[player]))
 	{
 		if (SDL_GameControllerGetButton(controllers[player], SDL_CONTROLLER_BUTTON_BACK))
-			*pressed |= SIMPSONS_JUMP;
+			*pressed |= CONTROL_JUMP;
 		if (SDL_GameControllerGetButton(controllers[player], SDL_CONTROLLER_BUTTON_A) && console_can_pause()
 			&& !console_start_pauses(player))
 			*start = true;
@@ -1777,7 +1802,7 @@ static void read_players(uint8_t players[PLAYERS], uint8_t *starts, bool menus)
 	*starts = 0;
 	for (int player = 0; player < PLAYERS; player++)
 	{
-		bool start = !unread && controls_holds(player, controllers[player], CONTROL_START);
+		bool start = !unread && controls_holds(player, controllers[player], BINDING_START);
 		uint8_t pressed = waiting || unread ? 0 : player_pressed(player, menus);
 
 #if defined(SIMPSONS_TOUCH) || defined(__ANDROID__)
@@ -1807,7 +1832,7 @@ static void read_controls(void)
 		controls_defaults(console_controls_player());
 	if (from_script)
 		for (int player = 0; player < PLAYERS; player++)
-			players[player] = (uint8_t)~simpsons_board.players[player];    /* (the script's, on the board) */
+			players[player] = (uint8_t)~script_controls->players[player];
 	else
 		read_players(players, &starts, menus);
 	if (menus != menus_before && !from_script && console_settings.menu_buttons_ab)
@@ -1833,6 +1858,27 @@ static void read_controls(void)
 static void show_frame(void);
 static void wait_for_frame(void);
 
+
+/* The frame that has not come, waited for a frame's time at most and run as it comes (a datagram a millisecond late
+   cost a whole frame, on every device: the players' issue 28): the pace goes on from then, so this device is that
+   much behind the others' and the next datagram as late is in time */
+static bool lan_frame_came(void)
+{
+	const uint64_t since = SDL_GetPerformanceCounter();
+	const uint64_t period = SDL_GetPerformanceFrequency() * FRAME_RATE_DENOMINATOR / FRAME_RATE_NUMERATOR;
+
+	while (SDL_GetPerformanceCounter() - since < period)
+	{
+		if (console_lan_poll())
+		{
+			next_frame = SDL_GetPerformanceCounter();
+			return true;
+		}
+		SDL_Delay(1);
+	}
+	return false;
+}
+
 static void lan_controls(void)
 {
 	uint8_t players[PLAYERS], starts = 0;
@@ -1842,6 +1888,8 @@ static void lan_controls(void)
 	actions_pressed = 0;
 	while (!console_lan_frame(players[0], (starts & 1u) != 0))
 	{
+		if (lan_frame_came())
+			continue;
 		read_events();
 		actions_pressed = 0;
 		if (pause_requested)
@@ -1927,10 +1975,10 @@ static uint32_t players_pressed(uint8_t held[PLAYERS])
 	{
 		const uint8_t fresh = (uint8_t)(players[player] & ~held[player]);
 
-		pressed |= (fresh & SIMPSONS_UP) ? ACTION_BIT(ACTION_UP) : 0u;
-		pressed |= (fresh & SIMPSONS_DOWN) ? ACTION_BIT(ACTION_DOWN) : 0u;
-		pressed |= (fresh & SIMPSONS_ATTACK) ? ACTION_BIT(ACTION_ACCEPT) : 0u;
-		pressed |= (fresh & SIMPSONS_JUMP) ? PAUSE_BACK : 0u;
+		pressed |= (fresh & CONTROL_UP) ? ACTION_BIT(ACTION_UP) : 0u;
+		pressed |= (fresh & CONTROL_DOWN) ? ACTION_BIT(ACTION_DOWN) : 0u;
+		pressed |= (fresh & CONTROL_ATTACK) ? ACTION_BIT(ACTION_ACCEPT) : 0u;
+		pressed |= (fresh & CONTROL_JUMP) ? PAUSE_BACK : 0u;
 		held[player] = players[player];
 	}
 	return pressed | (starts ? PAUSE_BACK : 0u);
@@ -1939,15 +1987,16 @@ static uint32_t players_pressed(uint8_t held[PLAYERS])
 static void wait_for_frame(void);
 static void fail(const char *message);
 
-/* ---- The Simpsons' save state (game/state.h): the pause's SAVE STATE and LOAD STATE, one state in simpsons.state;
-   a check's --state-save and --state-load at a frame's end, where the pause is ---- */
+/* ---- The Simpsons' save state (game/state.h): the pause's SAVE STATE and LOAD STATE, one state of each version, in
+   simpsons.state and simpsons-japan.state; a check's --state-save and --state-load at a frame's end, where the pause is ---- */
 
 static char state_path[1100];         /* simpsons.state in the folder of what the game keeps, or --state's */
+static char japan_state_path[1100];   /* simpsons-japan.state there, or --state's too */
 static uint64_t state_save_at;        /* --state-save FRAME: the state saved at that frame's end */
 static bool state_load_pending;       /* --state-load: the state loaded at the end of the first frame it can be */
 
 /* The port's part of a save state: the console's, the picture shown at its frame (the pause's after a load), and a
-   script's place (a check's: the script goes on from the state's frame as it went on from it) */
+   script's controls as it left them (a check's: the script goes on from the state's frame) */
 static void port_state(simpsons_state *state)
 {
 	console_state_part(state);
@@ -1955,26 +2004,32 @@ static void port_state(simpsons_state *state)
 	simpsons_state_bytes(state, &picture.left, sizeof(picture.left));
 	simpsons_state_bytes(state, &picture.right, sizeof(picture.right));
 	simpsons_state_bytes(state, picture_pixels, sizeof(picture_pixels));
-	simpsons_script_state(script, state);
+	simpsons_state_bytes(state, &script_players, sizeof(script_players));
 }
 
-/* The game's state into state_path, or back from it (then the sound queued before it is dropped, and the pace starts
+/* The state's file of the version played */
+static const char *state_file(void)
+{
+	return console_japan() ? japan_state_path : state_path;
+}
+
+/* The game's state into its file, or back from it (then the sound queued before it is dropped, and the pace starts
    again); what it came to, in the log too */
 static simpsons_state_result save_or_load_state(bool loading)
 {
-	const uint64_t frame = simpsons_board.frame;
-	const simpsons_state_result result = loading ? game_state_load(state_path, port_state)
-		: game_state_save(state_path, port_state);
+	const uint64_t frame = game_frame_number();
+	const simpsons_state_result result = loading ? game_state_load(state_file(), port_state)
+		: game_state_save(state_file(), port_state);
 
 	if (result != SIMPSONS_STATE_DONE)
 		fprintf(stderr, "State: %s %s at frame %" PRIu64 ": %s\n", loading ? "not loaded from" : "not saved in",
-			state_path, frame, simpsons_state_problem(result));
+			state_file(), frame, simpsons_state_problem(result));
 	else if (!loading)
-		fprintf(stderr, "State: saved in %s at frame %" PRIu64 "\n", state_path, frame);
+		fprintf(stderr, "State: saved in %s at frame %" PRIu64 "\n", state_file(), frame);
 	else
 	{
-		fprintf(stderr, "State: loaded from %s at frame %" PRIu64 ": the game at its frame %" PRIu64 "\n", state_path,
-			frame, simpsons_board.frame);
+		fprintf(stderr, "State: loaded from %s at frame %" PRIu64 ": the game at its frame %" PRIu64 "\n", state_file(),
+			frame, game_frame_number());
 		if (audio)
 			SDL_ClearQueuedAudio(audio);
 		next_frame = 0;
@@ -1985,7 +2040,7 @@ static simpsons_state_result save_or_load_state(bool loading)
 /* --state-save and --state-load, at the frame's end */
 static void scripted_states(void)
 {
-	if (state_save_at && simpsons_board.frame == state_save_at)
+	if (state_save_at && game_frame_number() == state_save_at)
 	{
 		state_save_at = 0;
 		if (save_or_load_state(false) != SIMPSONS_STATE_DONE)
@@ -2008,15 +2063,15 @@ static void scripted_states(void)
    after it */
 static void run_pause(void)
 {
-	static uint32_t frozen_pixels[SIMPSONS_VIDEO_MAX_WIDTH * SIMPSONS_VIDEO_HEIGHT];
-	static uint32_t shown_pixels[SIMPSONS_VIDEO_MAX_WIDTH * SIMPSONS_VIDEO_HEIGHT];
-	console_picture shown = { shown_pixels, SIMPSONS_VIDEO_MAX_WIDTH, picture.left, picture.right };    /* (WIDE's
+	static uint32_t frozen_pixels[VIEW_MAX_WIDTH * SCREEN_HEIGHT];
+	static uint32_t shown_pixels[VIEW_MAX_WIDTH * SCREEN_HEIGHT];
+	console_picture shown = { shown_pixels, VIEW_MAX_WIDTH, picture.left, picture.right };    /* (WIDE's
 		whole frame, as the game stopped on it) */
 	int choice = CONSOLE_PAUSE_CONTINUE, dumps = 0;
 	uint8_t players[PLAYERS], starts, held[PLAYERS];
 	const char *message = NULL;
 
-	pause_frame = simpsons_board.frame;
+	pause_frame = game_frame_number();
 	pause_requested = false;
 	if (audio)
 		SDL_PauseAudioDevice(audio, 1);
@@ -2038,7 +2093,7 @@ static void run_pause(void)
 			char name[64];
 
 			memcpy(picture_pixels, shown_pixels, sizeof(picture_pixels));
-			snprintf(name, sizeof(name), "pause_%" PRIu64 "_%d", simpsons_board.frame, ++dumps);
+			snprintf(name, sizeof(name), "pause_%" PRIu64 "_%d", game_frame_number(), ++dumps);
 			write_picture(name);
 			memcpy(picture_pixels, frozen_pixels, sizeof(picture_pixels));
 		}
@@ -2120,20 +2175,20 @@ static void read_controls(void)
 		if (player == 0)
 			pressed |= touch_controls();    /* (the touch screen's: player 1's) */
 #endif
-		pressed |= controls_holds(player, pad, CONTROL_START) ? SIMPSONS_START : 0;
-		simpsons_board.players[player] = (uint8_t)~pressed;
+		pressed |= controls_holds(player, pad, BINDING_START) ? CONTROL_START : 0;
+		game_controls.players[player] = (uint8_t)~pressed;
 		if (keys[SDL_SCANCODE_5 + player] || button(pad, SDL_CONTROLLER_BUTTON_BACK))
-			coins &= (uint8_t)~(SIMPSONS_COIN1 << player);
+			coins &= (uint8_t)~(CONTROL_COIN_1 << player);
 #ifdef SIMPSONS_TOUCH
 		if (player == 0 && touch_start())
-			coins &= (uint8_t)~SIMPSONS_COIN1;    /* (The Simpsons Arcade Game's touch screen: COIN) */
+			coins &= (uint8_t)~CONTROL_COIN_1;    /* (The Simpsons Arcade Game's touch screen: COIN) */
 #endif
 	}
-	simpsons_board.coins = coins;
+	game_controls.coins = coins;
 	if (keys[SDL_SCANCODE_F2] || service_held)
-		simpsons_board.test &= (uint8_t)~SIMPSONS_TEST_SERVICE;
+		game_controls.test &= (uint8_t)~CONTROL_TEST;
 	else
-		simpsons_board.test |= SIMPSONS_TEST_SERVICE;
+		game_controls.test |= CONTROL_TEST;
 #ifndef SIMPSONS_HANDHELD
 	/* (Escape's quit for a game controller, which has no key for it: its Back and Start held together two seconds; a
 	   controller in Big Picture has no keyboard in reach. A device leaves the game its own way: HOME, MENU) */
@@ -2143,54 +2198,57 @@ static void read_controls(void)
 #endif
 }
 
-/* ---- The Simpsons Arcade Game's EEPROM, kept: simpsons.nv in the folder of what the game keeps, read as the game starts,
-   written when the game has changed it (the board says so: simpsons_eeprom_written), at the end of that frame ---- */
+/* ---- The Simpsons Arcade Game's settings (the test mode's), kept: simpsons-arcade.ini in the folder of what the game keeps, read as the
+   game starts, written at the end of a frame that has changed them. The text is the game's own (game/settings.h). Up to 1.0.6 they were the
+   EEPROM's 128 bytes, simpsons.nv: taken from there where there is no text yet. The high scores are not kept, as the cabinet's ---- */
 
-static char eeprom_path[1100];
-static const char *eeprom_option;     /* --eeprom FILE: the EEPROM kept there, a scripted run's too (a check's) */
-static bool eeprom_changed;
+static char cabinet_path[1100];
+static const char *cabinet_option;    /* --cabinet FILE: the settings kept there, a scripted run's too (a check's) */
+static struct settings cabinet_kept;
 
-static void eeprom_written(void)
+static void load_cabinet(const char *old_eeprom)
 {
-	eeprom_changed = true;
-}
+	char text[SETTINGS_TEXT_SIZE + 1];
+	uint8_t eeprom[GAME_ASSETS_EEPROM_SIZE];
+	FILE *input = fopen(cabinet_path, "r");
+	const char *problem;
 
-static void load_eeprom(void)
-{
-	uint8_t data[SIMPSONS_EEPROM_SIZE];
-	FILE *input = fopen(eeprom_path, "rb");
-	size_t got;
-
-	if (!input)
+	if (input)
 	{
-		fprintf(stderr, "EEPROM: the factory's (no %s)\n", eeprom_path);
-		return;
+		text[fread(text, 1, SETTINGS_TEXT_SIZE, input)] = '\0';
+		problem = settings_from_text(text, &game_settings, NULL, false);
+		fprintf(stderr, "Settings: %s%s%s\n", cabinet_path, problem ? ", but for " : "", problem ? problem : "");
+		fclose(input);
 	}
-	got = fread(data, 1, sizeof(data), input);
-	if (got == sizeof(data) && fgetc(input) == EOF)
+	else if ((input = fopen(old_eeprom, "rb")) != NULL)
 	{
-		memcpy(simpsons_board.eeprom.data, data, sizeof(data));
-		fprintf(stderr, "EEPROM: %s\n", eeprom_path);
+		const bool whole = fread(eeprom, 1, sizeof(eeprom), input) == sizeof(eeprom) && fgetc(input) == EOF;
+
+		fclose(input);
+		memset(&cabinet_kept, 0, sizeof(cabinet_kept));    /* (written as text at the first frame's end) */
+		fprintf(stderr, "Settings: %s%s\n", old_eeprom, whole && game_assets_settings_of_eeprom(eeprom, &game_settings) ? ""
+			: " cannot be read, the factory's taken");
+		return;
 	}
 	else
-		fprintf(stderr, "EEPROM: %s is not 128 bytes, the factory's taken\n", eeprom_path);
-	fclose(input);
+		fprintf(stderr, "Settings: the factory's (no %s)\n", cabinet_path);
+	cabinet_kept = game_settings;
 }
 
-static void save_eeprom(void)
+static void save_cabinet(void)
 {
+	char text[SETTINGS_TEXT_SIZE];
 	FILE *output;
+	size_t size;
 
-	if (!eeprom_changed || !eeprom_path[0])
+	if (!cabinet_path[0] || memcmp(&cabinet_kept, &game_settings, sizeof(cabinet_kept)) == 0)
 		return;
-	eeprom_changed = false;
-	if ((output = fopen(eeprom_path, "wb")) == NULL)
-	{
-		fprintf(stderr, "EEPROM: %s cannot be written\n", eeprom_path);
-		return;
-	}
-	fwrite(simpsons_board.eeprom.data, 1, SIMPSONS_EEPROM_SIZE, output);
-	fclose(output);
+	cabinet_kept = game_settings;
+	size = settings_to_text(text, sizeof(text));
+	if ((output = fopen(cabinet_path, "w")) == NULL || fwrite(text, 1, size, output) != size)
+		fprintf(stderr, "Settings: %s cannot be written\n", cabinet_path);
+	if (output)
+		fclose(output);
 }
 #endif
 
@@ -2225,6 +2283,7 @@ static void save_settings(void)
 		"; vsync: 1 each frame shown at the screen's refresh, 0 not\nvsync=%d\n"
 		"; volume: 0 to 10, 5 the game's own\nvolume=%d\n"
 		"; fps: 1 the frames a second at the picture's top right, 0 not\nfps=%d\n"
+		"; version: world or japan (the Japanese set's rules, with simpsons2pj.zip's data)\nversion=%s\n"
 		"; difficulty: easy, normal, difficult or very difficult (the cabinet's)\ndifficulty=%s\n"
 		"; lives: the lives a player starts ARCADE with, 1 to 7\nlives=%d\n"
 		"; continues: ARCADE's continues, 0 to 9 or unlimited\ncontinues=%s\n"
@@ -2236,14 +2295,16 @@ static void save_settings(void)
 		"konami_code=%d\n"
 		"; menu_buttons: controls (the menus and the pause take the game's ATTACK and JUMP) or ab (a game\n"
 		"; controller's A accepts and its B goes back there, whatever ATTACK and JUMP are bound to)\n"
-		"menu_buttons=%s\n",
+		"menu_buttons=%s\n"
+		"; vibration: 1 the game controllers vibrate with the blows and the screen's shakes, 0 not\nvibration=%d\n",
 		settings->window_scale, settings->full_screen && !launcher_full_screen, console_pixel_names[settings->pixels],
 		settings->integer_scale,
 		console_wide_names[settings->wide], settings->vsync, settings->volume, settings->fps,
+		settings->japan ? "japan" : "world",
 		console_difficulty_names[settings->game_difficulty], settings->game_lives, continues, settings->demo_sound,
 		settings->upside_down ? "upside down" : "normal",
 		settings->bart_shirt ? "orange" : "arcade", settings->konami_code,
-		settings->menu_buttons_ab ? "ab" : "controls");
+		settings->menu_buttons_ab ? "ab" : "controls", settings->vibration);
 	fprintf(output, "; lan_free_play: 1 MULTIPLAYER > CREDITS FREE PLAY (the games this device hosts: a START a continue\n"
 		"; as long as one likes), 0 ON (OPTIONS' continues)\nlan_free_play=%d\n", settings->lan_free_play);
 	if (settings->name[0])
@@ -2315,6 +2376,10 @@ static void load_settings(void)
 			settings->konami_code = number != 0;    /* (the menu's KONAMI CODE line) */
 		else if (strncmp(line, "menu_buttons=", 13) == 0)
 			settings->menu_buttons_ab = strncmp(line + 13, "ab", 2) == 0;    /* (OPTIONS > MENU BUTTONS) */
+		else if (sscanf(line, "vibration=%d", &number) == 1)
+			settings->vibration = number != 0;    /* (OPTIONS > VIBRATION) */
+		else if (strncmp(line, "version=", 8) == 0)
+			settings->japan = strcmp(line + 8, "japan") == 0;    /* (OPTIONS > VERSION) */
 		else if (strncmp(line, "difficulty=", 11) == 0)
 		{
 			for (int kind = 0; kind < CONSOLE_DIFFICULTIES; kind++)
@@ -2363,7 +2428,7 @@ static void apply_settings(void)
 {
 	static int applied_scale = -1, applied_full = -1, applied_wide = -1;
 
-	game_set_stereo(console_settings.stereo);    /* (OPTIONS > SOUND) */
+	native_sound_set_wide(console_settings.stereo);    /* (OPTIONS > SOUND) */
 	apply_vsync();
 #ifdef SIMPSONS_TOUCH_CHECK
 	if (check_screen_width > 0)
@@ -2383,7 +2448,7 @@ static void apply_settings(void)
 	SDL_SetWindowFullscreen(window, console_settings.full_screen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 	if (!console_settings.full_screen)
 		SDL_SetWindowSize(window, view_width() * console_settings.window_scale,
-			SIMPSONS_VIDEO_HEIGHT * console_settings.window_scale);
+			SCREEN_HEIGHT * console_settings.window_scale);
 #ifndef SIMPSONS_HANDHELD
 	{
 		int width = 0, height = 0;    /* (the log: what the settings made of the window, full screen or its size) */
@@ -2438,6 +2503,15 @@ static void wait_for_frame(void)
 	{
 		const uint64_t left_ms = (next_frame - now) * 1000 / frequency;
 
+#ifdef SIMPSONS_CONSOLE
+		if (console_lan_playing())
+		{
+			console_lan_poll();    /* (the other devices' controls passed on as they come, lan_poll) */
+			if (left_ms > 1)
+				SDL_Delay(1);
+			continue;
+		}
+#endif
 		if (left_ms > 1)
 			SDL_Delay((Uint32)(left_ms - 1));
 	}
@@ -2457,11 +2531,11 @@ static void put_le32(uint8_t *at, uint32_t value)
 static void write_picture(const char *name)
 {
 #ifdef SIMPSONS_CONSOLE
-	const int width = SIMPSONS_VIDEO_WIDTH + picture.left + picture.right, stride = picture.stride;    /* (WIDE's) */
+	const int width = SCREEN_WIDTH + picture.left + picture.right, stride = picture.stride;    /* (WIDE's) */
 #else
-	const int width = SIMPSONS_VIDEO_WIDTH, stride = SIMPSONS_VIDEO_WIDTH;
+	const int width = SCREEN_WIDTH, stride = SCREEN_WIDTH;
 #endif
-	const int height = SIMPSONS_VIDEO_HEIGHT;
+	const int height = SCREEN_HEIGHT;
 	const uint32_t row_bytes = ((uint32_t)width * 3u + 3u) & ~3u, size = 54u + row_bytes * (uint32_t)height;
 	uint8_t header[54] = { 'B', 'M' };
 	char path[1200];
@@ -2556,13 +2630,55 @@ static void slow_frame(bool drawn, uint64_t number)
 	slow.frames = slow.drawn = slow.shown = slow.sound_empty = 0;
 }
 
+#ifdef SIMPSONS_CONSOLE
+/* OPTIONS > VIBRATION: each player's game controller as the frame just done makes him feel it (console/rumble.c). A
+   stronger one cuts a weaker short, a weaker one waits for it to end; one without motors does nothing */
+static void rumble_frame(void)
+{
+	static uint64_t until[PLAYERS];    /* (in frames) */
+	static uint32_t strength[PLAYERS];
+	const console_rumble *felt[CONSOLE_PLAYERS];
+	const uint64_t now = frames_before + game_frame_number();
+
+	console_rumble_frame(felt);
+	for (int player = 0; player < PLAYERS; player++)
+	{
+		const uint32_t wanted = felt[player] ? (uint32_t)felt[player]->low + felt[player]->high : 0u;
+
+		if (!felt[player] || (!controllers[player] && !rumble_log) || (until[player] > now && wanted < strength[player]))
+			continue;
+		if (controllers[player])
+			SDL_GameControllerRumble(controllers[player], felt[player]->low, felt[player]->high,
+				felt[player]->milliseconds);
+		until[player] = now + (uint64_t)felt[player]->milliseconds * FRAME_RATE_NUMERATOR
+			/ (FRAME_RATE_DENOMINATOR * 1000u);
+		strength[player] = wanted;
+		if (rumble_log)
+			printf("frame %" PRIu64 ": player %d's vibration %04X %04X, %d ms\n", now, player + 1,
+				(unsigned)felt[player]->low, (unsigned)felt[player]->high, felt[player]->milliseconds);
+	}
+}
+#endif
+
 #define HURRIED_SHOWN       16    /* (the console's hurried frames: one drawn and shown in these, the window kept
                                      alive) */
 static bool frame_drawn = true;    /* (whether the frame done was drawn: game_set_draw) */
 
+/* The picture as the video drew it (--video-hashes): FNV-1a over its pixels' red, green and blue, row by row */
+static uint64_t drawn_hash(void)
+{
+	const struct view_picture drawn = view_picture();
+	uint64_t hash = 0xCBF29CE484222325u;
+
+	for (int index = 0; index < drawn.width * SCREEN_HEIGHT; index++)
+		for (int shift = 16; shift >= 0; shift -= 8)
+			hash = (hash ^ ((drawn.pixels[index] >> shift) & 0xFFu)) * 0x100000001B3u;
+	return hash;
+}
+
 static void on_frame_done(void)
 {
-	const uint64_t number = frames_before + simpsons_board.frame;
+	const uint64_t number = frames_before + game_frame_number();
 #ifdef SIMPSONS_CONSOLE
 	const bool hurried = console_hurried();    /* (the Konami game's black before its stage: as fast as it can) */
 #else
@@ -2579,12 +2695,12 @@ static void on_frame_done(void)
 #ifdef SIMPSONS_CONSOLE
 	if (lan_given && lan_hashes)
 	{
-		fprintf(lan_hashes, "%" PRIu32 " %016" PRIx64 "\n", console_lan_frame_number(), simpsons_state_hash());
+		fprintf(lan_hashes, "%" PRIu32 " %016" PRIx64 "\n", console_lan_frame_number(), play_state_hash());
 		fflush(lan_hashes);
 	}
 	lan_given = false;
 	if (script)
-		simpsons_script_apply(script, simpsons_board.frame);
+		simpsons_script_apply(script, game_frame_number(), script_controls, game_set);
 	if (console_lan_playing())
 	{
 		lan_controls();    /* (MULTIPLAYER's game: every device's controls, from the network) */
@@ -2592,6 +2708,7 @@ static void on_frame_done(void)
 	}
 	else
 		read_controls();    /* (a script's controls are the players': the console puts them on their slots) */
+	rumble_frame();
 	console_wide_frame();    /* (WIDE: from the next frame drawn) */
 	console_scores_frame();    /* (the high scores kept: into the game after the boot, a new one written) */
 	if (wide_check)
@@ -2605,19 +2722,18 @@ static void on_frame_done(void)
 	}
 #else
 	if (script)
-		simpsons_script_apply(script, simpsons_board.frame);
+		simpsons_script_apply(script, game_frame_number(), &game_controls, game_set);
 	else
 		read_controls();
 #endif
 	game_end_frame();
 	queue_sound();
 	if (hashes)
-		fprintf(hashes, "%" PRIu64 " %016" PRIx64 "\n", number, simpsons_state_hash());
+		fprintf(hashes, "%" PRIu64 " %016" PRIx64 "\n", number, play_state_hash());
 	if (video_hashes)
-		fprintf(video_hashes, "%" PRIu64 " %016" PRIx64 "\n", number, simpsons_video_hash(game_frame()));
+		fprintf(video_hashes, "%" PRIu64 " %016" PRIx64 "\n", number, drawn_hash());
 	if (sound_hashes)
-		fprintf(sound_hashes, "%" PRIu64 " %016" PRIx64 " %016" PRIx64 "\n", number, game_sound_samples_hash(),
-			game_sound_state_hash());
+		fprintf(sound_hashes, "%" PRIu64 " %016" PRIx64 "\n", number, game_sound_samples_hash());
 	if (hurried)
 		next_frame = SDL_GetPerformanceCounter();    /* (no pace to be behind: with VSYNC a hurried picture, BOSS RUSH's
 		                                                card, was left out as late, frame_behind, all but the first if
@@ -2643,13 +2759,14 @@ static void on_frame_done(void)
 	}
 	if (console_quit_requested())
 		quit();
-	if (console_lan_reset_wanted())
+	if (console_reset_wanted())
 	{
-		frames_before += simpsons_board.frame;    /* (a LAN game's start: the program left, the board reset: main's) */
-		longjmp(lan_restart_point, 1);
+		frames_before += game_frame_number();    /* (a LAN game's start, or OPTIONS > VERSION: the program left, the game
+		                                            reset: main's) */
+		longjmp(restart_point, 1);
 	}
 #else
-	save_eeprom();
+	save_cabinet();
 #endif
 	late_skip = false;
 	if (script && script_frames && number >= script_frames)
@@ -2788,6 +2905,7 @@ static bool exists(const char *path)
 #ifdef SIMPSONS_HANDHELD
 #define ROM_SET_FILE    "simpsons.zip"    /* (first_run.c's: the ROM set, or its folder rom with its files or .zip) */
 #define ROM_SET_FOLDER  "rom"
+#define JAPAN_SET_FILE  "simpsons2pj.zip" /* (the Japanese version's, OPTIONS > VERSION) */
 #define ROM_SET_PROBE   "072-g02.16c"     /* a file of the set by MAME's name: a folder of its files */
 
 #ifdef __SWITCH__
@@ -2960,12 +3078,12 @@ static bool device_assets(char *found, size_t size, char *problem, size_t proble
 		else
 		{
 			fprintf(stderr, "The assets out of the ROM set %s into %s\n", source, found);
-			if ((failed = game_load_rom_set(source)) != NULL || (failed = game_assets_pack_write(found)) != NULL
+			if ((failed = game_assets_rom_set_take(source, NULL)) != NULL || (failed = game_assets_pack_write(found)) != NULL
 				|| (failed = game_load(found)) != NULL)
 				snprintf(problem, problem_size, "The assets cannot be made of %s: %s", source, failed);
 			else
 			{
-				fprintf(stderr, "The assets pack written (version %08X)\n", (unsigned)game_assets_version());
+				fprintf(stderr, "The assets pack written\n");
 				ready = true;
 			}
 		}
@@ -2974,17 +3092,41 @@ static bool device_assets(char *found, size_t size, char *problem, size_t proble
 	return ready;
 }
 
+/* The player's Japanese set in the device's folder (simpsons2pj.zip, there or in its folder rom), for a pack made without it: taken, and
+   the pack written again with it where it can be (the one a package carries is not: the set is then read at each start) */
+static void find_japan(const char *pack)
+{
+	static const char *const names[] = { JAPAN_SET_FILE, ROM_SET_FOLDER "/" JAPAN_SET_FILE };
+	char *folder;
+	char source[1200];
+	const char *failed;
+
+	if (game_has_japan() || !game_assets_is_pack(pack))
+		return;
+	folder = device_folder();
+	for (size_t name = 0; name < sizeof(names) / sizeof(names[0]) && !game_has_japan(); name++)
+	{
+		snprintf(source, sizeof(source), "%s%s", folder ? folder : "", names[name]);
+		if (!exists(source))
+			continue;
+		if ((failed = game_assets_japan_take(source)) != NULL)
+			fprintf(stderr, "The Japanese version: %s: %s\n", source, failed);
+		else if ((failed = game_assets_pack_write(pack)) != NULL)
+			fprintf(stderr, "The Japanese version: %s, read at each start (%s: %s)\n", source, pack, failed);
+		else
+			fprintf(stderr, "The Japanese version: %s, in the assets pack from now on\n", source);
+	}
+	SDL_free(folder);
+}
+
 #ifdef __ANDROID__
 static const char no_pack_in_apk[] = "";    /* (load_apk_pack: the APK carries no pack, a release's base APK) */
 
 /* Android's pack, in the APK's assets (stored there by Simpsons APK, and by android.cmake in this computer's own):
-   no file, so read whole through SDL's files and loaded from its bytes into the memories game.c's game_load fills
-   (the programs' data as its pieces alone), as tmnt-port's. NULL, no_pack_in_apk, or what is wrong */
+   no file, so read whole through SDL's files and taken from its bytes, as tmnt-port's. NULL, no_pack_in_apk, or what is
+   wrong */
 static const char *load_apk_pack(void)
 {
-	static const game_assets_memory into[GAME_ASSETS_REGIONS] = {
-		[GAME_ASSETS_TILES] = { game_tiles, NULL }, [GAME_ASSETS_SPRITES] = { game_sprites, NULL },
-		[GAME_ASSETS_SAMPLES] = { game_samples, NULL }, [GAME_ASSETS_EEPROM] = { game_eeprom, NULL } };
 	SDL_RWops *packed = SDL_RWFromFile(GAME_ASSETS_PACK_FILE, "rb");
 	const Sint64 size = packed ? SDL_RWsize(packed) : -1;
 	uint8_t *bytes = size > 0 ? malloc((size_t)size) : NULL;
@@ -3003,10 +3145,9 @@ static const char *load_apk_pack(void)
 		got += now;
 	}
 	SDL_RWclose(packed);
-	problem = !bytes || got != (size_t)size ? "the assets pack cannot be read"
-		: game_assets_pack_load_bytes_into(bytes, got, into);
+	problem = !bytes || got != (size_t)size ? "the assets pack cannot be read" : game_assets_pack_take_bytes(bytes, got);
 	free(bytes);
-	return problem;
+	return problem ? problem : game_load(NULL);
 }
 
 #ifdef SIMPSONS_CONSOLE
@@ -3118,8 +3259,7 @@ static bool find_assets_folder(const char *base, char *path, size_t size)
 	for (int up = 0;; up++)
 	{
 		/* (the files every extraction writes now: an older, incomplete one is passed over) */
-		static const char *const k_needed[] = { "data/layout.txt", "data/structures.txt", "sound_data/layout.txt",
-			"eeprom.txt" };
+		static const char *const k_needed[] = { "set.txt", "settings.txt", "tiles/tiles.txt", "sound_data/instruments.txt" };
 		size_t length;
 		bool complete = true;
 
@@ -3202,6 +3342,24 @@ static bool find_assets(char *found, size_t size, const char **problem)
 	return ready;
 }
 
+/* The player's Japanese set (simpsons2pj), for a pack made without it: beside the game or in the folder of what it keeps
+   (first_run_japan) */
+static void find_japan(const char *pack)
+{
+	char *base, *saves;
+	char beside_app[1100];
+	bool in_app;
+
+	if (game_has_japan() || !game_assets_is_pack(pack))
+		return;
+	base = SDL_GetBasePath();
+	saves = saves_folder();
+	in_app = app_folder(base, beside_app, sizeof(beside_app)) != 0;
+	first_run_japan(base, in_app ? beside_app : NULL, saves, pack);
+	SDL_free(base);
+	SDL_free(saves);
+}
+
 /* --prepare: the pack made with no window, as the first run makes it (first_run_found: from the ROM set --game names,
    else simpsons.zip or the folder rom beside the game or in the folder of what it keeps), into the folder of what the
    game keeps, and loaded once to check it; for a launcher's setup step, which shows the lines "progress FRACTION TEXT"
@@ -3231,6 +3389,8 @@ static int prepare(void)
 			fprintf(stderr, "%s\n", problem);
 			ready = false;
 		}
+		else
+			find_japan(pack);
 	}
 	else if (!problem[0])
 	{
@@ -3314,6 +3474,9 @@ int main(int argc, char **argv)
 #endif
 	char message[1200];
 	int scale = WINDOW_SCALE;
+#ifndef SIMPSONS_CONSOLE
+	char old_eeprom[1100] = "";         /* (1.0.x's settings: load_cabinet) */
+#endif
 #ifdef SIMPSONS_CONSOLE
 	int wide_option = -1;              /* --wide */
 	bool stereo_option = false;        /* --stereo */
@@ -3321,7 +3484,7 @@ int main(int argc, char **argv)
 	bool arcade_start = false;         /* --arcade-start */
 	const char *scores_option = NULL;  /* --scores */
 	const char *state_option = NULL;   /* --state */
-	char scores_path[1100] = "";
+	char scores_path[1100] = "", japan_scores_path[1100] = "";
 #endif
 #ifdef __SWITCH__
 	char taken[300];
@@ -3348,6 +3511,8 @@ int main(int argc, char **argv)
 			sound_hashes = open_output(argv[++index]);
 		else if (strcmp(argv[index], "--service") == 0)
 			service = true;
+		else if (strcmp(argv[index], "--japan") == 0)
+			japan_option = true;
 		else if (strcmp(argv[index], "--slow") == 0 && index + 1 < argc)
 			slow_ms = atoi(argv[++index]);
 		else if (strcmp(argv[index], "--no-vsync") == 0)
@@ -3397,6 +3562,8 @@ int main(int argc, char **argv)
 			if (wide_option < 0)
 				fail("WIDE is one of off, 16:10, 16:9, 20:9, auto (or 0-4).");
 		}
+		else if (strcmp(argv[index], "--rumble-log") == 0)
+			rumble_log = true;
 		else if (strcmp(argv[index], "--wide-check") == 0)
 			wide_check = true;
 		else if (strcmp(argv[index], "--arcade-start") == 0)
@@ -3423,8 +3590,8 @@ int main(int argc, char **argv)
 		else if (strcmp(argv[index], "--state-load") == 0)
 			state_load_pending = true;
 #else
-		else if (strcmp(argv[index], "--eeprom") == 0 && index + 1 < argc)
-			eeprom_option = argv[++index];
+		else if (strcmp(argv[index], "--cabinet") == 0 && index + 1 < argc)
+			cabinet_option = argv[++index];
 #endif
 #ifdef SIMPSONS_TOUCH_CHECK
 		else if (strcmp(argv[index], "--screen") == 0 && index + 1 < argc)
@@ -3498,7 +3665,7 @@ int main(int argc, char **argv)
 	unseen = unseen && check_screen_width <= 0;    /* (--screen: the screens presented are written, check_screen_dump) */
 #endif
 	{
-		/* (the folder of what the game keeps: its settings, each player's controls, the arcade's EEPROM. A scripted
+		/* (the folder of what the game keeps: its settings, each player's controls, the arcade's settings. A scripted
 		   run takes the defaults and the factory's, and writes none of them) */
 		char *saves = saves_folder();
 		char controls_path[1100];
@@ -3518,7 +3685,9 @@ int main(int argc, char **argv)
 			}
 #endif
 			snprintf(scores_path, sizeof(scores_path), "%s" SCORES_FILE, saves ? saves : "");
+			snprintf(japan_scores_path, sizeof(japan_scores_path), "%s" JAPAN_SCORES_FILE, saves ? saves : "");
 			snprintf(state_path, sizeof(state_path), "%s" STATE_FILE, saves ? saves : "");
+			snprintf(japan_state_path, sizeof(japan_state_path), "%s" JAPAN_STATE_FILE, saves ? saves : "");
 		}
 		else if (settings_option)
 		{
@@ -3528,7 +3697,10 @@ int main(int argc, char **argv)
 		if (scores_option)
 			snprintf(scores_path, sizeof(scores_path), "%s", scores_option);    /* (--scores: a check's) */
 		if (state_option)
-			snprintf(state_path, sizeof(state_path), "%s", state_option);    /* (--state: a check's) */
+		{
+			snprintf(state_path, sizeof(state_path), "%s", state_option);    /* (--state: a check's, either version's) */
+			snprintf(japan_state_path, sizeof(japan_state_path), "%s", state_option);
+		}
 		if ((state_save_at || state_load_pending) && !state_path[0])
 			fail("--state-save and --state-load need --state FILE.");
 		if (wide_option >= 0)
@@ -3537,7 +3709,7 @@ int main(int argc, char **argv)
 			console_settings.stereo = true;
 		if (lan_name_option)
 			snprintf(console_settings.name, sizeof(console_settings.name), "%s", lan_name_option);
-		game_set_stereo(console_settings.stereo);
+		native_sound_set_wide(console_settings.stereo);
 		scale = console_settings.window_scale;
 #ifdef SIMPSONS_HANDHELD
 		console_settings.full_screen = true;    /* (a device's screen, whole: apply_settings never makes it a window) */
@@ -3546,10 +3718,13 @@ int main(int argc, char **argv)
 		console_settings.wide = WIDE_16_9;    /* (a device's screen: 16:9, its picture fixed) */
 #endif
 #else
-		if (eeprom_option)
-			snprintf(eeprom_path, sizeof(eeprom_path), "%s", eeprom_option);    /* (--eeprom: a check's, kept) */
+		if (cabinet_option)
+			snprintf(cabinet_path, sizeof(cabinet_path), "%s", cabinet_option);    /* (--cabinet: a check's, kept) */
 		else if (!scripted)
-			snprintf(eeprom_path, sizeof(eeprom_path), "%s" EEPROM_FILE, saves ? saves : "");
+		{
+			snprintf(cabinet_path, sizeof(cabinet_path), "%s" CABINET_FILE, saves ? saves : "");
+			snprintf(old_eeprom, sizeof(old_eeprom), "%s" OLD_EEPROM_FILE, saves ? saves : "");
+		}
 #endif
 		SDL_free(saves);
 	}
@@ -3571,6 +3746,19 @@ int main(int argc, char **argv)
 			snprintf(message, sizeof(message), "The game's assets in %s cannot be read: %s", assets, problem);
 			fail(message);
 		}
+		if (assets == assets_path)
+			find_japan(assets);
+		game_assets_forget_pictures();
+#ifdef SIMPSONS_CONSOLE
+		console_set_japan_there(game_has_japan());
+		if (japan_option)
+			console_settings.japan = true;
+		problem = console_japan() ? game_change_rules(console_rules()) : NULL;    /* (OPTIONS > VERSION) */
+#else
+		problem = japan_option ? game_change_rules("simpsons2pj,-choose_character,-four_demos") : NULL;
+#endif
+		if (problem)
+			fail(problem);
 	}
 	if (script_path)
 	{
@@ -3607,7 +3795,7 @@ int main(int argc, char **argv)
 	else
 #endif
 	window = SDL_CreateWindow(TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-		view_width() * scale, SIMPSONS_VIDEO_HEIGHT * scale, SDL_WINDOW_RESIZABLE);
+		view_width() * scale, SCREEN_HEIGHT * scale, SDL_WINDOW_RESIZABLE);
 #endif
 	renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_TARGETTEXTURE) : NULL;
 	if (!renderer)
@@ -3632,10 +3820,10 @@ int main(int argc, char **argv)
 	}
 #ifdef SIMPSONS_CONSOLE
 	texture = renderer ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
-		SIMPSONS_VIDEO_MAX_WIDTH, SIMPSONS_VIDEO_HEIGHT) : NULL;    /* (WIDE's frames at its left) */
+		VIEW_MAX_WIDTH, SCREEN_HEIGHT) : NULL;    /* (WIDE's frames at its left) */
 #else
 	texture = renderer ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
-		SIMPSONS_VIDEO_WIDTH, SIMPSONS_VIDEO_HEIGHT) : NULL;
+		SCREEN_WIDTH, SCREEN_HEIGHT) : NULL;
 #endif
 	if (!texture)
 	{
@@ -3686,7 +3874,7 @@ int main(int argc, char **argv)
 	}
 #ifdef SIMPSONS_CONSOLE
 	{
-		/* (the menus' letters and the prompts beside the executable; OPTIONS' cabinet settings into the EEPROM) */
+		/* (the menus' letters and the prompts beside the executable; OPTIONS' cabinet settings into the game's) */
 #ifdef __ANDROID__
 		char *base = android_letters();    /* (font.bmp out of the APK into the app's folder: the console reads a file) */
 #else
@@ -3699,8 +3887,10 @@ int main(int argc, char **argv)
 		if (!console_attach(base))
 			fprintf(stderr, "%sfont.bmp cannot be read\n", base ? base : "");
 		if (arcade_start)
+			script_controls = &game_controls;
+		if (arcade_start)
 			console_arcade_test();    /* (the arcade's scenarios in the console's build) */
-		console_scores_open(scores_path);    /* (the high scores kept; none in a scripted run but --scores') */
+		console_scores_open(console_japan() ? japan_scores_path : scores_path);    /* (the high scores kept; none in a scripted run but --scores') */
 #ifdef __ANDROID__
 		load_prompts(NULL);    /* (the APK's assets, through SDL's files) */
 #else
@@ -3710,35 +3900,37 @@ int main(int argc, char **argv)
 		apply_settings();
 	}
 #else
-	if (eeprom_path[0])
-	{
-		load_eeprom();    /* (the factory's from the assets where there is none: game_reset's) */
-		simpsons_eeprom_written = eeprom_written;
-	}
+	if (cabinet_path[0])
+		load_cabinet(old_eeprom);    /* (the factory's from the assets where there are none: game_reset's) */
 	apply_vsync();
 #endif
 	service_held = service;
 	open_audio();
 	if (script)
-		simpsons_script_apply(script, 0);
+		simpsons_script_apply(script, 0, SCRIPT_CONTROLS, game_set);
 	game_frame_done = on_frame_done;
 #ifdef SIMPSONS_CONSOLE
-	if (setjmp(lan_restart_point))
+	if (setjmp(restart_point))
 	{
-		/* (MULTIPLAYER's game starts: the board reset, the console as at power-on with the host's settings, the
-		   program from its start, on every device alike; as segasonic-port's) */
-		const char *problem = game_reset(false, true);
+		/* (MULTIPLAYER's game starts: the game reset with the host's version, the console as at power-on with the host's
+		   settings, the program from its start, on every device alike; as segasonic-port's. Or OPTIONS > VERSION changed:
+		   the same with this device's) */
+		const char *problem = game_change_rules(console_rules());
 
+		if (!problem)
+			problem = game_reset(false, true);
 		if (problem)
 			fail(problem);
-		console_lan_begin();
+		console_reset_done();
+		if (!console_lan_playing())
+			console_scores_open(console_japan() ? japan_scores_path : scores_path);
 		if (audio)
 			SDL_ClearQueuedAudio(audio);
 		next_frame = 0;
 		pause_requested = false;
 	}
 #endif
-	program_run();
+	game_run();
 	quit();
 	return 0;
 }

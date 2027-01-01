@@ -1,0 +1,898 @@
+# The Simpsons (2 Players Japan, MAME's simpsons2pj): the version's own symbols. tools/match_version.py --from
+# simpsons2p carries the 2 players World version's symbols (build/versions/simpsons2p/symbols.txt: the base's carried
+# and its own) over to this version's places (build/versions/simpsons2pj/symbols.txt) and adds these lines after them:
+# the code the Japan version has of its own, and the World version's lines it does not take.
+#
+# The Japan version is the 2 players World one's game (the same select screen, seats, test mode and sound program)
+# with its own texts and balance, and routines put in the slots its banks' jump tables had spare and after their last.
+
+# --- the ending (step 16)
+# its phases (step_ending: JMP [A,X] by step_phase through 07E763, two entries; game_over_phase's table follows at
+# 07E767) are the setup and this one: the World version's ending_run and ending_end in one, the game over at the end
+07AEEE  func  ending_run
+comment ending_run A frame of the ending (the family, the staff roll), run by bank 11 until it clears scene_running; then the tile layers cleared, the GAME OVER music queued (9200) and the game on to its game over phase (mode_phase 3, game_step 0), which checks the high scores
+
+# --- objects the Japan version moves to other banks (the rabbit and the rising scenery to bank 19's table, the woman in
+# apron's device to bank 1B's, the kid in sunglasses to bank 14's: their code the same, tools/core/versions.py
+# check_slots carries their names), their slots in bank 16's jump table left empty (LBRA $0000)
+02C024  table  scenery_jump_table_emptied_slots[2]  vector    # the World version's rabbit and woman in apron's device
+02C03F  table  scenery_jump_table_emptied_slot[1]  vector    # the World version's rising scenery
+
+# --- the plain goon's states (enemy_goon_run: "LDU #$F15A; ASLB; JSR [B,U]", B its state, 0 to 5: the World version's C
+# has those six cases, the second slot 0000), goon_setup right after: without its length the analysis reads the word
+# before it as an entry of index -1 (669A, which decodes as "JMP [D,?]" in the fixed program's window)
+07F15A  data  enemy_goon_states  record=2 count=6 code=0
+
+# --- tables whose place the carry could not take
+# the stages' spawn lists, at bank 1B's start as in the World version (its jump table after them, 036018)
+036000  table  spawn_lists[12]  u16
+# the layers' records, and the fixed program's data after them, 8E before the World version's (layer_maps 07ECE7 there,
+# 07EC59 here): the scene tables are their maps and maps_high fields (07EC5D+06 = ECB5, +10 = EDFD; 07EC6F+06 = ECD5,
+# +10 = EE8F)
+07EC5D  table  layers[2]  layer_map
+07ECB5  table  map_scenes_a[4]  u16 scene_area
+07ECD5  table  map_scenes_b[4]  u16 scene_area
+07EDFD  table  map_scenes_a_high[15]  u16 scene_area
+07EE8F  table  map_scenes_b_high[15]  u16 scene_area
+# the game's texts by number: bank 12 keeps the table's address at 6021 (7A5B here), 21 texts as the World version's:
+# the table ends where its first text starts (7A85)
+025A5B  table  game_texts[21]  u16
+# the stages' records, 2 bytes before the World version's (02625A, 02629D, 0262A2 read from 027A81, 027A95, 027A96 where
+# the World version's read from 027A83, 027A97, 027A98), as long
+027A7F  table  stage_records[489]  u8
+
+# --- the World version's tables the Japan version gives other lengths
+# a reaction to a hit more: 5 hit kinds (field 1E - 11), the fifth (07CD26) to the enemy's reactions 0D and 0E, which
+# the reactions' table (enemy_hit_reaction, 07D2F5 "LDU #$F647", 15 entries here, 13 there) has of its own; goon_hit_box
+# right after the fifth entry
+drop enemy_hit_kind_reactions
+07F0F0  data  enemy_hit_kind_reactions  record=2 count=5 code=0
+# the scores add_score adds (0791FD "LDU #$E3CD; ASLB; LEAU B,U"): 11 here, BCD 0 1 2 3 5 10 20 30 50 100 200, the World
+# version's only 0 and 1 (its callers give 1)
+drop score_additions
+07E3CD  table  score_additions[11]  score_addition
+# an enemy wave more: its spawn's counts (02AD9A reads end_enemies' fourteenth, 02ADA3 spawn_lists' fourteenth, 02ADB4
+# next_wave_enemies past the World version's 52)
+drop enemy_waves_end_enemies
+drop enemy_wave_spawn_lists
+drop enemy_waves_next_wave_enemies
+02B9F1  table  enemy_waves_end_enemies[14]  u8
+02B9FF  table  enemy_wave_spawn_lists[14]  u16 timed_spawn
+02BA1B  table  enemy_waves_next_wave_enemies[56]  u8
+# the debug display's tile places: six (2510 2590 2690 2692 2710 2712), and the Dreamland boss's levels right after them
+drop unused_debug_tile_places
+03568D  table  unused_debug_tile_places[6]  u16
+035699  table  dreamland_boss_vitality_levels[20]  u8
+
+# --- tables whose place the carry could not take, as long as the World version's
+02BD85  table  krustyland_door_releases[47]  u8
+02FF77  table  random_figure_poses[12]  u8
+036455  table  door_spawns_end[1]  u8
+031EF9  table  unused_figure_hit_box[1]  hit_box
+
+# --- slots and vectors
+# the kid in sunglasses' slot in bank 1B, empty (LBRA $0000): it is bank 14's (kid_in_sunglasses_run)
+036021  table  door_jump_table_emptied_slot[1]  vector
+# the fixed program's jump table, as the World version's
+0780D8  table  vector_to_dead_dispatch[1]  vector
+078114  func  unused_vector_no_op_2
+comment unused_vector_no_op_2 Unused: does nothing (an LBRA to the RTS after object_does_nothing, 07C8F3).
+
+# --- the stage 3 wandering zombie, which the Japan version takes out: its slot (030021, wandering_zombie_update) goes to
+# a bare RTS (030057), its runner's place holds bank 18's new last row (030054); its hit routine and its tables are left
+# with no way to them
+030058  func  wandering_zombie_hit
+comment wandering_zombie_hit Unused: when a wandering zombie is hit, by field 28 it starts sinking, then goes when that ends (nothing runs a wandering zombie here).
+031991  data  wandering_zombie_states  record=2 count=7 code=0
+03199F  data  wandering_zombie_hit_steps  record=2 count=2 code=0
+
+# --- bank 17's unused obstacle: its routines are after the new object of bank 17's new row 02E078 (02E1B7), which the
+# carry took for it
+drop unused_obstacle_update
+02E1EA  func  unused_obstacle_update
+comment unused_obstacle_update Unused: runs the obstacle by its step, then animates it.
+02E1F4  func  unused_obstacle_break_steps
+comment unused_obstacle_break_steps Unused: runs the obstacle's breaking by its substep.
+02F9F2  table  unused_obstacle_break_vectors[2]  u16    # 02E1F4 (unused_obstacle_break_steps) twice; nothing reads them
+
+# --- code and data nothing reaches
+034029  func  unused_show_debug_values
+comment unused_show_debug_values Unused: prints in hex 1879, a scene variable and the camera's x (a debug display; the World version's prints the first enemy's vitality and the cemetery's scroll too).
+020E86  func  unused_bonus_2_put_sign
+comment unused_bonus_2_put_sign Unused: would put a kind 0E sign at the given place.
+02134A  func  unused_bonus_results_store_second
+comment unused_bonus_results_store_second Unused: stores A after the digit at Y (an ending of the bonus results' number printer no branch takes).
+
+# --- bytes left where the Japan version shortened a routine by one (an LBSR and RTS made one LBRA, an instruction
+# before an RTS taken out): the old RTS
+026F26  fill  1
+02968B  fill  1
+02A229  fill  1
+031572  fill  1
+034C6C  fill  1
+03A937  fill  1
+03EB57  fill  1
+07D544  fill  1
+# the instruction football_player_run had there, LDD #$0040, which the Japan version jumps over after its own LDD #$003C
+# (03C619 "LDD #$003C; BRA $6621")
+03C61E  fill  3
+
+# --- the goon's hat: its burst after a hit has 6 substeps here (goon_hat_burst_steps, 02B32A "LDU #$7EE6; LDA #$29,X;
+# ASLA; JMP [A,U]"), the World version's 8 (02B325 "LDU #$7F2F"): 7333 7320 732A 732A 7397 73C9, goon_hat_throw_setup
+# right after
+02BEE6  data  goon_hat_burst_states  record=2 count=6 code=0
+030104  func  wandering_zombie_remove_when_gone
+comment wandering_zombie_remove_when_gone Unused here: frees the wandering zombie's slot when its sinking animation ends.
+# two hit boxes after the hat throw's (02BECE, goon_hat_throw_setup's box), as the World version has them: nothing reads
+# them
+02BED6  table  goon_hat_throw_more_boxes[2]  hit_box
+
+# stage 8's boss's blinking out starts at 03A1DE here: the Japan version keeps A around it ("PUSHS A" there, "PULLS A"
+# at 03A1EA), and stage_8_boss_vanish calls 03A1DE (03A795 "LBSR $61DE")
+drop stage_8_boss_blink_out
+03A1DE  func  stage_8_boss_blink_out
+comment stage_8_boss_blink_out Blinks, safe, until its timer runs out, then is gone with its score given (carry).
+param stage_8_boss_blink_out x boss
+flag stage_8_boss_blink_out cy gone
+
+# --- the enemies' knocked down reactions: reaction 2 and 3's runners are 07DACF and 07DB6F here; the new reactions 0D
+# and 0E (hit kind 5, enemy_react_knocked_far) are knocked down far, forward and back: their first step sets the enemy
+# flying at twice the usual x speed (0400 / FC00, the usual start's 0200) and its height by the players (<$58 bit 1),
+# then goes on with the usual start (07DAEF, 07DB8F)
+drop enemy_knocked_forward
+drop enemy_knocked_back
+07DACF  func  enemy_knocked_forward
+comment enemy_knocked_forward Reaction 2: knocked down forward, flying the way it faces; on landing it dies or lies to get up.
+param enemy_knocked_forward d step
+local enemy_knocked_forward 07DACF u step_handlers
+07DB6F  func  enemy_knocked_back
+comment enemy_knocked_back Reaction 3: knocked down backward; on landing it lies on its back, then dies or gets up.
+param enemy_knocked_back d step
+local enemy_knocked_back 07DB6F u step_handlers
+07DAB4  func  enemy_knocked_forward_far
+comment enemy_knocked_forward_far Reaction 0D: knocked down far forward, by its step (07F212).
+07DABA  func  enemy_knocked_forward_far_start
+comment enemy_knocked_forward_far_start Flies the enemy forward at x speed 0400, its height speed by the players, then starts as knocked down forward.
+07DB54  func  enemy_knocked_back_far
+comment enemy_knocked_back_far Reaction 0E: knocked down far backward, by its step (07F21A).
+07DB5A  func  enemy_knocked_back_far_start
+comment enemy_knocked_back_far_start Flies the enemy backward at x speed FC00, its height speed by the players, then starts as knocked down backward.
+07CD26  func  enemy_react_knocked_far
+comment enemy_react_knocked_far Hit kind 5: knocked down far, reaction 0D or 0E by its facing (field 33).
+
+# --- what moved with the kid in sunglasses (to bank 14) and the woman in apron's device (to bank 1B)
+drop kid_in_sunglasses_dash_left
+drop woman_in_apron_device_rest
+0296DF  func  kid_in_sunglasses_dash_left
+comment kid_in_sunglasses_dash_left When its frames run out, dashes left (x speed FB00, animation 84) for 24 frames.
+036354  func  woman_in_apron_device_rest
+comment woman_in_apron_device_rest After its rest, waits for the next hit.
+
+# --- the ROM check's steps (test_rom_check_step, 05EADE "LDX #$7DBF; LDA $5A10; ASLA; JMP [A,X]": 13, the same bytes as
+# the World version's), graphics_rom_sums right after: without its length the analysis reads on into graphics_rom_sums,
+# whose first word, E71A, is code that decodes in this version's fixed data (07E71A) and runs on into the players' status
+# handlers at 07E7A3, which it then cuts after three entries
+05FDBF  data  test_rom_check_steps  record=2 count=13 code=0
+
+# the stage bosses' blinking out starts at 03C2B5 too: "PUSHS A" there, "PULLS A" at 03C2C1
+drop stage_boss_blink_out
+03C2B5  func  stage_boss_blink_out
+comment stage_boss_blink_out Blinks the beaten boss for its wait, then removes it and awards its score (carry set when gone)
+local stage_boss_blink_out 03C2C3 t3 blinks_left
+flag stage_boss_blink_out cy gone
+
+# --- the attract's demos: four here (079BDE "LDX #$E641", by direct page 5E), the World version's three; the fourth
+# (07E661: players 09, 0908 frames, step 0B) plays its inputs from bank 2C's 76BE and 78FE
+drop demos
+07E641  table  demos[4]  u16 demo
+
+# ======== the Japan version's new routines and objects, by name (each with its evidence)
+# (names the carried symbols have at another place: the Japan version's own here)
+drop cemetery_obstacle_wait_boss
+drop food_jump_out_states
+drop name_entry_run
+drop obstacle_smash_box
+drop running_animal_thrown
+drop timed_throwable_wait
+drop vector_print_game_text
+
+# ---- (names_a)
+# names_a.txt: the Japan version's (simpsons2pj) routines without a name, banks 10-13, 1D, 1F and the fixed program.
+# Places are the 512 KB region's; "carry missed" says the World 2P version had the same code at the same place.
+
+# ---------------------------------------------------------------- bank 10: the bonuses' results
+
+# 0213BE "LDA <$03; CMPA #$03; ... LDX #$49D4; LEAX D,X; LDD ,X; EXG B,A; ADDA #$01,S; DAA; ADCA ,S; DAA; STD ,X": adds the
+# BCD number D to a player's score word (49D4 + 8 x the player the object belongs to: by the box's place in the bonus 1's
+# results, "SUBD #$4F80; LSRDI #$06"/bonus_results_draw_box_table, else by the sign object's kind - 0A). Called from
+# bonus_results_count_points (021xxx, "LDD #$0001; LBSR $73BE" when the box's look 2F is 3: one step of points per count)
+# and from the bonuses' results' last part ("EXG B,A" of the seconds + frames BCD; its caller's 0214xx).
+# NEW in the Japan version: bonus_results_count_points (43 -> 50 instructions) gained "LBSR; CLRA; STA #$03,X; LDA #$2F,U;
+# CMPA #$03; BNE; LDD #$0001; LBSR $73BE" - the bonus's points were only shown in the World version, here they also go
+# into the score. Runs in bonus1, bonus2, stage1, stage6 (the bonus rounds).
+0213BE  func  bonus_results_add_to_score
+comment bonus_results_add_to_score The bonuses' results: adds the BCD number in D to the score of the player whose box is being counted.
+param bonus_results_add_to_score x box_text
+param bonus_results_add_to_score d points
+
+# ---------------------------------------------------------------- bank 11: the name entry
+
+# 02200F: the body of the bank's slot 022003 "LBRA $600F" (name_entry); "PUSHS A; LDA <$0F; ANDA #$FC; STA <$0F; STA $1FC2"
+# (the palette and sprite RAM views off), then "LDX #$7510; LDA $3840; JMP [A,X]" = name_entry_set_up (6029) / _type_initials
+# (6199) / _linger (62A5). Same code at the same place in the World 2P version (carry missed: a loc_ label there too).
+# Runs in stage8 (the game over after the last stage goes to the name entry).
+02200F  func  name_entry_run
+comment name_entry_run The name entry's entry point: turns the sprite and palette RAM views off, then runs the state in 3840 (set up, type the initials, linger).
+
+# 022216 "LDX #$4D40; LDA #$07; STA <$F0 ... LDD #$0C,X; CMPD #$0180; BLT; LDD #$0030; STD #$0C,X; BSR $623B; LEAX #$60,X;
+# DEC <$F0; BNE; CLR $386C": the 7 Maggies of the name entry (kind 11, the walk of set_up: 4D40 x 7) wrap from x 0180 back to
+# 0030 and run their states; at the end clears the "letter chosen" flag 386C. Called from name_entry_type_initials (022199
+# "BSR $6216", after "CMPD #$0580; BGT") and name_entry_linger (0222A5 "LBSR $6216").
+# NEW in the Japan version: the World version's type_initials had the wrap loop inline (and no states: the Maggies only
+# walked); here it is a routine that also runs 02223B for each. Runs in stage8 only (the name entry).
+022216  func  name_entry_run_maggies
+comment name_entry_run_maggies The name entry: moves the seven Maggies along the bottom (wrapping at x 180 back to 30), runs each one's state, then clears the "a letter was chosen" flag 386C.
+
+# 02223B "LDU #$7516; LDA #$01,X; ASLA; JMP [A,U]": a Maggie's state (field 01) by the table 7516 (6244 6258 6278 6291).
+# 6244 waits for 386C (set at 02239B "INC $386C" when a player presses attack or jump on a letter), then animation 1188
+# and still; 6258 at the frame end (06 bit 0) once: sound 4800 (386D marks it), animation 89; 6278 at the frame end:
+# animation 87 for 40 frames; 6291 counts 28 down, then animation 81 and walks on at x_speed 0100.
+02223B  func  name_entry_maggie_run
+comment name_entry_maggie_run The name entry: runs a Maggie by its state: when a player confirms a letter all the Maggies stop, jump with a sound (4800), pose for a while and walk on.
+param name_entry_maggie_run x maggie
+
+# the four states of table 7516 (the labels loc_022244, loc_022258, loc_022278, loc_022291 in the listing):
+022244  func  name_entry_maggie_wait_letter
+comment name_entry_maggie_wait_letter A Maggie of the name entry walking: when a letter has been chosen (386C) it stops and starts its jump animation (kind 11, animation 88).
+022258  func  name_entry_maggie_jump
+comment name_entry_maggie_jump A Maggie of the name entry: at the frame end plays sound 4800 (once for all of them, by 386D) and goes on to its next animation (89).
+022278  func  name_entry_maggie_pose
+comment name_entry_maggie_pose A Maggie of the name entry: at the frame end clears the sound flag and holds its pose (animation 87) for 64 frames.
+022291  func  name_entry_maggie_walk_on
+comment name_entry_maggie_walk_on A Maggie of the name entry: after the 64 frames goes back to walking right (animation 81, x speed 0100) and to its first state.
+
+# ---------------------------------------------------------------- bank 12: stage 8's end
+
+# 0252F5 "LDU #$782B; LDA #$28,X; ASLA; JMP [A,U]": a new type (the 6th, 72F5, of stage_8_end_run_family's table 025800,
+# which the World version has with 5; "LDA #$05; STA #$02,X" in the 7-object loop added to stage_8_end_reunion at 0251A6
+# "LDX #$4D40; LDU #$7790"): the extra characters who walk in to the reunion. States by field 28 from the table 02582B.
+# Runs in stage8 only.
+0252F5  func  stage_8_end_crowd
+comment stage_8_end_crowd The scene after stage 8's last boss: one of seven extra characters (Nelson, Milhouse, Skinner, two girls with food, two dogs) walking in to the reunion, by its step.
+param stage_8_end_crowd x member
+
+# 0252FE "DEC #$2A,X; BNE; LDD #$0140; STD #$0F,X; INC #$28,X": waits the record's 2A frames, then walks (x speed 0140).
+0252FE  func  stage_8_end_crowd_go
+comment stage_8_end_crowd_go The scene after stage 8's last boss: a crowd member waits its record's number of frames, then walks in at x speed 0140.
+param stage_8_end_crowd_go x member
+
+# 02530D "DEC #$2B,X; BNE; LDA #$2C,X; ORA #$80; STA #$05,X; CLRD; STD #$0F,X; INC #$28,X": after the record's 2B walking
+# frames stops and takes its resting animation (the record's byte 2C, + 80).
+02530D  func  stage_8_end_crowd_stop
+comment stage_8_end_crowd_stop The scene after stage 8's last boss: a crowd member walks the record's number of frames, then stops and takes its resting animation.
+param stage_8_end_crowd_stop x member
+
+# 025322 "RTS" (the table's last state: nothing more to do), like stage_8_end_taker_done 0252F4
+025322  func  stage_8_end_crowd_done
+comment stage_8_end_crowd_done The scene after stage 8's last boss: a crowd member that has stopped and has nothing more to do.
+param stage_8_end_crowd_done x member
+
+# the crowd's states, by field 28 (0252F5 "LDU #$782B"): 72FE 730D 7322 (bytes 72 FE 73 0D 73 22 at 02582B); the table
+# ends where scene_placements starts (025831)
+02582B  data  stage_8_end_crowd_actions  record=2 count=3 code=0
+# the 7 records the loop in stage_8_end_reunion (0251A6 "LDU #$7790", 7 x 9 bytes at 025790-0257CE) turns into objects on
+# the 4D40 list: kind u8, animation u8 (| 80 into field 05), resting animation u8 (field 2C), x offset from the spot u16
+# (+ 18F4 reunion_spot_x), y offset u16 (+ 18F6 reunion_spot_y), wait u8 (field 2A), walk u8 (field 2B). They are
+# girl_with_food (A5) x2, nelson (A6), milhouse (A7), skinner (A8), dog_2 (C5), dog (86)
+struct stage_8_end_crowd_record 09 rom
+field stage_8_end_crowd_record 00 kind u8
+field stage_8_end_crowd_record 01 animation u8
+field stage_8_end_crowd_record 02 resting_animation u8
+field stage_8_end_crowd_record 03 x_offset u16
+field stage_8_end_crowd_record 05 y_offset u16
+field stage_8_end_crowd_record 07 wait u8
+field stage_8_end_crowd_record 08 walk_frames u8
+025790  table  stage_8_end_crowd_records[7]  stage_8_end_crowd_record
+scoped object stage_8_end_crowd 2C resting_animation u8
+# (field 2A actor_wait and 2B stop_offset are the existing names; for the crowd 2B is the number of frames it walks)
+
+# ---------------------------------------------------------------- bank 13
+
+# 026E5B "LDX #$49D2; LDA <$50; STA <$F0; LDA #$04; STA <$F1 ...; LDA #$28; STA ,X; LEAX #$08,X; LSR <$F0": for each
+# player in the game (<$50 bits) sets player_values' field 02 (kept_life: the health a player starts a stage with;
+# players.c 0x28 = full: "OBJECT(player)->vitality = 0x28") to 28, then falls into title_card_ready_screen (026E7F).
+# The stage 1/5/6/7/8 title sounds (026E33 .. 026E53 "BRA $6E5B") and the stage title steps jump here where the World
+# version's BRA to title_card_ready_screen went straight on. NEW in the Japan version: every stage starts with the
+# players' health refilled. Runs in all the stage scenarios (bonus1, bonus2, buy_in, continue, join, stage1-8...).
+026E5B  func  title_card_refill_health
+comment title_card_refill_health The stage title cards: gives each player in the game full health (28) for the stage, then goes on to the ready screen.
+
+# ---------------------------------------------------------------- bank 1D: Mr. Burns' robot
+
+# 03B39B "LBRA $7535" (burns_robot_stop): the end of the floor probes inside burns_robot_run (03B330-03B39A: the floor
+# ahead, below and straight; when a probe finds no floor the walk direction (field 31) is reversed and the robot stops,
+# "BSR $739B"). In the World version it was a loc_ label at the same end of the same function (the carry missed it).
+# NEW in the Japan version beside it (03B369-03B37E): after the probes, "LDD #$12,X; ADDD #$14,X ... SUBD <$B2; CMPD
+# #$0079; BLT": if the robot's next y is less than 79 below the camera's top (<$B2 camera_y) it reverses its y speed
+# ("NEGW #$14,X") and stops: it can no longer walk up off the top of the screen. Runs in stage8 only.
+03B39B  func  burns_robot_stop_walking
+comment burns_robot_stop_walking Mr. Burns' robot: where its floor probes (and, in this version, the top limit) turn it back, jumps to burns_robot_stop.
+
+# ---------------------------------------------------------------- bank 1F: the stories
+
+# 03E971 "PUSHS A; LSRA x4; BEQ; STA #$-01,U; STB #$-2001,U; PULLS A; ANDA #$0F; STA ,U; STB #$-2000,U": writes the BCD
+# number A as two tiles at U-1 and U (the tens blank when 0) with the attribute B at 2000 below them (tile RAM + colour).
+# Called once, from story_actor_run's new tally (03E27D "LBSR $6971", "LDB #$F2"). Runs in stage1-7 (the stage-end stories).
+03E971  func  story_print_two_digits
+comment story_print_two_digits The stories' health tally: writes the BCD number in A as two tiles ending at U (the tens left blank when 0), with colour B.
+param story_print_two_digits u tiles
+param story_print_two_digits d number_and_colour
+
+# 03E98B "PUSHS X,D; LDD #$04,X; EXG B,A; ADDA #$01,S; DAA; EXG A,B; ADCA ,S; DAA; STD #$04,X": adds the BCD number D to
+# the score word at X + 4 (X a player_values record, 49D0 + 8 x player). The same sum as bonus_results_add_to_score
+# (0213BE) and add_score. Called by the tally (03E29E "LDD #$0001; LBSR $698B").
+03E98B  func  story_add_to_score
+comment story_add_to_score The stories' health tally: adds the BCD number in D to the score of the player record in X.
+param story_add_to_score x player_values
+param story_add_to_score d points
+# NEW in the Japan version, in story_actor_run (126 lines: 03E186 "CMPX #$5640; LBNE; LDA #$2C,X; ... SUBA #$1F; LBEQ
+# $6216"; the World version's has none of it): the actor on 5640 has a "health tally" run by its field 2C, started by a
+# script operation (03E7C8 "LDA #$01; STA #$2C,X", the loc_ before story_actor_continue): at 2C = 1 (03E1BD) it draws
+# for each player in the game a panel of 5 rows x 7 tiles (BMOVE from 7000 into the tile RAM 21CF, by seat or by
+# character: <$3C) ; for 2C 2-1F it waits; at 2C = 20 (03E216) every 4th frame (<$16 & 3) it takes 2 off each player's
+# vitality (field 1B), adds 1 (BCD) to that player's tally (story_actor field 2C of the record, printed by 03E971) and to
+# the score (03E98B), until every player is at 0 (<$F2 = 4: "INC #$2C,X"); at 2C = 80 it hides the panels. Plays 3B01
+# when nobody is moving (<$16 & 7). A leftover health becomes points at the end of a stage's story.
+
+# ---------------------------------------------------------------- the fixed program
+
+# 0780C0 "LBRA $8E51" (print_game_text), in the jump table of the vectors: used by the ROM check (rom_check.c: the texts
+# for 6G/7G) and the high scores' text. The World 2P version has "LBRA $8E52" at the same place (carry missed:
+# the vector there has no label). Runs in test_rom.
+0780C0  func  vector_print_game_text
+comment vector_print_game_text Jumps to print_game_text: prints the game's text B (colour in A).
+param vector_print_game_text a colour
+param vector_print_game_text b text_number
+
+# 07AC00: not code: the entry the palette effects' tables (07E92D, 07E931, 07E937) give when read past their ends
+# (AC00 = 07AC00), which falls in the middle of stage_7_exit's "LEAX #$04,X" (07ABFF "08 24 04": 07AC00 is its postbyte, "24 04 59" decodes as
+# BCC). The World 2P version has the same entry, named palette_effects_overrun, at a different offset inside its stage 7
+# routine ("PULLS A" in the World comment; there it is the operand of "BSR/LBSR"). Not reached by any scenario.
+07AC00  func  palette_effects_overrun
+comment palette_effects_overrun Not code of its own: where an entry past the end of the palette effects' commands would lead, the middle of stage 7's exit routine; the game never goes there.
+
+# ================================================================= summary of what these routines show of the Japan version
+# - Bonus rounds: the points shown in the results now go into the players' scores (0213BE, a new call in
+#   bonus_results_count_points).
+# - Name entry: the seven Maggies react to each chosen letter (stop, jump with sound 4800, pose, walk on): 022216/02223B.
+# - Stage 7's boss counts its walking time (field 3D) on every call of the walk, not only when nothing started (022DFA is
+#   "INCW #$3D,X" ahead of stage_7_boss_approach; the World version's INCW was at the approach's not-acted exit):
+#   a balance change in when the boss gives up walking and charges (compared with table 7A0A by players).
+# - Stage 8's ending: seven extra characters (two girls with food, Nelson, Milhouse, Skinner, two dogs) walk in to the
+#   reunion (0252F5-025322, records 025790); two fixes of the placements too (stage_8_end_reunion: SUBD #$0020 -> #$0018 and
+#   ADDD #$0010 -> #$0008 at the walkers' x).
+# - Every stage title card refills the players' health to 28 (026E5B).
+# - Mr. Burns' robot cannot walk up off the top of the screen (a limit 79 under the camera's y, 03B369-03B37E).
+# - The stages' stories end with a health bonus tally: each player's leftover health drains 2 at a time into points
+#   (story_actor_run's new part, 03E971/03E98B).
+# - 0780C0 and 07AC00 are the World version's own code at the same places (the carry missed the labels).
+
+# ---- (names_b)
+# Names for the Japan version's (simpsons2pj) new routines in banks 14-17. Evidence is in the # lines above each entry.
+# Places are the 2PJ ones; "Replaces" notes say which line of build/versions/simpsons2pj/symbols.txt (carried from the
+# World 2P) the entry corrects.
+
+# ================= bank 14: the cemetery umbrella goon =================
+# 0295EC "BSR $75AA; BCC; LDA #$C0; STA #$00,X; LDA #$A2; STA #$05,X; INC #$02,X": state 1 of the cemetery goon (028060 "LBRA
+# $7564", table 029FB7: 029570 set up, 0295EC). The World version's cemetery_umbrella_goon_float_down (0295AA) did the
+# fall AND the landing (flags C0, animation A2, state + 1); the Japan version split it: 0295AA ("SUBD #$0060", floor
+# at +7, "COMA" landed / "CLRA" not) is now only the falling step and returns the carry, and this routine is the state.
+# The World version's code that the carry missed (same effect, split in two); runs in stage3 (executed.txt).
+0295EC  func  cemetery_umbrella_goon_float_down_step
+comment cemetery_umbrella_goon_float_down_step Its entrance (state 1): floats down by cemetery_umbrella_goon_fall and, once landed, can be hit (flags C0), shows animation A2 and goes to choosing.
+# Replaces the NAME of 0295AA (it is now the carry-returning helper, not the state): 0295AA func cemetery_umbrella_goon_fall,
+# comment "Floats down (a sixth of the gravity, a floor 7 above the ground); on landing stops, can be hit with its bit 3 clear and returns the carry."
+
+# ================= bank 16 =================
+
+# ---- the cemetery obstacle (type DF, stage 3's cemetery; the Japan version also runs it in stage 7) ----
+# 02C143 "LDA <$67; CMPA #$04; BEQ $6156 (02C156 LDA <$7D, the old wait_boss)": state 2 of the cemetery obstacle (02DB34
+# table: 60DE 6132 6143 6161; the World version's was 6120 = wait_boss). New head: in scene 4 (the cemetery) it waits for
+# the boss as before (02C156), in any other scene (stage7 runs it: 02C150-02C152 only there) it is taken away
+# once it has scrolled left of 0040 ("LDD #$0C,X; CMPD #$0040; BCC; CLR #$00,X").
+# Replaces the line at 02C156 (cemetery_obstacle_wait_boss: now the middle of this routine; drop it).
+02C143  func  cemetery_obstacle_wait_boss
+comment cemetery_obstacle_wait_boss In the cemetery waits for the stage's boss to be beaten, then gives the floor back; in any other scene it goes when it scrolls left of 0040.
+
+# ---- the timed throwable and the heavy obstacle's smash ----
+# 02C22F "LDA #$30,X; BMI $623E; DEC #$3B,X; BNE; LDA #$07; STA #$02,X": state 1 of the timed throwable (table 02DBAA entry
+# 1 = 622F, the World version's 6234). The old routine (02C234, DEC #$3B,X: the wait) is the same bytes; the new head
+# first returns when the spawn's state (field 30) has its bit 7 set: that throwable never falls by itself.
+# Runs in stage3-stage8 (it returns at the BMI in 3-6; 02C234 itself only in stage7/stage8).
+# Replaces the line at 02C234 (timed_throwable_wait: now the middle of this routine; drop it).
+02C22F  func  timed_throwable_wait
+comment timed_throwable_wait Waits out field 3B, then starts falling; a throwable whose spawn state has bit 7 set never does.
+# 02C212 "LDA #$06,X; BITA #$02; BEQ $6225; LDY #$7AD0; LBSR $80B4; INC #$28,X; LBSR $8174": step 1 of heavy_obstacle_hit_steps
+# (table 02DBBC: 61FA 6212 6225; the World version's had 2 steps, smash and end: its obstacle_smash set the box and hurt
+# at once). The Japan version's obstacle_smash only starts the animation (02C1FA ends in an RTS, "LDY #$7AC8"/hit
+# box gone) and this step puts the box out when the animation reaches its event (bit 1 of field 06, as umbrella_goon_hit).
+# The box 02DAD0 is "0815 2010 2000 0000" (the World version's 02DAD8 was 0805 0808 0800 0008): a much bigger one.
+# Runs in stage6 and stage8 (with 02C1F1, 02C1FA and 02C225), where the timed throwable's FF state reaches it.
+02C212  func  obstacle_smash_hit
+comment obstacle_smash_hit At the smash animation's event puts out a large hit box (02DAD0) and hurts the enemies it touches, then goes to the end step.
+02DBBC  data  heavy_obstacle_hit_actions  record=2 count=3 code=0
+02DAD0  data  obstacle_smash_box
+
+# ---- the tossed obstacle (list 1, 02C042; stage 4) now breaks open and lets food out ----
+# 02C614 "LDU #$7C95; LDA #$28,X; ASLA; JMP [A,U]": state FD (-3) of the tossed obstacle (table 02DC77 = tossed_obstacle_held's
+# 02DC77: -3 6614, -2 65DA, -1 65FC, then 65A8 6632 6644 ...; 02C63A "LDD #$FD00; STA #$02,X; STB #$28,X" in
+# tossed_obstacle_held, where the World version set FF00 = 02C5FC's drop steps). Its steps by field 28, table 02DC95:
+# 0 = 02C605 (obstacle_fall_and_break: falls, sound 6500), 1 = 02C61D (new), 2 = 02C5F2 (obstacle_break_end).
+# Runs in stage4 (02C614, 02C61D, 02C632, 02C644 only there).
+02C614  func  tossed_obstacle_drop_and_open_steps
+comment tossed_obstacle_drop_and_open_steps Runs the dropped obstacle by field 28: falls, breaks open letting food out, and goes when its animation ends.
+02DC95  data  tossed_obstacle_drop_and_open_steps_table  record=2 count=3 code=0
+# 02C61D "CLRW #$0F,X; CLRW #$19,X; LDA #$80; STA #$05,X; LDY #$7C9B; LBSR $812C; INC #$28,X": stops, shows its breaking
+# animation (05 = 80) and spawns a child (07C6F0 reads 02DC9B: x 0000, y 0002, z 00, list 01, state 02, type 27 = list 1
+# type 27, the food, "the cemetery obstacles' food" of food_update).
+02C61D  func  tossed_obstacle_break_open
+comment tossed_obstacle_break_open Stops the dropped obstacle, starts its breaking animation and lets a piece of food (list 1 type 27, state 2) out of it.
+02DC9B  data  tossed_obstacle_food_child_object
+
+# ---- type DA (list 1, slot 02C030): the bomb players pick up and throw (new in the Japan version) ----
+# 07F39E: object_list_1_type_handlers 07F3EA - 0x4C = 6030 (type DA = -38); bank 16 (object_list_1_banks 07F495 - 0x26 = 07F46F: 16; DB 07F470 and DC 07F471: 17). Spawned by
+# stage spawn lists: assets/data/spawns.txt "record spawn 01D8 +24 00 04 00 00 DA" in spawn_lists_0 (stage 1, x 01D8),
+# "0700 +25 ... DA" in spawn_lists_3 (stage 3) and "06D0 +23 ... DA" in spawn_lists_5 (stage 4). Sprite: setup 02DDB7 0538 =
+# kind 05 (SET_NAMES "obstacles") animation 38, a white round body with a rod and a red base (seen in stage 1, frames
+# 2450-2660 of the stage1 script: it lies at the right edge, Marge/Homer pick it up at 2630, throw it at 2660, it blows up at
+# 2700 with the screen shaking and a white flash).
+# Runs: 02CB50 in every scenario (every one plays stage 1 first); 02CB69-02CC1F in stage1, stage8, attract, join and
+# two_players (stage 1's list is where the scripts reach it). 02CC34 (hit in flight) no scenario.
+02C030  func  bomb_update
+comment bomb_update Runs a bomb lying in the stage that a player can pick up and throw; it blows up where it lands after a fuse (type DA).
+# 02CB39 "LDA #$02,X; BMI $6B43; LBSR $8183; BCC; LDU #$7DA9; LDB #$02,X; ASLB; JSR [B,U]; LBSR $6CA5": by its state through
+# 02DDA9 (negative states FE/FF both 02CB69), then throwable_follow_floor (02CCA5); a negative state skips remove_off_screen
+# (the blast must stay when the camera moves on), like the Dreamland boss's objects.
+02CB39  func  bomb_run
+comment bomb_run Runs the bomb by its state, then keeps it on its floor (or its carrier's priority) and takes it away if it leaves the stage; the exploding states are not removed off screen.
+# states: 0 02CB50, 1 and 2 02CBEF (RTS), 3 02CBF0, 4 02CBF9, 5 02CC1F, 6 02CC34, FE and FF (-2, -1) 02CB69 (read before the
+# table: the analysis reads it both ways, as obstacle_states 02DDC9 does; its length by the scenarios: states 0-5, 6 nobody sets)
+02DDA9  data  bomb_states
+# 02CB50 "LDU #$7DB7; LBSR $80AB; ...ANDA #$30; ORA #$87; STA #$09,X; LDA #$20; STA #$3B,X; INC #$02,X": object_setup 0538
+# (kind 05 animation 38, hit box 02DA70, life 3C), keeps its look bits, 32 frames of fuse in field 3B, state 1.
+02CB50  func  bomb_start
+comment bomb_start Sets the bomb up (kind 05 animation 38, its hit box and 32 frames of fuse in field 3B) and leaves it lying.
+# 02CBEF is a bare RTS used for states 1 (lying) and 2 (carried by a player, as throwable_lie's state 2)
+02CBEF  func  bomb_lie
+comment bomb_lie Does nothing while the bomb lies or is carried.
+# 02CBF0 "LDA #$80; STA #$00,X; DEC #$02,X": the player's pick-up sets state 3 (as throwable_pick_up 02C753 "LDD #$0180 ... DEC
+# #$02,X"): not hittable any more, back to state 2
+02CBF0  func  bomb_pick_up
+comment bomb_pick_up Picked up: makes it not hittable and goes back to state 2, where it is carried.
+# 02CBF9 "CLRD; LBSR $8138; ANDA #$0F; ASLA x3; CMPA #$17,X; BCS $6C10 ... ": thrown (state 4): looks at the floor at its place
+# (07 8138, 0 offset): when it is as high as the bomb ("CMPA #$17,X" is not below) the throw ends in a wall and it blows up at
+# once (no speed, state FE: "CLRW #$0F,X; LDA #$FE; STA #$02,X"); else halves its speed, shows the flying animation B9 and
+# goes to 5
+02CBF9  func  bomb_throw
+comment bomb_throw Thrown: against a wall as high as itself it blows up at once; otherwise flies on at half its speed with animation B9.
+# 02CC1F "LBSR $80B1; BCC; LDD #$5200; LBSR $8180; LDD #$FE00; STA #$02,X; STB #$28,X": falls (gravity), and on landing sound
+# 5200 (the same sound burns_bomb_fall plays when its bomb lands) and the fuse starts: state FE
+02CC1F  func  bomb_fly
+comment bomb_fly Flies (gravity); on landing plays sound 5200 and starts the fuse by going to state FE.
+# 02CC34 "CLR #$3D,X; LDD #$0600; STD #$19,X; LDA #$B9; STA #$05,X; LDD #$0080; STD #$0F,X; LDU #$40,X ... NEGW #$0F,X; DEC
+# #$02,X": the same as throwable_rebound (02C783 "LDD #$0600 ... #$0100 ... NEGW"), 0080 speed instead of 0100: after
+# hitting something in flight it hops up and back away from its thrower (field 40, facing bit 6 of its field 09), then flies on (state 5)
+02CC34  func  bomb_rebound
+comment bomb_rebound Hit in flight: hops up and back away from its thrower at 0080 speed and flies on.
+# 02CB69 "LDU #$7DBD; LDA #$29,X; ASLA; JMP [A,U]": states FE and FF by field 29, table 02DDBD (6B72 6B98 6BD4 6BE5)
+02CB69  func  bomb_fuse_steps
+comment bomb_fuse_steps Runs the lit bomb by its substep: fuse, blast, hurting, end.
+02DDBD  data  bomb_fuse_step_handlers  record=2 count=4 code=0
+# 02CB72 "LBSR $80B1; DEC #$3B,X; BNE $6B87; CLRW #$0F,X; CLRW #$14,X; CLRW #$19,X; INC #$29,X": gravity, burns the 32 frames
+# of fuse (field 3B; the dumps show 3B 24, 14, 4 at frames 2670, 2680, 2690 after it landed at ~2662); at 0 stops and
+# goes on. Meanwhile 02CB87 "LBSR $813B; ANDA #$0F; ASLA x3; CMPA #$17,X; BLS": a floor ahead higher than the bomb turns
+# it back ("NEGW #$0F,X"): it slides off the walls while the fuse burns.
+02CB72  func  bomb_fuse
+comment bomb_fuse Burns the fuse (32 frames after landing) while the bomb slides, turning back at a wall; at 0 it stops and explodes.
+# 02CB98 "LDA #$01; STA <$97; CLR <$98" (screen_shake_on 1, kind 0), "LDA #$06; STA <$7E; LDD #$0E20; LBSR $8177" (palette
+# request 6, the white flash: frame 2700 is white), "LDD #$4C00; LBSR $8180" (sound 4C00), "LDA #$9E; STA #$04,X; LDA #$88; STA #$05,X"
+# (kind 9E animation 88, the blast), "LDY #$7A78; LBSR $80B4", "LDA #$C0; STA #$00,X": the same blast as burns_bomb_fuse
+# (03B867: <$97, <$98, 4C00, palette 6 0E20)
+02CB98  func  bomb_explode
+comment bomb_explode Explodes: the screen shakes, a white flash, sound 4C00, the blast animation (kind 9E animation 88) with its first hit box and flags C0.
+# 02CBD4 "LDY #$7A80; LBSR $80B4; LDA #$80; STA #$00,X; LBSR $8174; INC #$29,X": the second hit box (02DA80 "1814 8080 8000
+# 0000": 128 wide and deep) hurts the enemies around once (check_hits_with_enemies), not hittable, and flows into 02CBE5
+02CBD4  func  bomb_blast_hurt
+comment bomb_blast_hurt Hits the enemies around with the blast's large hit box (02DA80), once, then goes to the end step.
+# 02CBE5 "LDA #$06,X; LSRA; BCC; CLR #$00,X": the end step of the table (also entered by falling through from 02CBD4)
+02CBE5  func  bomb_blast_end
+comment bomb_blast_end Takes the bomb away when its blast animation ends.
+# setup 02DDB7: 05 38 / 7A70 / 3C 00 (struct object_setup: kind and animation 0538, box 02DA70, life 3C, points 00)
+# and the hit boxes it puts out: 02DA70 00FF 1008 0400 FC04 (its body), 02DA78 0805 2008 2800 0028 (explosion, 02CBC5
+# "LDY #$7A78"), 02DA80 1814 8080 8000 0000 (the big blast, 02CBD4)
+02DDB7  data  bomb_setup
+02DA70  data  bomb_box
+02DA78  data  bomb_explosion_box
+02DA80  data  bomb_blast_box
+
+# ================= bank 16: the running animal (dogs and squirrels) =================
+# 02D6A6 "CLRD; LBSR $8138; TSTA; BPL $76C7; LDA #$FD; STA #$02,X; CLRW #$28,X; ANDA #$7F on 09; CLRW #$0F,X; LDD #$0480; STD
+# #$04,X": new head of state 4 (thrown; table 02DF0D: 75DA 7637 7658 768E 76A6 76F2 76F5 768D, the World version's 4th was the
+# routine at 02D6C7, which is what the BPL jumps to): when the floor under it is below the edge (a pit: 8138's result
+# negative) the thrown animal drops into it: state FD, no speed, kind 04 animation 80 (the falling puff), see 02D51E.
+# No scenario runs it (stage 6 and 7 have pits; nobody throws an animal into one in the scripts).
+# Replaces the line at 02D6C7 (running_animal_thrown: now the second half); 02D6C7 becomes running_animal_thrown_fly.
+02D6A6  func  running_animal_thrown
+comment running_animal_thrown Thrown (state 4): over a pit (no floor under it) it drops out of sight (state FD, kind 04 animation 80); otherwise it flies on.
+02D6C7  func  running_animal_thrown_fly
+comment running_animal_thrown_fly Thrown over the floor: yelps (sound 5F00) unless quiet, at half speed unless fast, with its hit box.
+# 02D51E "LDA #$06,X; LSRA; BCC $7527; CLR #$00,X": state FD (-3) of the running animals (table 02DF0D read backwards: -3
+# 751E, -2 and -1 7528 the knock steps): gone when the falling animation ends.
+02D51E  func  running_animal_fall_end
+comment running_animal_fall_end Takes the animal away when its falling animation (after it dropped into a pit) ends.
+
+# ================= bank 17 =================
+
+# ---- type DC (list 1, slot 02E075): the food that jumps out of the defeated stage 8 boss ----
+# 07F3A2: type DC = 6075 -> 02E075 "LBRA $624F". Spawned by the stage 8 boss's defeat: 03A776 "LBSR $812C" with Y = 7AD4 or
+# 7ADC (objects.txt stage_8_boss_defeat_blast_child_object / _2): "00 00 00 00 00 01 00 DC" and "... 01 DC" (x 0, y 0, z 0, list 1,
+# state 0 or 1, type DC), by <$58's bit 7, on each frame of the blast. Runs in stage8 (02E24F, 02E255, 02E2C6 only there).
+# Same kind-09 food as food_jump_out (setup 02FA54, move choices 02FA5A) but only the 3rd/4th moves (state bit 0 + 2), a
+# y speed from 02FA44 by <$58, and it stops at an edge instead of falling into a pit.
+02E075  func  stage_8_boss_food_update
+comment stage_8_boss_food_update Runs a piece of food that jumps out of the defeated stage 8 boss (type DC); not removed when it leaves the screen.
+# 02E24F "LDU #$7A24; ASLB; JMP [B,U]": by its state, table 02FA24 (6255 62C6 642A 6455 6477 63C3 63D1 63DA): its states 2-7 are
+# the same routines as food_jump_out_states 02FA34 (6314 6387 642A ...: eaten, shrink, vanish, expire, ...)
+# Replaces "local food_jump_out_update 02E24F u states" (that dispatcher is 02E30B "LDU #$7A34") and the line 02FA24 data
+# food_jump_out_states, which is the table at 02FA34.
+02E24F  func  stage_8_boss_food_run
+comment stage_8_boss_food_run Runs the stage 8 boss's food by its state.
+02FA24  data  stage_8_boss_food_states  record=2 count=8 code=0
+02FA34  data  food_jump_out_states  record=2 count=8 code=0
+# 02E255 "LDU #$7A54; LBSR $80AB; LDA #$80; STA #$00,X; STA #$44,X; LDU #$7A5A; LDA #$30,X; ANDA #$01; ADDA #$02; ASLA; LDU A,U ...":
+# setup the kind-09 food (02FA54), flags 80, field 44 = 80 ("stops at an edge"), a move from the last two of food_move_choices
+# (animation and hit kind, gravity into 3E, x speed, z speed) by the spawn state's bit 0, mirrored by <$58 bit 2, y speed from
+# 02FA44 (0, -40, -80, -100 by <$58 & 7), 3 bounces in 3C, state 1
+02E255  func  stage_8_boss_food_start
+comment stage_8_boss_food_start Sets the food up with one of two jump-out moves by its spawn state, facing a random way with a random depth speed and 3 bounces to make.
+# 02E2C6 "LDD #$19,X; SUBD #$3E,X; STD #$19,X; LBSR $8162; BCC; LDA #$C0; STA #$00,X; DEC #$3C,X; BNE ...; CLRW #$0F,X; CLRW #$14,X;
+# LDA #$80; STA #$3B,X; LDA #$05; STA #$02,X": gravity, bounces on landing with the height from the bounces left (3C << 1), can
+# be eaten (C0); after the last stops, 128 frames in field 3B and state 5 (expire); and "LDA #$44,X; BEQ; LBSR $813B; TSTA; BPL":
+# with a floor missing ahead (a pit) it stops dead and clears field 44: the food does not fall into it
+02E2C6  func  stage_8_boss_food_bounce
+comment stage_8_boss_food_bounce Falls and bounces (lower each time, three in all), then lies for 128 frames; stops dead at a missing floor instead of falling into it.
+
+# ---- type DB (list 1, slot 02E078): a food spawner nothing puts in ----
+# 07F3A0: type DB = 6078 -> 02E078 "LBRA $61B7"; 02E1B7 "LDU #$79E6; ASLB; JMP [B,U]", table 02F9E6 (61BD 61CC). No spawn list
+# has a DB record (spawns.txt) and no child record has type DB (objects.txt: child records with type DC only), no scenario runs
+# it (0 of 29): unused. Its data is the World version's unused kind B7 object's (02F9E0 "B714 79D0 3C00", 02F9EA the child
+# record "00 00 00 02 20 01 00 DC" that unused_walking_donut_speed_up spawns: list 1 type DC); only the DC type is new.
+# Probably a leftover test object: it shows kind 05 animation 06 (the obstacle's, setup 02F9FE as unused_obstacle_setup, which it
+# shares) and drops a food every 16 frames with sound 1C00.
+02E078  func  unused_food_spawner_update
+comment unused_food_spawner_update Unused: runs a hidden obstacle-looking object that drops a piece of food every 16 frames.
+02E1B7  func  unused_food_spawner_run
+comment unused_food_spawner_run Unused: runs the food spawner by its state.
+02F9E6  data  unused_food_spawner_states  record=2 count=2 code=0
+# 02E1BD "LDU #$79FE; LBSR $80AB; LDA #$80; STA #$00,X; INC #$02,X"
+02E1BD  func  unused_food_spawner_start
+comment unused_food_spawner_start Unused: sets the spawner up from setup 02F9FE (kind 05 animation 06), shown and not hittable.
+# 02E1CC "LDA <$16; ANDA #$0F; BNE; LDY #$79EA; LBSR $812C; BCC; LDA <$58; ANDA #$01; STA #$30,U; LDD #$1C00; LBSR $8180"
+02E1CC  func  unused_food_spawner_drop
+comment unused_food_spawner_drop Unused: every 16 frames lets out a type DC food (state 0 or 1 by a random bit) with sound 1C00.
+02F9EA  data  unused_food_spawner_child_object
+
+# Note for the merge: 02F9E0 (unused_walking_donut_setup) and 02F9EA's child record are the World version's unused kind B7 data;
+# the carry placed unused_kind_b7_* right, and only 02E1B7-02E1CC (the DB object) is new. The existing symbols line
+# "02E1EA unused_obstacle_update" is correct (the World version's unused obstacle).
+
+# ---- (names_c)
+# Japan version (simpsons2pj), banks 18 and 1A: the new list 1 objects D5-D9. symbols.txt format; each entry has its evidence above it.
+# How they work together (all in list 1, 5280): D9 and D5 are invisible hit boxes (flags 40, kind 12 animation 17) put in by
+# the stages' spawn lists (assets/data/spawns.txt: D9 in every stage, its state byte = the item number 01-0D, 00 once in
+# stage 6; D5 stage 2 param 0, stage 5 param 2, stage 6 param 1). Hit by a player they let items out: D8 (a released item:
+# hops, lands and turns into a real pickup by its record) or D6 (a food that waits to be hit, then falls and becomes a
+# food pickup). D7 (bank 18) is a rock of stage 5's gorge that raises the floor, can be picked up and thrown, and lets a
+# food out. A hit sets state FE/FF (078093 object_take_flinching_hit), so each state table has its FE/FF words just
+# before its start (signed index): 7F89, 7FB2, 7FE8 and, in bank 18, 7FD1.
+# Run in the scenarios: D9 start/wait in all stages and modes (nothing hits one: 035572 never runs), D5 and D6 in stages
+# 2, 4, 5, 6, 8 (a hit D5 of param 1 ran in stage5: 0355EC, 035600, then D6's setup and 03563D), D7 only to its state 1 in
+# stage 5 (0316F5, 031702, 031731, 031847); D8 never runs (0354B7 not executed).
+
+# ======== bank 1A: the items (objects/scenery_items) ========
+
+# 0354B7 "LDU #$7F30; ASLB; JMP [B,U]": list 1 type D8 (07F495 - 0x28 = 1A, 07F3EA - 0x50 = 6000); its two states are 74BD
+# (setup) and 7520 (lands); put in only as a child of D9 (child record 035FA0) and of D5 (035FDA)
+034000  func  released_item_update
+comment released_item_update Runs an item that a hit container let out: it hops up, falls, and on landing turns into the pickup its record says (a food, a broom, a hammer, a slingshot, an obstacle).
+
+# 0354BD "LDU #$7FA8; LBSR $80AB" (kind 12 animation 17, an empty box), "LDA #$88; STA #$00,X" (shown, with a shadow), 0354C8 "LDU #$7F34 ...
+# LDA #$30,X; ASLA; ASLA; LEAU A,U; LDD ,U; STD #$04,X" (the record by its parameter: kind and animation, 3E the type it will turn
+# into, attributes), 0354E8 "LDD #$0600; STD #$19,X" (z speed up); parameter 0E (record 14) is flung sideways (0354FD "LDD #$0400;
+# STD #$0F,X", floor height 0), else 035505 "LBSR $8138 ... ASLA x3; STA #$5D,X" (the floor height under it); 035511 "LDU #$7F78
+# ... LDA A,U; STA #$30,X" turns the record number into the parameter the pickup will have
+0354BD  func  released_item_start
+comment released_item_start Sets the item up from its record (kind, animation, the type it will turn into), sends it up and keeps its floor height.
+
+# 035520 "LBSR $80B1" (gravity; carry = landed), 03552B "LDD #$2000; LBSR $8180" (a landing sound), 03552E "LDA #$3E,X; STA #$01,X"
+# (its type becomes the record's), "CLR #$02,X" (that type's state 0), "CLRW #$28,X"; the types are 27 (food_update), FC (item_update),
+# 2D (bouncing_throwable_update), 00 (obstacle_update) and DA; 035520 is also step 1 of D6's hit (035FF4)
+035520  func  released_item_land
+comment released_item_land Falls until it lands, then plays a sound and turns into the pickup of the type its record gave, starting that type's state 0.
+
+# 03553B "LDU #$7F8D; ASLB; JSR [B,U]; LBSR $8093; LBRA $8183": list 1 type D9 (07F495 - 0x27 = 1A, 07F3EA - 0x4E = 6003); a hit by a
+# player's attack makes 078093 set state FE/FF, which 7F89 (7572 7572) runs; stage 1's object at frame 6000 (kref --dump): flags 40,
+# kind 12 animation 17, state 1, field 30 = 9 (a broom)
+034003  func  hidden_item_update
+comment hidden_item_update Runs an invisible hit box in the scenery that, hit by a player, lets out the item its number says (a food, a weapon or an obstacle).
+
+# 035547 "LDU #$7FA8; LBSR $80AB" (kind 12 animation 17), "LDA #$10; STA #$09,X", 03554F "LDU #$7F91 ... LDA A,U; STA #$3D,X" (field 3D
+# from the item number: 0 for 0, 1 for 1-14), 03555D "BEQ" over 03555F "LDA #$40; STA #$00,X" (flags 40: can be hit, not drawn)
+035547  func  hidden_item_start
+comment hidden_item_start Sets the hidden item up as an invisible hit box (flags 40), unless its item number is 0.
+
+# 035567 "LDA #$30,X; BEQ $7571" (item 0: never reacts), "LDA #$00,X; BPL $7571" (not drawn: waits), else falls into 035572
+035567  func  hidden_item_wait
+comment hidden_item_wait Waits to be hit; an item number of 0 never reacts.
+
+# 035572 "LDU #$7FAE; LDB #$29,X; ASLB; JMP [B,U]": the step table 7FAE is 757B (release) and 75AB (vanish)
+035572  func  hidden_item_hit_steps
+comment hidden_item_hit_steps Runs the hit hidden item's substep.
+
+# 03557B "LDA #$80; STA #$00,X" (now drawn), 035580 "LDA #$3D,X; BNE" then "LDD #$1298" (kind 12 animation 98, only if 3D is 0: items
+# 15/16, no spawn uses them) or "LDD #$0480" (kind 04 animation 80, the hit sparks), 035593 "LDD #$1C00; LBSR $8180" (a sound), 035599
+# "LDY #$7FA0; LBSR $812C" (child record 035FA0: type D8, list 1, dy 2), 0355A1 "LDA #$30,X; STA #$30,U" (the child gets the item
+# number), 0355A7 "INC #$29,X"
+03557B  func  hidden_item_release
+comment hidden_item_release Shows its hit sparks, sounds, and puts in a released item with its own item number.
+
+# 0355AB "LDA #$06,X; LSRA; BCC; CLR #$00,X" (the animation has run to its end: free the slot)
+0355AB  func  hidden_item_vanish
+comment hidden_item_vanish Frees the hidden item once its sparks have run to their end.
+
+# 0355B5 "LDU #$7FB6; ASLB; JSR [B,U]; LBSR $8093; LBRA $8183": list 1 type D5 (07F495 - 0x2B = 1A, 07F3EA - 0x56 = 6021); states 7FB6 =
+# 75C1 (setup) and 75D4 (RTS); FE/FF at 7FB2 = 75D5; spawn records: stage 2 param 0 (x 0680), stage 5 param 2 (x 01D0), stage 6
+# param 1 (x 0110); runs in stages 2, 4, 5, 6 and 8 (setup)
+034021  func  scenery_dropper_update
+comment scenery_dropper_update Runs an invisible hit box in the scenery that, hit by a player, drops what its parameter says: two high foods, two low foods or an obstacle.
+
+# 0355C1 "LDU #$7FA8; LBSR $80AB" (kind 12 animation 17), "LDA #$40; STA #$00,X" (can be hit, not drawn), "LDA #$10; STA #$09,X", "INC #$02,X"
+0355C1  func  scenery_dropper_start
+comment scenery_dropper_start Sets the dropper up as an invisible hit box.
+
+# 0355D4 "RTS": state 1, waiting for the hit
+0355D4  func  scenery_dropper_wait
+comment scenery_dropper_wait Does nothing until the dropper is hit.
+
+# 0355D5 "LDU #$7FE2; LDA #$30,X; ASLA; JMP [A,U]": by the parameter 0, 1, 2 -> 75DE, 75EC, 75FA (7FE2)
+0355D5  func  scenery_dropper_hit
+comment scenery_dropper_hit Runs the hit dropper's reaction by its parameter.
+
+# 0355DE "LDY #$7FBA; LBSR $812C; LDY #$7FC2; LBSR $812C; BRA $7600": two D6 at dx -24 and +24, dz 24, with state 1 (anim 8C)
+0355DE  func  scenery_dropper_drop_two_high_foods
+comment scenery_dropper_drop_two_high_foods Puts in two popped foods up in the air at its two sides, then breaks.
+
+# 0355EC "LDY #$7FCA ... LDY #$7FD2 ... BRA $7600": two D6 at dx -28 (dz 0) and -8 (dz 16), with state 0 (anim 8A)
+0355EC  func  scenery_dropper_drop_two_foods
+comment scenery_dropper_drop_two_foods Puts in two popped foods low at its left, then breaks.
+
+# 0355FA "LDY #$7FDA; LBSR $812C" (child record 035FDA: D8 at dx -120, dy -8 with state 0E: record 14, a thrown obstacle), then 035600 "LDD
+# #$1C00; LBSR $8180" (the sound; the tail the two before share), "CLR #$00,X" (the dropper is freed)
+0355FA  func  scenery_dropper_drop_obstacle
+comment scenery_dropper_drop_obstacle Puts in a released obstacle flung in from the left, then breaks.
+
+# 03560A "LDU #$7FEC; ASLB; JSR [B,U]; LBSR $8093; LBRA $8183": list 1 type D6 (07F495 - 0x2A = 1A, 07F3EA - 0x54 = 6024); states 7FEC =
+# 7629 (setup), 763D (appears), then 7671 (RTS) by the table running on; FE/FF at 7FE8 = 7616; put in by D5's 0355DE/0355EC (state 0 or 1
+# in its record: the parameter); runs in stage5
+034024  func  popped_food_update
+comment popped_food_update Runs a food that pops out of a scenery dropper: it appears, waits to be hit, then falls and turns into a food pickup.
+
+# 035629 "LDU #$7FF6; LBSR $80AB" (kind 11 animation 0D, an empty box), "LDA #$80; STA #$00,X", "LDA #$10; STA #$09,X", "INC #$02,X"
+035629  func  popped_food_start
+comment popped_food_start Sets the popped food up showing kind 11's animation 0D.
+
+# 03563D "LDA #$06,X; LSRA; BCC" (waits for that animation to end), "LDA #$C0; STA #$00,X" (drawn and can be hit), "LDA #$09; STA #$04,X"
+# (kind 09, the foods), 03564D "LDU #$7FFC ... LDA A,U; STA #$05,X" (animation 8A, 8C or 08 by the parameter), "ANDA #$7F; STA #$30,X"
+# (the parameter becomes the food's), 03565D "LDA #$27; STA #$3E,X" (it will be type 27), 035663 "LBSR $8138 ... STA #$5D,X"
+03563D  func  popped_food_appear
+comment popped_food_appear Once its first animation ends, becomes a food (kind 09, an animation by its parameter) that can be hit, to be a food pickup later.
+
+# 035671 "RTS": state 2 (the state table runs on past its two words into 7671)
+035671  func  popped_food_wait
+comment popped_food_wait Does nothing: the food waits to be hit.
+
+# 035616 "LDU #$7FF2; LDB #$29,X; ASLB; JMP [B,U]": the hit's steps 761F, then 7520 (released_item_land)
+035616  func  popped_food_hit_steps
+comment popped_food_hit_steps Runs the hit popped food's substep.
+
+# 03561F "LDD #$1C00; LBSR $8180" (a sound), "INC #$29,X"
+03561F  func  popped_food_hit
+comment popped_food_hit Sounds and goes on to fall (released_item_land then turns it into a type 27 food).
+
+# ======== bank 18: the food rock (objects/bank_entries) ========
+
+# 0316F5 "LDU #$7FD5; ASLB; JSR [B,U]; LBRA $8183": list 1 type D7 (07F495 - 0x29 = 18, 07F3EA - 0x52 = 6054 = slot 030054); its 7 states
+# at 7FD5 are 7702 7847 7830 7812 785A 787E 7897 and FE/FF at 7FD1 (76FE); the same numbering as the obstacles of bank 16 (3 picked up,
+# 4 thrown: players/states.c "OBJECT(picked_up)->state = 3u", player_release_throw "OBJECT(held)->state = 4u"); spawn: stage 5 x 0398,
+# state byte 0; kind 05 animation 36 (a round rock: stage5 frame 7300), flags C0; runs in stage5 from frame ~7000
+030054  func  food_rock_update
+comment food_rock_update Runs a rock of stage 5's gorge that raises the floor, can be picked up and thrown, and lets a food out as it is thrown.
+
+# 0316FE "CLR #$00,X; RTS" (state FE/FF, also when the floor cannot be raised: 0317B8 "LDA #$FE; STA #$02,X")
+0316FE  func  food_rock_remove
+comment food_rock_remove Frees the rock's slot.
+
+# 031702 "LDA #$28,X; BNE" (the first time: 031707 "LDU #$7FE3; LBSR $80AB" kind 05 animation 36, "LDA #$40; STA #$5B,X; STA #$28,X; STA #$3D,X", y - 2),
+# then "LDD #$0C,X; CMPD #$0160; BCC" (waits until its x is below 0160, on screen), "LDA #$04; BSR $7731" (raises the floor 4), "INC #$02,X"
+031702  func  food_rock_start
+comment food_rock_start Sets the rock up and, once on screen, raises the floor under it by 4 steps and stands.
+
+# 031731 "STA $188B" (the steps), "LBSR $8150" (the floor cell under it), "ORA #$02; STA $1FC2" (puts the floor map in view), the 5 cells from
+# the one at the object's place - 2 (031757 "LDA #$05; STA <$F4") must all equal the cell kept in 33 (0317B8: else state FE), then each takes its
+# height + 188B (03178B "ANDA #$0F; ADDA $188B; CMPA #$10"; 10 or more fails), "INC #$31,X" (raised), "ANDA #$FC; STA $1FC2"; the
+# same as bank 16's obstacle_raise_floor (02CDE3), over 5 cells instead of 3
+031731  func  food_rock_raise_floor
+comment food_rock_raise_floor Raises the 5 floor cells under the rock by A steps; if they differ or would overflow, the rock is removed instead.
+
+# 0317CF "LDA #$33,X ... STA ,U" five times, "CLR #$31,X": the cells get their kept value back (bank 16's obstacle_restore_floor 02CE81)
+0317CF  func  food_rock_restore_floor
+comment food_rock_restore_floor Gives the 5 floor cells under the rock their old value back.
+
+# 031812 "LDA #$3D,X; BNE $7824" (carried): "DEC #$02,X" (back to state 2), "CLR #$28,X; CLR #$1D,X", "BSR $77CF"; else (no longer carried) "LDA #$B7; STA
+# #$05,X" (animation B7), state 5, "LBRA $787E". Players set state 3 and carried = 1 on picking up (players/states.c "OBJECT(picked_up)->state = 3u")
+031812  func  food_rock_pick_up
+comment food_rock_pick_up Picked up: gives the floor back and follows its carrier; if it is no longer carried, falls.
+
+# 031830 "LDU #$7FE9; LDA #$28,X; ASLA; JMP [A,U]": the carried rock's action by field 28: 0 -> 031847 (RTS), 1 -> 031839, 2 -> 031848
+031830  func  food_rock_carried_steps
+comment food_rock_carried_steps Runs the carried rock's action: nothing, set on the floor, or lift a step.
+
+# 031839 "LDD #$5C,X; STD #$16,X" (z = the floor height), "LDA #$80; STA #$06,X" (drawn again), "DEC #$28,X"
+031839  func  food_rock_set_on_floor
+comment food_rock_set_on_floor Puts the rock's height at the floor's and redraws it.
+
+# 031848 "LDD #$0002; ADDD #$16,X; STD #$16,X" (z + 2), "STA #$06,X", "DEC #$28,X"
+031848  func  food_rock_lift_step
+comment food_rock_lift_step Raises the rock 2 and redraws it.
+
+# 031847 "RTS": state 1 (the rock stands; the only state but 0 that runs in the scenarios)
+031847  func  food_rock_stand
+comment food_rock_stand Does nothing: the rock stands, solid.
+
+# 03185A "CLR #$3D,X", "LDD #$FF00; STD #$14,X" (y speed), "LDD #$0600; STD #$19,X" (z speed up), flags 80, "LDY #$7FC9; LBSR $80B4" (hit
+# box), "LDY #$7FEF; LBSR $812C" (child record 031FEF: D8 with state 10, record 16 = food 0996), "INC #$02,X"; state 4 is what a player's
+# throw sets
+03185A  func  food_rock_thrown
+comment food_rock_thrown Thrown: hops up and ahead with its hit box out and lets a food out (a released item of record 16).
+
+# 03187E "LBSR $80B1" (gravity), landed: "CLRW #$14,X", "LDD #$6C00; LBSR $8180" (the smash sound, as obstacle_smashed's), "LDA #$80; STA
+# #$05,X" (the breaking animation), "INC #$02,X"; always "LBRA $8174" (check_hits_with_enemies)
+03187E  func  food_rock_fly
+comment food_rock_fly Flies hurting the enemies it touches; on landing smashes with a sound and its breaking animation.
+
+# 031897 "LDA #$06,X; LSRA; BCC; CLR #$00,X"
+031897  func  food_rock_break_end
+comment food_rock_break_end Frees the rock once its breaking animation has run to its end.
+
+# ======== the items' data ========
+
+# 035F34: 17 records of 4 bytes read by 0354C8 by the item number (field 30): kind+animation word, the type it will turn into (3E), the
+# attributes: 0: 05B9 DA 87 / 1-7: 0980 0982 0984 0986 0988 098A 098C, 27 00 (foods, kind 09) / 8: 0992 27 / 9: 0680 FC (broom) /
+# 10: 0780 FC (hammer) / 11: 0880 FC (slingshot) / 12: 05B9 DA 87 (an obstacle) / 13: 049A 2D (a bouncing throwable) / 14: 058C 00 (an
+# obstacle thrown in, type 00) / 15: 0994 27 / 16: 0996 27 (foods). 17 x 4 = 68 bytes (replaces object_1a_slot_0_records)
+struct released_item_record 04 rom
+field released_item_record 00 kind u8
+field released_item_record 01 animation u8
+field released_item_record 02 landed_type s8
+field released_item_record 03 attributes u8
+035F34  table  released_item_records[17]  released_item_record
+
+# 035F78 (035511 "LDU #$7F78 ... LDA A,U; STA #$30,X"): the parameter the pickup gets by the record number (food varieties 0, 2, 4, 6, 8, 0A, 0C, 12, 14, 16 are
+# the animations 80 + it; the weapons 0, 1, 2 for the broom, hammer and slingshot)
+035F78  table  released_item_pickup_parameters[17]  u8
+
+# 035F30: D8's states (74BD, 7520); 035F8D: D9's (7547, 7567); 035F89: its FE/FF (7572 7572); 035FAE: its hit steps (757B, 75AB)
+035F30  data  released_item_states
+035F89  data  hidden_item_hit_states
+035F8D  data  hidden_item_states
+035FAE  data  hidden_item_hit_step_handlers
+
+# 035F91: 03554F "LDU #$7F91 ... STA #$3D,X": 0, then 1 for items 1-14 (the next two bytes are the child record's: the table is read only to 14)
+035F91  table  hidden_item_uses_sparks[15]  u8
+
+# 035F28: the box all these objects take (8 bytes: 00 00 02 02 02 00 02 00); 035FA8, 035FF6 their setups (kind 12 animation 17; kind 11
+# animation 0D), box 7F28, life 3C, 0 points
+035F28  data  scenery_item_box
+035FA8  data  scenery_item_object_setup
+035FF6  data  popped_food_object_setup
+
+# 035FA0 "LDY #$7FA0; LBSR $812C" (03559C): dx 0, dy 2, dz 0, list 1, state 0 (the item number is copied after), type D8
+035FA0  table  hidden_item_released_child[1]  child_object
+
+# D5: FE/FF 035FB2 (75D5 75D5), states 035FB6 (75C1, 75D4), the reaction by parameter 035FE2 (75DE, 75EC, 75FA)
+035FB2  data  scenery_dropper_hit_states
+035FB6  data  scenery_dropper_states
+035FE2  data  scenery_dropper_hit_by_parameter
+
+# D5's children: 035FBA, 035FC2 (D6, state 1: dx -24 / +24, dz 24), 035FCA, 035FD2 (D6, state 0: dx -28 / -8, dz 0 / 16), 035FDA (D8,
+# state 0E: dx -120, dy -8)
+035FBA  table  scenery_dropper_popped_foods[4]  child_object
+035FDA  table  scenery_dropper_released_obstacle[1]  child_object
+
+# D6: FE/FF 035FE8 (7616 7616), states 035FEC (7629, 763D), hit steps 035FF2 (761F, 7520); the animation by the parameter 035FFC (8A, 8C,
+# 08; the 4th byte FF is the bank's last)
+035FE8  data  popped_food_hit_states
+035FEC  data  popped_food_states
+035FF2  data  popped_food_hit_step_handlers
+035FFC  table  popped_food_animations[3]  u8
+
+# bank 18: D7's FE/FF 031FD1 (76FE 76FE), states 031FD5, the carried actions 031FE9 (7847 7839 7848), setup 031FE3 (kind 05 animation 36,
+# box 7FC1, life 3C), boxes 031FC1 and 031FC9 (standing and thrown: 03185A "LDY #$7FC9"), food child 031FEF
+031FD1  data  food_rock_hit_states
+031FD5  data  food_rock_states
+031FE9  data  food_rock_carried_actions
+031FE3  data  food_rock_object_setup
+031FC1  data  food_rock_box
+031FC9  data  food_rock_thrown_box
+031FEF  table  food_rock_released_food[1]  child_object
+
+# ======== summary ========
+# D5 scenery_dropper (034021): invisible hit box over scenery in stages 2, 5 and 6; hit, drops two foods (params 0, 1: popped_food, D6) or an obstacle (param 2: a released item).
+# D6 popped_food (034024): a food that appears after an animation, waits to be hit, then falls and becomes a food pickup (type 27).
+# D7 food_rock (030054): stage 5's liftable rock; raises the floor under it, thrown it hops, hurts enemies, lets a food out and smashes (6C00).
+# D8 released_item (034000): an item in flight (hops, lands) that turns into a pickup by its record: foods, broom/hammer/slingshot, obstacles, a bouncing throwable.
+# D9 hidden_item (034003): invisible hit box, in every stage (3-4 each, params 1-13, one 0 in stage 6 that never reacts); hit, lets out the item its number says.
+# Not confirmed: what kind 12 animation 17 / kind 11 animation 0D look like (all these objects are not drawn or show only a short effect), the meaning of field 28 (1 / 2) of the carried rock (the players' side not read), and the foods' names (kind 09 animations 80-96 by variety).
+
+# 022DFA "INCW #$3D,X", falling into stage_7_boss_approach: every walk call counts the boss's walking time (field 3D),
+# where the World version counted it only when nothing had started
+022DFA  func  stage_7_boss_count_walk_time
+comment stage_7_boss_count_walk_time Counts the boss's walking time (field 3D), then walks it on as stage_7_boss_approach.
+
+# the stories' operations: one more than the base's 38, the bonus for the vitality left (03E7C8 "LDA #$01; STA #$2C,X"), which the
+# scripts of the stages' ends give as 26 (03EA80 "26 08 ...")
+03F023  data  story_actor_operations  record=2 count=39 code=0
+
+# --- tables of code with other lengths than the 2 players World version's: the attract's scenes (four demos), stage 6's
+# steps, the ending's (two: the game over's follow it), an enemy's reactions (13 and 14: knocked far), a player's
+# second sprite's states and a carried obstacle's
+
+drop attract_scene_handlers
+07E605  data  attract_scene_handlers  record=2 count=9 code=0
+drop stage_6_steps
+07E713  data  stage_6_steps  record=2 count=10 code=0
+drop ending_steps
+07E763  data  ending_steps  record=2 count=2 code=0
+drop enemy_hit_reaction_handlers
+07F647  data  enemy_hit_reaction_handlers  record=2 count=15 code=0
+drop player_second_sprite_states
+03FE82  data  player_second_sprite_states  record=2 count=16 code=0
+drop carried_obstacle_states
+02DC63  data  carried_obstacle_states  record=2 count=10 code=0 first=-2
+
+# --- the bosses' tables that the carry did not find, for the code that reads them was changed
+# the football player's and the stage 3 boss's, read one before by the players (03DDA5, 03DF35)
+03DDA6  table  football_player_attack_delays_by_players[4]  u8
+03DF36  table  stage_3_boss_slow_attack_chances_by_players[3]  u8
+# stage 7's boss may guard as it attacks at once (023119 reads stage_7_boss_hit_boxes + 24)
+023A16  table  stage_7_boss_guard_chances_by_players[4]  u8
+describe stage_7_boss_guard_chances_by_players chances in 256 that the boss of stage 7 can not be hurt as it attacks at once, by the players less one
+
+# --- the kid in sunglasses' setup (029FED) leads to 7FCD, which in its new bank is the unused end of cemetery_umbrella_goon_xs:
+# a box of zeros, that nothing touches
+029FC3  table  cemetery_umbrella_goon_xs[5]  u16
+029FCD  data  kid_in_sunglasses_setup_box
+029FED  data  kid_in_sunglasses_setup
+
+# --- the bonuses' results: a box's tiles come after how many rows it has (021374 "LDB ,Y+"), for there are two: a place's and the
+# time left's; and the text beside the timer
+drop bonus_result_box_tiles
+021DDF  table  bonus_result_box_rows[1]  u8
+021DE0  data  bonus_result_box_tiles
+021E18  table  bonus_time_box_rows[1]  u8
+021E19  data  bonus_time_box_tiles
+021D6D  data  bonus_time_text
+
+# --- the health left at a stage's end, counted down into points as its story goes on (story_actor_run reads the box at 03F000,
+# five rows of 7 tiles)
+03F000  data  vital_bonus_box_tiles

@@ -46,18 +46,27 @@
   ],
   "saves": [
     "{install}/simpsons.scores",
+    "{install}/simpsons-japan.scores",
     "{install}/simpsons.state",
+    "{install}/simpsons-japan.state",
     "{install}/simpsons.nv",
+    "{install}/simpsons-arcade.ini",
     "{install}/simpsons.ini",
     "{install}/controls.ini",
     "{local}/The Simpsons/simpsons.scores",
+    "{local}/The Simpsons/simpsons-japan.scores",
     "{local}/The Simpsons/simpsons.state",
+    "{local}/The Simpsons/simpsons-japan.state",
     "{local}/The Simpsons/simpsons.nv",
+    "{local}/The Simpsons/simpsons-arcade.ini",
     "{local}/The Simpsons/simpsons.ini",
     "{local}/The Simpsons/controls.ini",
     "{home}/Library/Application Support/The Simpsons/simpsons.scores",
+    "{home}/Library/Application Support/The Simpsons/simpsons-japan.scores",
     "{home}/Library/Application Support/The Simpsons/simpsons.state",
+    "{home}/Library/Application Support/The Simpsons/simpsons-japan.state",
     "{home}/Library/Application Support/The Simpsons/simpsons.nv",
+    "{home}/Library/Application Support/The Simpsons/simpsons-arcade.ini",
     "{home}/Library/Application Support/The Simpsons/simpsons.ini",
     "{home}/Library/Application Support/The Simpsons/controls.ini"
   ],
@@ -184,6 +193,15 @@
       "defaults": { "demo_sound": "1" }
     },
     {
+      "id": "version", "label": "Version", "group": "Game",
+      "help": "World, or the Japanese game's rules. Japan needs your own simpsons2pj.zip beside the game.",
+      "choices": [
+        { "label": "World", "set": { "version": "world" } },
+        { "label": "Japan", "set": { "version": "japan" } }
+      ],
+      "defaults": { "version": "world" }
+    },
+    {
       "id": "difficulty", "label": "Difficulty", "group": "Game",
       "help": "The cabinet's difficulty setting.",
       "choices": [
@@ -226,6 +244,15 @@
         { "label": "The arcade's", "set": { "bart_shirt": "arcade" } }
       ],
       "defaults": { "bart_shirt": "orange" }
+    },
+    {
+      "id": "vibration", "label": "Vibration", "group": "Game",
+      "help": "The game controllers vibrate with the blows given and taken and when the screen shakes.",
+      "choices": [
+        { "label": "On", "set": { "vibration": "1" } },
+        { "label": "Off", "set": { "vibration": "0" } }
+      ],
+      "defaults": { "vibration": "1" }
     }
   ]
 }

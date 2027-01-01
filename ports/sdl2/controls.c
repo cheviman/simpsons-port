@@ -25,38 +25,38 @@
 #define FILE_VERSION  1
 
 /* The controls' names in controls.ini */
-static const char *const control_names[CONTROLS] = {
-	[CONTROL_UP] = "up", [CONTROL_DOWN] = "down", [CONTROL_LEFT] = "left", [CONTROL_RIGHT] = "right",
-	[CONTROL_ATTACK] = "attack", [CONTROL_JUMP] = "jump", [CONTROL_START] = "start",
+static const char *const control_names[BINDINGS] = {
+	[BINDING_UP] = "up", [BINDING_DOWN] = "down", [BINDING_LEFT] = "left", [BINDING_RIGHT] = "right",
+	[BINDING_ATTACK] = "attack", [BINDING_JUMP] = "jump", [BINDING_START] = "start",
 };
 
 /* MAME's keys for the four players: player 1 the arrows, Z or Left Ctrl attack, X jump (MAME's Left Alt too is left
    out: Alt is the system's, Alt+Tab, Alt+Enter, Alt+F4, and as JUMP it ended the pause on Alt+Tab, Sebas: "esta doble
    bindeado"), Enter or 1; player 2 R F D G, A, S, 2; player 3 I K J L, Right Ctrl, Right Shift, 3; player 4 the
    keypad's 8 2 4 6, 0 and its point, 4 */
-static const SDL_Scancode default_keys[CONTROL_PLAYERS][CONTROLS][CONTROL_KEYS] = {
+static const SDL_Scancode default_keys[BINDING_PLAYERS][BINDINGS][CONTROL_KEYS] = {
 	{
-		[CONTROL_UP] = { SDL_SCANCODE_UP }, [CONTROL_DOWN] = { SDL_SCANCODE_DOWN },
-		[CONTROL_LEFT] = { SDL_SCANCODE_LEFT }, [CONTROL_RIGHT] = { SDL_SCANCODE_RIGHT },
-		[CONTROL_ATTACK] = { SDL_SCANCODE_Z, SDL_SCANCODE_LCTRL }, [CONTROL_JUMP] = { SDL_SCANCODE_X },
-		[CONTROL_START] = { SDL_SCANCODE_RETURN, SDL_SCANCODE_1 },
+		[BINDING_UP] = { SDL_SCANCODE_UP }, [BINDING_DOWN] = { SDL_SCANCODE_DOWN },
+		[BINDING_LEFT] = { SDL_SCANCODE_LEFT }, [BINDING_RIGHT] = { SDL_SCANCODE_RIGHT },
+		[BINDING_ATTACK] = { SDL_SCANCODE_Z, SDL_SCANCODE_LCTRL }, [BINDING_JUMP] = { SDL_SCANCODE_X },
+		[BINDING_START] = { SDL_SCANCODE_RETURN, SDL_SCANCODE_1 },
 	},
 	{
-		[CONTROL_UP] = { SDL_SCANCODE_R }, [CONTROL_DOWN] = { SDL_SCANCODE_F },
-		[CONTROL_LEFT] = { SDL_SCANCODE_D }, [CONTROL_RIGHT] = { SDL_SCANCODE_G },
-		[CONTROL_ATTACK] = { SDL_SCANCODE_A }, [CONTROL_JUMP] = { SDL_SCANCODE_S }, [CONTROL_START] = { SDL_SCANCODE_2 },
+		[BINDING_UP] = { SDL_SCANCODE_R }, [BINDING_DOWN] = { SDL_SCANCODE_F },
+		[BINDING_LEFT] = { SDL_SCANCODE_D }, [BINDING_RIGHT] = { SDL_SCANCODE_G },
+		[BINDING_ATTACK] = { SDL_SCANCODE_A }, [BINDING_JUMP] = { SDL_SCANCODE_S }, [BINDING_START] = { SDL_SCANCODE_2 },
 	},
 	{
-		[CONTROL_UP] = { SDL_SCANCODE_I }, [CONTROL_DOWN] = { SDL_SCANCODE_K },
-		[CONTROL_LEFT] = { SDL_SCANCODE_J }, [CONTROL_RIGHT] = { SDL_SCANCODE_L },
-		[CONTROL_ATTACK] = { SDL_SCANCODE_RCTRL }, [CONTROL_JUMP] = { SDL_SCANCODE_RSHIFT },
-		[CONTROL_START] = { SDL_SCANCODE_3 },
+		[BINDING_UP] = { SDL_SCANCODE_I }, [BINDING_DOWN] = { SDL_SCANCODE_K },
+		[BINDING_LEFT] = { SDL_SCANCODE_J }, [BINDING_RIGHT] = { SDL_SCANCODE_L },
+		[BINDING_ATTACK] = { SDL_SCANCODE_RCTRL }, [BINDING_JUMP] = { SDL_SCANCODE_RSHIFT },
+		[BINDING_START] = { SDL_SCANCODE_3 },
 	},
 	{
-		[CONTROL_UP] = { SDL_SCANCODE_KP_8 }, [CONTROL_DOWN] = { SDL_SCANCODE_KP_2 },
-		[CONTROL_LEFT] = { SDL_SCANCODE_KP_4 }, [CONTROL_RIGHT] = { SDL_SCANCODE_KP_6 },
-		[CONTROL_ATTACK] = { SDL_SCANCODE_KP_0 }, [CONTROL_JUMP] = { SDL_SCANCODE_KP_PERIOD },
-		[CONTROL_START] = { SDL_SCANCODE_4 },
+		[BINDING_UP] = { SDL_SCANCODE_KP_8 }, [BINDING_DOWN] = { SDL_SCANCODE_KP_2 },
+		[BINDING_LEFT] = { SDL_SCANCODE_KP_4 }, [BINDING_RIGHT] = { SDL_SCANCODE_KP_6 },
+		[BINDING_ATTACK] = { SDL_SCANCODE_KP_0 }, [BINDING_JUMP] = { SDL_SCANCODE_KP_PERIOD },
+		[BINDING_START] = { SDL_SCANCODE_4 },
 	},
 };
 
@@ -64,21 +64,21 @@ static const SDL_Scancode default_keys[CONTROL_PLAYERS][CONTROLS][CONTROL_KEYS] 
 #define ONE_BUTTON(first)  { first, NO_BUTTON, NO_BUTTON }
 
 /* Every player's game controller: the pad moves (as the stick does), A attacks, B jumps, Start */
-static const SDL_GameControllerButton default_buttons[CONTROLS][CONTROL_BUTTONS] = {
-	[CONTROL_UP] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_DPAD_UP), [CONTROL_DOWN] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_DPAD_DOWN),
-	[CONTROL_LEFT] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_DPAD_LEFT),
-	[CONTROL_RIGHT] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_DPAD_RIGHT),
-	[CONTROL_ATTACK] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_A), [CONTROL_JUMP] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_B),
-	[CONTROL_START] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_START),
+static const SDL_GameControllerButton default_buttons[BINDINGS][CONTROL_BUTTONS] = {
+	[BINDING_UP] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_DPAD_UP), [BINDING_DOWN] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_DPAD_DOWN),
+	[BINDING_LEFT] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_DPAD_LEFT),
+	[BINDING_RIGHT] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_DPAD_RIGHT),
+	[BINDING_ATTACK] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_A), [BINDING_JUMP] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_B),
+	[BINDING_START] = ONE_BUTTON(SDL_CONTROLLER_BUTTON_START),
 };
 
-control_binding control_bindings[CONTROL_PLAYERS][CONTROLS];
+control_binding control_bindings[BINDING_PLAYERS][BINDINGS];
 
 static char file_path[1024];
 
 static void set_defaults(int player)
 {
-	for (int control = 0; control < CONTROLS; control++)
+	for (int control = 0; control < BINDINGS; control++)
 	{
 		control_binding *binding = &control_bindings[player][control];
 
@@ -163,9 +163,9 @@ static void read_line(int player, char *line)
 		return;
 	*equals = 0;
 	name = trimmed(line);
-	for (control = 0; control < CONTROLS && strcmp(control_names[control], name) != 0; control++)
+	for (control = 0; control < BINDINGS && strcmp(control_names[control], name) != 0; control++)
 		;
-	if (control == CONTROLS)
+	if (control == BINDINGS)
 		return;
 	binding = &control_bindings[player][control];
 	bar = strchr(equals + 1, '|');
@@ -199,7 +199,7 @@ void controls_open(const char *path)
 	char line[LINE_SIZE];
 	int player = 0, number = 0;
 
-	for (int each = 0; each < CONTROL_PLAYERS; each++)
+	for (int each = 0; each < BINDING_PLAYERS; each++)
 		set_defaults(each);
 	SDL_strlcpy(file_path, path, sizeof(file_path));
 	file = fopen(file_path, "r");
@@ -214,7 +214,7 @@ void controls_open(const char *path)
 		if (sscanf(trimmed(line), "version = %d", &number) == 1)
 			continue;
 		if (sscanf(trimmed(line), "[player %d]", &number) == 1)
-			player = number >= 1 && number <= CONTROL_PLAYERS ? number - 1 : -1;
+			player = number >= 1 && number <= BINDING_PLAYERS ? number - 1 : -1;
 		else if (player >= 0)
 			read_line(player, line);
 	}
@@ -232,10 +232,10 @@ void controls_save(void)
 		"; The Simpsons Arcade Game reads it as well (its coins are 5 to 8 and a game controller's Back, F2 the test\n"
 		"; switch).\n", file);
 	fprintf(file, "version = %d\n", FILE_VERSION);
-	for (int player = 0; player < CONTROL_PLAYERS; player++)
+	for (int player = 0; player < BINDING_PLAYERS; player++)
 	{
 		fprintf(file, "\n[player %d]\n", player + 1);
-		for (int control = 0; control < CONTROLS; control++)
+		for (int control = 0; control < BINDINGS; control++)
 		{
 			const control_binding *binding = &control_bindings[player][control];
 			bool first = true;
@@ -274,7 +274,7 @@ void controls_bind_key(int player, int control, SDL_Scancode key)
 {
 	control_binding *binding = &control_bindings[player][control];
 
-	for (int other = 0; other < CONTROLS; other++)
+	for (int other = 0; other < BINDINGS; other++)
 	{
 		SDL_Scancode *keys = control_bindings[player][other].keys;
 
@@ -295,7 +295,7 @@ void controls_bind_button(int player, int control, SDL_GameControllerButton butt
 {
 	control_binding *binding = &control_bindings[player][control];
 
-	for (int other = 0; other < CONTROLS; other++)
+	for (int other = 0; other < BINDINGS; other++)
 	{
 		SDL_GameControllerButton *buttons = control_bindings[player][other].buttons;
 

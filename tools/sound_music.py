@@ -1,15 +1,15 @@
 """
 Name:        sound_music.py
-Description: the sound program's music as Standard MIDI Files, a song a file, and back byte for byte
-Version:     0.1.0
+Description: the sound program's music as Standard MIDI Files, a song a file
+Version:     0.2.0
 Created:     06-11-2026
-Modified:    06-11-2026
+Modified:    01-01-2027
 Author:      Sebastian Toyos
 
-For tools/sound_data_assets.py, which writes the music into assets/sound_data/music: a file a song header (the
+For tools/sound_data_assets.py, which writes the music into assets/sound_data/music: a file for each song header (the
 commands 80-AF that play it: sound_symbols.txt's song_headers and song_banks), named by what the game plays it for
-(SONGS), and music.txt, the files and their songs. --check rebuilds every byte of the songs' headers and tracks, and
-of the tracks no song plays, from them.
+(SONGS), and music.txt, the files and their songs' numbers. The game puts its songs together from them
+(runtime/src/music.c).
 
 How the driver plays a song (the Z80's program; places in sound_symbols.txt):
 - A song command (80-AF, 034E) selects the bank song_banks gives (0359 "LD ($FE00),A") and reads the header
@@ -70,49 +70,35 @@ period of its sound's envelope, to 10 ms), come within 0.3% of kref's (root mean
 and three the fit did not see (81, 99, A4) within 0.15%; timer B alone would make them 1.5% to 5.6% fast. The
 tempo of a stretch is its average: a pass that overruns is spread over the stretch, and a note starts on its
 channel's turn, up to 8 passes (16 ms) after its tick. Tracks:
-  1     the song: its name (FF 03), the 'N' event, the tempo events (FF 51) where the tempo most of the channels
-        still playing have changes (a channel with a tempo of its own plays at theirs in a player), the 'U' events
-  2-13  the driver's channels: YM2151 1-8, K053260 1-4, each its name (FF 03), the 'S' event, then what the channel
-        reads, as the driver plays it
+  1     the song: its name (FF 03), the tempo events (FF 51) where the tempo most of the channels still playing have
+        changes (a channel with a tempo of its own plays at theirs in a player)
+  2-13  the driver's channels: YM2151 1-8, K053260 1-4, each its name (FF 03), then what the channel reads, as the driver
+        plays it
 The driver's events that MIDI has none for are sequencer-specific meta events, FF 7F LEN 7D TAG DATA (7D: the
 non-commercial manufacturer id; LEN a variable-length quantity):
-  'N' (4E)  the song header's place (a name of the assets' layout.txt, ASCII), a 0 byte, then the commands that
-            play it (80-AF)
-  'S' (53)  the place the header points at for this channel: a name of the layout, as ASCII text, maybe +0xNN
-  'C' (43)  a command, its bytes as the driver reads them, an address last as a place's name (ASCII text): the
+  'L' (4C)  the name of the point of the song where the channel is, as ASCII text: its start, and every point that a
+            command of the song goes on at, each time a channel comes to it
+  'C' (43)  a command, its bytes as the driver reads them, where it goes on last, as that point's name (ASCII text): the
             octave (01-0F) and E0-FF but E5
   'R' (52)  a rest: no data, its length the time to the channel's next step
   'H' (48)  a held note: the bytes after E5 (the Note On at the same tick plays it, and gives b1's pitch)
   'Z' (5A)  where the file stops showing the channel: no data; the step before it ends here
-  'U' (55)  bytes no file shows (no track reaches them, or only after the file's end): a place's name, a 0
-            byte, the bytes from there
 A note is a Note On and a Note Off; its length is the time to the channel's next step (note, rest, held note,
 'Z', or the command FF), its key 11 + N + 12 x octave (the pitch tables' index: N 1 at octave 4 is middle C, 60;
 octave bytes over 10 wrap in the driver's byte as they do there), a PCM note's plus its instrument's transposition,
 a drum's DRUM_BASE + N. Within a tick a channel's commands come before its step. The channels play loops and parts
 as the driver does: a loop's turns one after the other, a part where it is called, a jump where it goes; every
 channel goes on to the pass where the last of them first comes back to a state it had (or ends, or its tempo is 0),
-or CAP_PASSES passes; after that its next commands, then a 'Z'. A Note Off ends a note where the driver keys it off:
+or CAP_PASSES passes, and until every command that the tracks can come to has been shown, and every point that also comes
+right after another command, after it; after that its next commands, then a 'Z'. A Note Off ends a note where the driver keys it off:
 its length less its gate left (the gate's part, as 4916 takes it from the length), to the nearest tick and one at
-least; a drum's or a legato one's (E4 00) at its length. The writer's own, which the way back skips:
+least; a drum's or a legato one's (E4 00) at its length. For players only:
 the tempo events, the names, the velocity (the attenuation the note plays with), the MIDI channel (the YM2151's
 channels on 1-8, the K053260's on 11-14, every drum on 10: General MIDI's percussion), the program changes (FM_BASS
 or PCM_BASS for an instrument whose notes are mostly below key 48, else FM_LEAD or PCM_LEAD), the pan (CC 10 at
 each EF; the board wires only the YM2151's left output) and the detune (a pitch bend at each E6 on an FM channel).
 
-The way back (read): every driver's track, in the order of the file's tracks with an 'S' event, gives its steps:
-the events at a tick (commands, then a step), the Note Offs aside. Each channel keeps the driver's record (octave,
-mode, instrument, loops, part) and its place, from 'S': a command's bytes go there (an address as the place its
-name says, in the bank's window) and the place moves on as the driver's would (a jump, a loop's end, a part, its
-return); a note's byte is its length's code (note_lengths: every length has one code) and the pitch the key gives
-from the channel's octave (and instrument); a rest's, the length's code. The header's 24 bytes are the 'S' places'
-addresses. A byte that comes back twice (a loop's later turns, a part played again, the same place in two files)
-has to be the same. What does not come back says what failed: a file that is no Standard MIDI File, a tick that is
-no whole driver's tick, a length no code has, a key no pitch nibble gives, a Note Off that is not where the gate
-puts it, a byte two places give differently, a place no name has, a music byte no file gives.
 """
-import re
-from bisect import bisect_right
 from collections import Counter, defaultdict
 
 import sound_data_walk
@@ -142,7 +128,7 @@ FM_BASS, FM_LEAD, PCM_BASS, PCM_LEAD = 38, 62, 33, 61   # General MIDI: synth ba
 DRUM_CHANNEL = 9                # General MIDI's percussion channel (10 to people)
 DRUM_BASE = 34                  # a drum routine N's key: 35 on (General MIDI's percussion keys start there)
 MIDI_CHANNELS = (0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13)
-CHANNEL_NAMES = tuple(f"YM2151 channel {n}" for n in range(1, 9)) + tuple(f"K053260 channel {n}" for n in range(1, 5))
+CHANNEL_NAMES = tuple(f"synthesizer {n}" for n in range(1, 9)) + tuple(f"sampler {n}" for n in range(1, 5))
 FM_PAN = {1: 0, 2: 127, 3: 64}  # EF on an FM channel: L, R, both
 PCM_PAN = (64, 0, 34, 49, 64, 78, 94, 127)      # the K053260's pans 1-7 (MAME's pan_mul: 0 to 90 degrees)
 
@@ -201,17 +187,10 @@ SONGS = {
 
 
 class MusicError(Exception):
-    """What does not come back from the files, or does not go into them"""
+    """What does not go into the files"""
 
 
 # ---- the driver ----
-
-def z80_address(place):
-    """The Z80's address of a region's place (a bank's in the window 8000-BFFF)"""
-    if place < sound_data_walk.WINDOW:
-        return place
-    return sound_data_walk.WINDOW + (place - sound_data_walk.BANK_START) % sound_data_walk.BANK_SIZE
-
 
 def held_length(data):
     """The bytes of a held note after E5, from 'data': b1, then up to the first byte with a nibble F"""
@@ -248,11 +227,6 @@ def gate_units(length, gate):
     return found & 0xFFFF or 1
 
 
-def code_of(units, lengths):
-    """The length's code of a note or a rest of 'units' (None if none has it)"""
-    return lengths.index(units) if units in lengths else None
-
-
 class Channel:
     """A channel's record, as 41AE leaves it at 'start' (a region's place)"""
     FIELDS = ("octave", "mode", "gate", "detune", "volume", "pan", "instrument", "lfo_ramp", "priority", "jump_count",
@@ -271,6 +245,8 @@ class Channel:
         self.transposition = 0              # a PCM instrument's, in the pitch table's bytes
         self.accumulator = 0xFFFF
         self.gate_left = 1
+        self.next = None                    # the place right after what was read last, if the track goes on there
+        self.came = set()                   # the places it has come to from what is right before them
 
     def state(self):
         """What the channel's future depends on, but its time: a loop's start, a part's return only while they
@@ -362,13 +338,6 @@ class Channel:
         key = 11 + self.offset(nibble) // 2
         return key if 0 <= key <= 127 else None
 
-    def nibble(self, key):
-        """The pitch nibble that gives 'key' (None: none does)"""
-        for nibble in range(16):
-            if self.key(nibble) == key:
-                return nibble
-        return None
-
     def channel(self):
         """The MIDI channel of its notes"""
         return DRUM_CHANNEL if self.drums() else MIDI_CHANNELS[self.number]
@@ -395,6 +364,7 @@ class Player:
         for channel in self.channels:
             channel.reads, channel.seen = [], set()
             channel.playing, channel.units, channel.done = True, 0, None
+            channel.looked = 0
             channel.owner = False           # +41's bit 7: the music has keyed the channel (its first note)
         self.passes = 0
         self.clock = 3 * 1024 + 300     # the Z80's cycles when this pass starts
@@ -430,6 +400,8 @@ class Player:
         while True:
             at = channel.place
             byte = self.image[at]
+            if channel.next == at:
+                channel.came.add(at)
             if (byte < 0x10 and byte) or (byte >= 0xE0 and byte != 0xE5):
                 data, target = self.command_bytes(channel, at)
                 read[1].append((at, data, target))
@@ -441,6 +413,10 @@ class Player:
                 elif data[0] == 0xED:
                     self.cost("lfo")
                 place = channel.execute(at, data, target, self.transpositions)
+                # (a part's end goes on after the command that plays it, which is where that one is)
+                goes = data[0] in (0xF0, 0xF6) or data[0] == 0xF1 and not channel.jump_count
+                channel.next = place if (not channel.repeat_count if data[0] == 0xF7 else place == at + len(data) and not goes) \
+                    else None
                 if place is None:
                     read[2] = ("end", at)
                     channel.playing = False
@@ -470,6 +446,7 @@ class Player:
                                      f"no code has")
                 read[2] = ("note", at, bytes([byte]), byte & 0x0F)
                 channel.place = at + 1
+            channel.next = channel.place
             channel.units += units
             read[3] = units
             total = channel.accumulator + 0x10000 - units
@@ -530,19 +507,48 @@ class Player:
         self.pass_time()
         self.passes += 1
 
+    def reached(self):
+        """The places of every command, note and rest that the tracks can come to, by both ways where there are two; and,
+        as (place, "after"), the song's points that a track also comes to from what is right before them"""
+        seen, work, after = set(), [channel.place for channel in self.channels], set()
+        points = set(work)
+        while work:
+            at = work.pop()
+            while at not in seen:
+                seen.add(at)
+                byte = self.image[at]
+                if byte in ADDRESS_AT:
+                    work.append(self.channels[0].target(self.u16(at + ADDRESS_AT[byte])))
+                    points.add(work[-1])
+                if byte in (0xF0, 0xF7, 0xFF):
+                    break
+                at += 1 + held_length(self.image[at + 1:at + 40]) if byte == 0xE5 else COMMAND_LENGTHS.get(byte, 1)
+                after.add(at)
+        return seen | {(at, "after") for at in after & points}
+
     def run(self):
         """Plays until every channel has come back to a state it had or ended (or CAP_PASSES passes), and then
-        until each has read past that pass: the pass where the file stops showing the song"""
-        end = None
+        until each has read past that pass: the pass where the file stops showing the song. What its tracks can come to is
+        all shown by then, and which of its points come right after which"""
+        end, left, shown = None, self.reached(), 0
         while True:
             self.step()
-            if end is None and (all(channel.done is not None for channel in self.channels)
-                                or self.passes >= CAP_PASSES):
-                end = max(channel.done if channel.done is not None else self.passes for channel in self.channels)
+            for channel in self.channels:
+                while channel.looked < len(channel.reads):
+                    _, items, step, _, _ = channel.reads[channel.looked]
+                    read = {at for at, _, _ in items} | ({step[1]} if step else set()) | {(at, "after") for at in channel.came}
+                    if left & read:
+                        left, shown = left - read, self.passes
+                    channel.looked += 1
+            if end is None and not left and (all(channel.done is not None for channel in self.channels)
+                                             or self.passes >= CAP_PASSES):
+                end = max(shown, *(channel.done if channel.done is not None else self.passes for channel in self.channels))
             if end is not None and all(not channel.playing or channel.reads[-1][4] >= end
                                        for channel in self.channels):
                 self.clocks.append(self.clock)
                 return end
+            if self.passes > 20 * CAP_PASSES:
+                raise MusicError(f"{len(left)} of the song's commands are never played")
 
     def shown(self, end):
         """Each channel's reads the file shows: those before pass 'end', then the first one at or after it, its
@@ -665,28 +671,17 @@ class Track:
         return b"MTrk" + len(out).to_bytes(4, "big") + bytes(out)
 
 
-class Names:
-    """The places' names: 'pieces' {first: (stop, name)}"""
-
-    def __init__(self, pieces):
-        self.starts = sorted(pieces)
-        self.pieces = pieces
-        self.addresses = {name: first for first, (_, name) in pieces.items()}
-
-    def name(self, place):
-        index = bisect_right(self.starts, place) - 1
-        if index >= 0:
-            first = self.starts[index]
-            stop, name = self.pieces[first]
-            if first <= place < stop:
-                return name if place == first else f"{name}+0x{place - first:X}"
-        raise MusicError(f"{place:05X} is in no piece of the sound region")
-
-    def place(self, text, where):
-        base, plus, offset = text.partition("+")
-        if base not in self.addresses or (plus and not re.fullmatch(r"0x[0-9A-Fa-f]+", offset)):
-            raise MusicError(f"{where}: no place is named {text}")
-        return self.addresses[base] + (int(offset, 16) if plus else 0)
+def points(tracks, starts):
+    """{place: name} of the points of a song that a channel starts at or a command goes on at"""
+    names = {}
+    for number, start in enumerate(starts):
+        names.setdefault(start, f"track_{number + 1}")
+    for reads in tracks:
+        for _, items, _, _, _ in reads:
+            for _, data, target in items:
+                if target is not None and target not in names:
+                    names[target] = f"part_{len(names) - len(set(starts)) + 1}"
+    return names
 
 
 def replay(tracks, starts, bank, transpositions, levels):
@@ -722,30 +717,28 @@ def replay(tracks, starts, bank, transpositions, levels):
     return notes, played, controls
 
 
-def song_file(name, numbers, header, starts, tracks, tempos, notes, programs, controls, names, unshown):
+def song_file(name, starts, tracks, tempos, notes, programs, controls):
     """A song's Standard MIDI File"""
-    songs = ", ".join(f"{FIRST_SONG + number:02X}" for number in numbers)
     first = Track()
-    first.add(0, meta(0x03, f"The Simpsons {name}: the song command {songs}".encode("ascii")))
-    first.add(0, driver_event("N", names.name(header).encode("ascii") + b"\x00"
-                              + bytes(FIRST_SONG + number for number in numbers)))
+    first.add(0, meta(0x03, f"The Simpsons: {name}".encode("ascii")))
     for tick, quarter in tempos:
         first.add(tick, meta(0x51, min(quarter, 0xFFFFFF).to_bytes(3, "big")))
-    for place, data in unshown:
-        first.add(0, driver_event("U", place.encode("ascii") + b"\x00" + data))
-    chunks = [first.chunk()]
+    chunks, names = [first.chunk()], points(tracks, starts)
     for number, reads in enumerate(tracks):
         track = Track()
         midi = MIDI_CHANNELS[number]
         track.add(0, meta(0x03, CHANNEL_NAMES[number].encode("ascii")))
-        track.add(0, driver_event("S", names.name(starts[number]).encode("ascii")))
         program = None
         for index, (units, items, step, length, pass_) in enumerate(reads):
             tick = units // UNIT
             for at, data, target in items:
-                if data[0] in ADDRESS_AT:
-                    data = data[:ADDRESS_AT[data[0]]] + names.name(target).encode("ascii")
+                if at in names:
+                    track.add(tick, driver_event("L", names[at].encode("ascii")))
+                if target is not None:
+                    data = data[:ADDRESS_AT[data[0]]] + names[target].encode("ascii")
                 track.add(tick, driver_event("C", data))
+            if step[0] in ("note", "rest", "held") and step[1] in names:
+                track.add(tick, driver_event("L", names[step[1]].encode("ascii")))
             for kind, value in controls.get((number, index), []):
                 track.add(tick, bytes([0xB0 | midi, 10, value]) if kind == "pan"
                           else bytes([0xE0 | midi, value & 0x7F, value >> 7]))
@@ -808,12 +801,9 @@ def play(image, header, bank, lengths, transpositions):
     return player, player.run(), starts
 
 
-def write(image, pieces, folder):
-    """The songs of the sound region 'image' as MIDI files into 'folder', and its music.txt; 'pieces' [(name, kind,
-    first, stop)] are sound_data_assets' (the music's kinds 'music track' and 'song header'). Returns the files'
-    count"""
-    by_name = {name: (first, stop) for name, _, first, stop in pieces}
-    names = Names({first: (stop, name) for name, _, first, stop in pieces})
+def write(image, by_name, folder):
+    """The songs of the sound region 'image' as MIDI files into 'folder', and its music.txt; 'by_name' {name: (first, stop)}
+    are the program's tables. Returns the files' count"""
     lengths, transpositions, levels = tables(image, by_name)
     songs = []
     for header, bank, numbers in song_list(image, by_name):
@@ -822,7 +812,7 @@ def write(image, pieces, folder):
         player, end, starts = play(image, header, bank, lengths, transpositions)
         tracks = player.shown(end)
         notes, played, controls = replay(tracks, starts, bank, transpositions, levels)
-        songs.append({"name": name, "numbers": numbers, "header": header, "starts": starts, "tracks": tracks,
+        songs.append({"name": name, "numbers": numbers, "starts": starts, "tracks": tracks,
                       "tempos": player.tempo_events(tracks), "notes": notes, "played": played,
                       "controls": controls})
 
@@ -836,324 +826,17 @@ def write(image, pieces, folder):
         low = sorted(played)[len(played) // 2] < 48
         programs[(pcm, instrument)] = (PCM_BASS if low else PCM_LEAD) if pcm else (FM_BASS if low else FM_LEAD)
 
-    # the bytes no file shows, in the file that shows the most of their piece, or of the music before it
-    shown = defaultdict(set)
-    for song in songs:
-        for units, items, step, length, pass_ in (read for reads in song["tracks"] for read in reads):
-            for at, data, target in items:
-                shown[song["name"]].update(range(at, at + len(data)))
-            if step[0] in ("note", "rest", "held"):
-                shown[song["name"]].update(range(step[1], step[1] + len(step[2])))
-        shown[song["name"]].update(range(song["header"], song["header"] + 2 * SONG_TRACKS))
-    every = set().union(*shown.values()) if shown else set()
-    owner = songs[0]["name"]
-    unshown = defaultdict(list)
-    music = sorted((first, stop, name) for name, kind, first, stop in pieces if kind in ("music track", "song header"))
-    for first, stop, name in music:
-        counts = Counter({song: sum(1 for place in range(first, stop) if place in places)
-                          for song, places in shown.items()})
-        if counts and counts.most_common(1)[0][1]:
-            owner = counts.most_common(1)[0][0]
-        run = None
-        for place in list(range(first, stop)) + [None]:
-            if place is not None and place not in every:
-                run = run or [place, place]
-                run[1] = place + 1
-                continue
-            if run:
-                unshown[owner].append((names.name(run[0]), bytes(image[run[0]:run[1]])))
-                run = None
-
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*.mid"):
         if old.stem not in {song["name"] for song in songs}:
             old.unlink()
-    listing = ["# the songs (tools/sound_music.py): each MIDI file, the song commands that play it, and what the game",
-               "# plays it for"]
+    listing = ["# the songs: each one's MIDI file, its numbers (hex), and what the game plays it for"]
     for song in songs:
-        data = song_file(song["name"], song["numbers"], song["header"], song["starts"], song["tracks"],
-                         song["tempos"], song["notes"], programs, song["controls"], names,
-                         unshown.get(song["name"], []))
+        data = song_file(song["name"], song["starts"], song["tracks"], song["tempos"], song["notes"], programs,
+                         song["controls"])
         (folder / f"{song['name']}.mid").write_bytes(data)
         uses = "; ".join(SONGS[FIRST_SONG + number][1] for number in song["numbers"] if FIRST_SONG + number in SONGS)
         listing.append(f"{song['name']}  " + " ".join(f"{FIRST_SONG + number:02X}" for number in song["numbers"])
                        + (f"  # {uses}" if uses else ""))
     (folder / "music.txt").write_text("\n".join(listing) + "\n", encoding="ascii")
     return len(songs)
-
-
-# ---- the way back ----
-
-def parse(data, where):
-    """A Standard MIDI File: (division, [track's events: (tick, kind, values)]), kinds 'on' (channel, key, velocity),
-    'off' (channel, key) and 'meta' (type, bytes); the others left out"""
-    if data[:4] != b"MThd" or len(data) < 14:
-        raise MusicError(f"{where} is no Standard MIDI File")
-    division = int.from_bytes(data[12:14], "big")
-    if division & 0x8000 or not division:
-        raise MusicError(f"{where}: its time is no ticks a quarter note")
-    at = 8 + int.from_bytes(data[4:8], "big")
-    tracks = []
-    while at + 8 <= len(data):
-        kind, size = data[at:at + 4], int.from_bytes(data[at + 4:at + 8], "big")
-        body = data[at + 8:at + 8 + size]
-        at += 8 + size
-        if kind != b"MTrk":
-            continue
-        events, tick, place, status = [], 0, 0, None
-
-        def number():
-            nonlocal place
-            value = 0
-            for _ in range(4):
-                if place >= len(body):
-                    raise MusicError(f"{where}: track {len(tracks) + 1} ends inside an event")
-                byte = body[place]
-                place += 1
-                value = value << 7 | byte & 0x7F
-                if not byte & 0x80:
-                    return value
-            raise MusicError(f"{where}: track {len(tracks) + 1}: a variable-length quantity of more than 4 bytes")
-
-        while place < len(body):
-            tick += number()
-            if place >= len(body):
-                raise MusicError(f"{where}: track {len(tracks) + 1} ends inside an event")
-            byte = body[place]
-            if byte == 0xFF:
-                if place + 1 >= len(body):
-                    raise MusicError(f"{where}: track {len(tracks) + 1} ends inside an event")
-                kind_ = body[place + 1]
-                place += 2
-                size_ = number()
-                if kind_ == 0x2F:
-                    break
-                events.append((tick, "meta", (kind_, bytes(body[place:place + size_]))))
-                place += size_
-                continue
-            if byte in (0xF0, 0xF7):
-                place += 1
-                place += number()
-                continue
-            if byte & 0x80:
-                if byte > 0xF0:
-                    raise MusicError(f"{where}: track {len(tracks) + 1}, tick {tick}: a status byte {byte:02X}")
-                status = byte
-                place += 1
-            elif status is None:
-                raise MusicError(f"{where}: track {len(tracks) + 1}, tick {tick}: data with no status before it")
-            size_ = 1 if status & 0xE0 == 0xC0 else 2
-            if place + size_ > len(body):
-                raise MusicError(f"{where}: track {len(tracks) + 1} ends inside an event")
-            values = body[place:place + size_]
-            place += size_
-            if status & 0xF0 == 0x90 and values[1]:
-                events.append((tick, "on", (status & 0x0F, values[0], values[1])))
-            elif status & 0xF0 in (0x80, 0x90):
-                events.append((tick, "off", (status & 0x0F, values[0])))
-        tracks.append(events)
-    return division, tracks
-
-
-class Rebuilt:
-    """The bytes the files give, by place, and where each came from"""
-
-    def __init__(self, names):
-        self.names = names
-        self.bytes = {}
-
-    def put(self, place, data, where):
-        for offset, byte in enumerate(data):
-            at = place + offset
-            if at in self.bytes and self.bytes[at][0] != byte:
-                raise MusicError(f"{where}: the byte at {self.names.name(at)} comes back as {byte:02X}, and as "
-                                 f"{self.bytes[at][0]:02X} from {self.bytes[at][1]}")
-            self.bytes.setdefault(at, (byte, where))
-
-
-def driver_tracks(tracks, where):
-    """The tracks with an 'S' event, as [(start name, [read: [tick, [command bytes], step, Note Off tick]], here)],
-    and the file's 'N' and 'U' events. A read is a tick's events, the commands and then a step: ('note', key),
-    ('rest',), ('held', bytes, key), ('cut',); after a command FF, nothing"""
-    header, unshown, found = None, [], []
-    for index, events in enumerate(tracks):
-        start, reads, open_note, ended = None, [], None, False
-        here = f"{where}, track {index + 1}"
-        for tick, kind, values in sorted(events, key=lambda event: (event[0], event[1] != "off")):
-            if kind == "off":
-                if open_note is not None and open_note[0] == values[1]:
-                    open_note[1][3] = tick
-                    open_note = None
-                continue
-            if kind == "meta":
-                if values[0] != 0x7F or values[1][:1] != bytes([TAG]) or len(values[1]) < 2:
-                    continue
-                tag, data = chr(values[1][1]), values[1][2:]
-                if tag == "N":
-                    place, zero, _ = data.partition(b"\x00")
-                    if not zero:
-                        raise MusicError(f"{here}, tick {tick}: an 'N' event with no place")
-                    header = (place.decode("ascii", "replace"), f"{here}, tick {tick}")
-                    continue
-                if tag == "U":
-                    place, zero, rest = data.partition(b"\x00")
-                    if not zero:
-                        raise MusicError(f"{here}, tick {tick}: a 'U' event with no place")
-                    unshown.append((place.decode("ascii", "replace"), rest, f"{here}, tick {tick}"))
-                    continue
-                if tag == "S":
-                    start = data.decode("ascii", "replace")
-                    continue
-                if tag not in "CRHZ":
-                    continue
-            if start is None:
-                raise MusicError(f"{here}, tick {tick}: the driver's events come before its start ('S')")
-            if ended:
-                raise MusicError(f"{here}, tick {tick}: an event after the channel's end")
-            if not reads or reads[-1][0] != tick:
-                if reads and reads[-1][2] is None:
-                    raise MusicError(f"{here}, tick {reads[-1][0]}: commands with no step after them")
-                reads.append([tick, [], None, None])
-            read = reads[-1]
-            if kind == "on":
-                if read[2] is not None and not (read[2][0] == "held" and read[2][2] is None):
-                    raise MusicError(f"{here}, tick {tick}: a second step at a tick")
-                if open_note is not None:
-                    raise MusicError(f"{here}, tick {tick}: a note starts before the one at tick {open_note[1][0]} "
-                                     f"ends")
-                read[2] = ("held", read[2][1], values[1]) if read[2] is not None else ("note", values[1])
-                open_note = (values[1], read)
-                continue
-            if read[2] is not None:
-                raise MusicError(f"{here}, tick {tick}: an event after the tick's step")
-            if tag == "C":
-                if not data:
-                    raise MusicError(f"{here}, tick {tick}: a command with no bytes")
-                read[1].append(data)
-                ended = data[0] == 0xFF
-            elif tag == "R":
-                read[2] = ("rest",)
-            elif tag == "H":
-                read[2] = ("held", data, None)
-            else:
-                read[2] = ("cut",)
-                ended = True
-        if start is None:
-            continue
-        if reads and reads[-1][2] is None and not ended:
-            raise MusicError(f"{here}, tick {reads[-1][0]}: commands with no step after them")
-        found.append((start, reads, here))
-    return header, unshown, found
-
-
-def rebuild(files, names, lengths, transpositions, out):
-    """The way back: the bytes the MIDI files 'files' ([(name, bytes)]) give into 'out' (Rebuilt); 'names' the
-    layout's (Names), 'lengths' note_lengths' units, 'transpositions' music_pcm_transpositions'"""
-    for file_name, data in files:
-        division, tracks = parse(data, file_name)
-        header, unshown, found = driver_tracks(tracks, file_name)
-        if header is None:
-            raise MusicError(f"{file_name}: no 'N' event says its song header")
-        if len(found) != SONG_TRACKS:
-            raise MusicError(f"{file_name}: {len(found)} tracks with a start ('S'); a song has {SONG_TRACKS}")
-        # the driver's ticks
-        for _, reads, here in found:
-            for read in reads:
-                for slot in (0, 3):
-                    if read[slot] is not None:
-                        if read[slot] * TICKS_A_QUARTER % division:
-                            raise MusicError(f"{here}: the tick {read[slot]} is no whole driver's tick")
-                        read[slot] = read[slot] * TICKS_A_QUARTER // division
-        header_place = names.place(header[0], header[1])
-        for number, (start, reads, here) in enumerate(found):
-            place = names.place(start, f"{here}, its start")
-            out.put(header_place + 2 * number, z80_address(place).to_bytes(2, "little"), f"{file_name}'s 'S'")
-        for number, (start, reads, here) in enumerate(found):
-            place = names.place(start, f"{here}, its start")
-            channel = Channel(number, place, None)
-            for index, (tick, commands, step, released) in enumerate(reads):
-                at = f"{here}, tick {tick}"
-                following = reads[index + 1][0] if index + 1 < len(reads) else None
-                ended = False
-                for command_data in commands:
-                    command = command_data[0]
-                    if 0x10 <= command < 0xE0 or command == 0xE5 or not command:
-                        raise MusicError(f"{at}: {command:02X} is no command ('C')")
-                    if command >= 0xE0 and command not in COMMAND_LENGTHS:
-                        raise MusicError(f"{at}: the command {command:02X} jumps to 0000")
-                    target = None
-                    data_ = command_data
-                    if command in ADDRESS_AT:
-                        text = command_data[ADDRESS_AT[command]:].decode("ascii", "replace")
-                        target = names.place(text, at)
-                        data_ = command_data[:ADDRESS_AT[command]] + z80_address(target).to_bytes(2, "little")
-                    if len(data_) != COMMAND_LENGTHS.get(command, 1):
-                        raise MusicError(f"{at}: the command {command:02X} has {len(data_)} bytes; the driver reads "
-                                         f"{COMMAND_LENGTHS.get(command, 1)}")
-                    out.put(channel.place, data_, at)
-                    place = channel.execute(channel.place, data_, target, transpositions)
-                    if place is None:
-                        ended = True
-                        break
-                    channel.place = place
-                if ended or step is None:
-                    continue
-                if step[0] == "cut":
-                    continue
-                if following is None:
-                    raise MusicError(f"{at}: no step after it says how long it is")
-                units = (following - tick) * UNIT
-                if step[0] == "held":
-                    held = step[1]
-                    if not held or held_length(held) != len(held):
-                        raise MusicError(f"{at}: the held note's bytes ('H') do not end at their first nibble F")
-                    if held_units(held, lengths) is None:
-                        raise MusicError(f"{at}: the held note's bytes ('H') have a length's code note_lengths has "
-                                         f"not")
-                    if held_units(held, lengths) != units:
-                        raise MusicError(f"{at}: the held note lasts {units} units; its lengths ('H') add up to "
-                                         f"{held_units(held, lengths)}")
-                    if step[2] is None:
-                        raise MusicError(f"{at}: the held note ('H') has no Note On")
-                    nibble = channel.nibble(step[2])
-                    if nibble is None:
-                        raise MusicError(f"{at}: no pitch gives the key {step[2]} from the channel's octave")
-                    data_ = bytes([0xE5, held[0] & 0xF0 | nibble]) + held[1:]
-                else:
-                    code = code_of(units, lengths)
-                    if code is None:
-                        raise MusicError(f"{at}: no note or rest lasts {units} units (note_lengths)")
-                    nibble = 0
-                    if step[0] == "note":
-                        nibble = channel.nibble(step[1])
-                        if not nibble:
-                            raise MusicError(f"{at}: no pitch gives the key {step[1]} from the channel's octave")
-                    data_ = bytes([code << 4 | nibble])
-                if step[0] != "rest":
-                    expected = tick + channel.released(units)
-                    if released is None:
-                        raise MusicError(f"{at}: the note has no Note Off")
-                    if released != expected:
-                        raise MusicError(f"{at}: the note ends at tick {released}; the driver keys it off at "
-                                         f"{expected}")
-                out.put(channel.place, data_, at)
-                channel.place += len(data_)
-        for place, data_, here in unshown:
-            out.put(names.place(place, here), data_, here)
-    return out
-
-
-def read(folder, names, lengths, transpositions):
-    """The music the MIDI files of music.txt in 'folder' give: a Rebuilt"""
-    listing = folder / "music.txt"
-    if not listing.exists():
-        raise MusicError(f"no {listing.name} in {folder}")
-    files = []
-    for line in listing.read_text(encoding="ascii").splitlines():
-        if line.strip() and not line.startswith("#"):
-            name = line.split()[0]
-            path = folder / f"{name}.mid"
-            if not path.exists():
-                raise MusicError(f"music.txt names {name}, and there is no {path.name}")
-            files.append((path.name, path.read_bytes()))
-    return rebuild(files, names, lengths, transpositions, Rebuilt(names))

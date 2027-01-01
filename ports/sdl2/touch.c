@@ -26,8 +26,9 @@
  */
 #include "touch.h"
 
+#include "game/controls.h"
+
 #include "letters.h"
-#include "simpsons/machine.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -278,20 +279,20 @@ uint8_t touch_controls(void)
 				if (length < touch.stick_reach * STICK_DEAD)
 					break;
 				if (dx < -length * STICK_DIAGONAL)
-					held |= SIMPSONS_LEFT;
+					held |= CONTROL_LEFT;
 				else if (dx > length * STICK_DIAGONAL)
-					held |= SIMPSONS_RIGHT;
+					held |= CONTROL_RIGHT;
 				if (dy < -length * STICK_DIAGONAL)
-					held |= SIMPSONS_UP;
+					held |= CONTROL_UP;
 				else if (dy > length * STICK_DIAGONAL)
-					held |= SIMPSONS_DOWN;
+					held |= CONTROL_DOWN;
 				break;
 			}
 			case HOLD_ATTACK:
-				held |= SIMPSONS_ATTACK;
+				held |= CONTROL_ATTACK;
 				break;
 			case HOLD_JUMP:
-				held |= SIMPSONS_JUMP;
+				held |= CONTROL_JUMP;
 				break;
 			default:
 				break;
@@ -382,9 +383,9 @@ void touch_draw(SDL_Renderer *renderer, int width, int height)
 			knob = (circle){ stick.x + dx, stick.y + dy, touch.stick_reach * 0.45f };
 		}
 	disc(renderer, &stick, idle);
-	disc(renderer, &knob, (holding & (SIMPSONS_LEFT | SIMPSONS_RIGHT | SIMPSONS_UP | SIMPSONS_DOWN)) ? held : idle);
-	disc(renderer, &touch.attack, (holding & SIMPSONS_ATTACK) ? held : idle);
-	disc(renderer, &touch.jump, (holding & SIMPSONS_JUMP) ? held : idle);
+	disc(renderer, &knob, (holding & (CONTROL_LEFT | CONTROL_RIGHT | CONTROL_UP | CONTROL_DOWN)) ? held : idle);
+	disc(renderer, &touch.attack, (holding & CONTROL_ATTACK) ? held : idle);
+	disc(renderer, &touch.jump, (holding & CONTROL_JUMP) ? held : idle);
 	disc(renderer, &touch.start, start_held ? held : idle);
 	if (touch.have_font)
 	{

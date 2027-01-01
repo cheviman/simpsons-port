@@ -24,40 +24,39 @@
 #define PICTURE_INSERT_COIN     3u     /* gauge_pictures: INSERT COIN, */
 #define PICTURE_PRESS_START     5u     /* PRESS START, */
 #define PICTURE_CHARACTERS      6u     /* and the characters' pictures, 6 Marge to 9 Lisa */
-#define SCORE_DIGITS            4u     /* a score's tiles (print_bcd_word) */
-#define BLANK_TILE              0x10u  /* the fixed layer's space, the game's '@' (a letter's tile is the letter less 30) */
+#define SCORE_DIGITS            4u     /* a score's tiles (print_score) */
+
+/* The cells of a quarter's picture that show nothing: spaces in the first colours */
+static void blank_cells(unsigned column, unsigned row, unsigned columns, unsigned rows)
+{
+	fill_cells(LAYER_TEXT, column, row, columns, rows, BLANK_TILE, 0u);
+}
 
 /* A quarter's picture put out: its tiles in the game's spaces (FRANK GRIMES LIFE's other boxes, where nobody comes
    in: their tab, their line and their INSERT COIN, nothing of them shown, Sebas: "si no hay jugadores, no tendria que
    verse"). The game's own blank (bit 7 of the quarter) only draws the picture in colour 0, which still shows its
-   letters: the parts are walked as gauge_draw_picture walks them, each a place, a width, rows, a colour and its tiles,
+   letters: the parts are walked as draw_player_picture walks them, each a place, a width, rows, a colour and its tiles,
    until a part ends with a byte not 0 */
 static void gauge_blank(unsigned quarter, unsigned picture)
 {
-	const unsigned column = gauge_player_columns[quarter].column;
-	uint32_t cursor = gauge_pictures[picture], end;
+	const int column = (int8_t)gauge_player_columns[quarter].column;
+	const uint8_t *part = gauge_pictures[picture], *after;
 
 	do
 	{
-		uint32_t tile = (mem_read16(cursor) + (uint32_t)(int8_t)column) & 0xFFFFu;
-		const unsigned width = mem_read8(cursor + 2u), rows = mem_read8(cursor + 3u);
+		const unsigned place = data_word(part), columns = part[2], rows = part[3];
 
-		cursor += 5u + width * rows;
-		for (unsigned row = 0; row < rows; row++, tile += 0x40u)
-			for (unsigned x = 0; x < width; x++)
-			{
-				mem_write8(tile + x - 0x2000u, 0u);
-				mem_write8(tile + x, BLANK_TILE);
-			}
-		end = cursor++;
-	} while (mem_read8(end) == 0u);
+		blank_cells((uint8_t)(cell_column(place) + column), cell_row(place), columns, rows);
+		after = part + 5u + columns * rows;
+		part = after + 1;
+	} while (*after == 0u);
 }
 
-/* Draws picture B in player A's quarter, in its colour (blank with A bit 7 set): PRESS START for INSERT COIN, the
+/* Draws a picture in a player's quarter, in its colour (blank with the quarter's bit 7 set): PRESS START for INSERT COIN, the
    character the quarter's slot plays */
-void gauge_draw_picture(uint16_t quarter_and_picture)
+void gauge_draw_picture(uint8_t quarter_or_blank, uint8_t picture)
 {
-	const unsigned picture = quarter_and_picture & 0xFFu, quarter = (quarter_and_picture >> 8) & 0x7Fu;
+	const unsigned quarter = quarter_or_blank & 0x7Fu;
 
 	if (console_arcade_testing())
 		;    /* (the arcade's own scenarios: the cabinet's INSERT COIN, its tiles in the state they compare) */
@@ -66,20 +65,15 @@ void gauge_draw_picture(uint16_t quarter_and_picture)
 	{
 		/* (FRANK GRIMES LIFE: nobody else comes in, the other boxes empty: their pictures, and the score
 		   gauge_print_score wrote just before, its four digits) */
-		const uint32_t score_tiles = GAUGE_PLAYER(gauge_player_records[quarter])->score_tiles;
+		const unsigned score_tiles = gauge_player_records[quarter]->score_tiles;
 
 		gauge_blank(quarter, picture);
-		for (uint32_t digit = 0; digit < SCORE_DIGITS; digit++)
-		{
-			mem_write8(score_tiles + digit - 0x2000u, 0u);
-			mem_write8(score_tiles + digit, BLANK_TILE);
-		}
+		blank_cells(cell_column(score_tiles), cell_row(score_tiles), SCORE_DIGITS, 1u);
 		return;
 	}
 	else if (picture == PICTURE_INSERT_COIN)
-		quarter_and_picture = (uint16_t)((quarter_and_picture & 0xFF00u) | PICTURE_PRESS_START);
+		picture = PICTURE_PRESS_START;
 	else if (quarter < CONSOLE_PLAYERS && picture == PICTURE_CHARACTERS + quarter)
-		quarter_and_picture = (uint16_t)((quarter_and_picture & 0xFF00u)
-			| (PICTURE_CHARACTERS + (unsigned)console_slot_character[quarter]));
-	original_gauge_draw_picture(quarter_and_picture);
+		picture = (uint8_t)(PICTURE_CHARACTERS + (unsigned)console_slot_character[quarter]);
+	original_gauge_draw_picture(quarter_or_blank, picture);
 }

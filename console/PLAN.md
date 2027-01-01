@@ -1172,3 +1172,17 @@ keeps from 12 to 19. Every change the console makes is checked with the console'
     8 of 8 (list 2 free but for the HURRY UP); walking on at once, the boss in 4 of 4 before and after. From stage 1
     (Homer, Bart and Lisa; the wrestler's health poked to 1): before, no boss in 3 of 3; after, the boss in 3 of 3. Built with
     no warnings (MSVC). Not built: the devices'. Not tried on a device.
+- **01-01-2027, 2.0.0: simpsons-decomp's finished C, WORLD and JAPAN, the players' issues 20, 28 and 52** (Sebas: "Tráete el
+  codigo. Actualiza el port para optimizar el juego", "World-japan", "hagamos una versión grande"). The game has no board
+  under it (docs/port.md); the console's replaced functions are marked in src/ by tools/console_hooks.py after each merge.
+  - Speed, a frame's processor time on this PC, 1.0.6 then 2.0.0: stage 1, 1181.9 and 66.4 µs without the picture, 1719.2 and
+    259.8 with it; four players, 1004.2 and 62.5, 1523.8 and 203.2.
+  - JAPAN is `simpsons2pj` less `choose_character` and `four_demos`. WIDE read a scroll below 0 as 65534 (map_x, wide.c).
+  - Issue 28: arcade-lan 0.6.0's lan_poll, called every millisecond of a frame's wait. Measured with a relay that delays datagrams 4 to
+    24 ms, 60 ms more every 2 s and loses 2 in 100: 49.3 to 57.2 frames a second. On a good network, no change. Two copies here:
+    3169 frames the same on both, 59.19 a second.
+  - Issue 52: console/rumble.c; `--rumble-log` writes each vibration.
+  - Checked: 61 of 61 plays and 244 of 244 states the same; 24 random plays of 12000 frames (WORLD and JAPAN, every WIDE)
+    with no stop and no wrong column; Linux and Windows the same in 6 plays; built for the Switch, Android and the Anbernic.
+    For macOS and iOS every source compiles with Zig; not linked. Not tried on a device.
+  - Not in it: issue 54 (CRT-Royale and Guest-Advanced need the GPU's shaders, which SDL2's renderer does not give) and 19 (bots).

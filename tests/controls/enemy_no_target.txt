@@ -1,0 +1,9 @@
+# An enemy with no player to go after: a one-player game where Marge does nothing. Between her first
+# two lives no player is there (frames 2912 to 2942) and the enemy, which has to choose again, finds
+# her share full: it asks for the player the fewest go after, whom nobody has been yet, and goes to
+# where a player last threw something from (game.last_throw)
+700 press coin1
+760 press start1
+1600 press attack1 8    # the story skipped
+2912 attackers 1 2    # one more after Marge than her share
+4400 end

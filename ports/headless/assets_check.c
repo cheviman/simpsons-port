@@ -1,415 +1,451 @@
 /**
  *    Name:        assets_check.c
- *    Description: the assets pack's check: the pack of the assets folder and the pack of the player's ROM set (through
- *                 the assets' layout) the same, byte for byte; and the layout's writer
- *    Version:     0.1.0
+ *    Description: checks that what the game makes from the player's ROM set, and from its pack, is what the assets folder has, value by value
+ *    Version:     0.2.0
  *    Created:     13-11-2026
- *    Modified:    13-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
  *    license:BSD-3-Clause
- *    Usage: simpsons_assets_check [--assets FOLDER] [--rom ROM_SET] [--out FOLDER]
- *           simpsons_assets_check --write-layout [--assets FOLDER] [FILE]
- *
- *    The check loads the assets folder (--assets, assets/ by default: what tools/extract_assets.py writes) as the game
- *    loads it and writes its pack (OUT/assets_folder.assets; --out, build/ by default); loads that pack back and
- *    writes it again (OUT/assets_again.assets); loads the ROM set (--rom, rom/simpsons.zip by default) through the
- *    layout and writes its pack (OUT/assets_rom.assets); and compares the three byte for byte, saying where the first
- *    difference is (the region, and the place in it). 0 when the three are the same.
- *    --write-layout loads the folder and writes runtime/src/assets_layout.c (or FILE) from what the load gave
- *    (game_assets_loaded_spans): places and lengths alone, no byte of the ROM. The file is written only when its
- *    spans change. A development tool: the game's executables do not carry it.
+ *    Usage: simpsons_assets_check ASSETS ROM [PACK]
+ *    ASSETS: the folder that tools/extract_assets.py writes, with its versions/simpsons2p and versions/simpsons2pj. ROM: the ROM set, with the
+ *    Japanese one. PACK: a pack to read too (one of an older version of the port, with no Japanese set); without it, the one that is written
+ *    beside the program and read again.
+ *    The lists are compared from each table that the C reads by name on (of the later versions, those that a rule takes: game/rules.h): as
+ *    many records, with the same numbers, and whose links lead to the same record of lists that are the same; each list of one side is one of
+ *    the other, and the folder has none that is not come to. The tables of version 1 (simpsons2p) that the game of four seats takes
+ *    are compared with the Japanese set's too, which is where the players' game has them from. A song's tracks are compared command by command, as each has them in an order of its
+ *    own.
  */
 #include "game/assets.h"
-#include "game/data.h"
+#include "game/data_lists.h"
+#include "game/pictures.h"
+#include "game/program_data.h"
+#include "game/rules.h"
 
-#include <stdarg.h>
+#include "assets_source.h"
+#include "rom_data.h"
+#include "sound.h"
+#undef samples
+
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#ifdef _WIN32
-#include <direct.h>
-#else
-#include <sys/stat.h>
-#endif
 
-#define USAGE "Usage: simpsons_assets_check [--assets FOLDER] [--rom ROM_SET] [--out FOLDER]\n" \
-	"       simpsons_assets_check --write-layout [--assets FOLDER] [FILE]\n"
-#define LAYOUT_FILE     "runtime/src/assets_layout.c"
-#define LAYOUT_CREATED  "13-11-2026"
-#define PATH_SIZE       1024
-#define SPANS_A_LINE    5
+#define NO_LIST 0xFFFFFFFFu
 
-/* the memories the game loads into (runtime/src/game.c's game_load: the programs' data as its pieces only) */
-static const game_assets_memory GAME_MEMORIES[GAME_ASSETS_REGIONS] = {
-	{ NULL, NULL }, { NULL, NULL }, { game_tiles, NULL }, { game_sprites, NULL }, { game_samples, NULL },
-	{ game_eeprom, NULL } };
+static int g_differences;
 
-static double seconds_since(clock_t started)
+static void differs(const char *what, const char *name, unsigned number)
 {
-	return (double)(clock() - started) / CLOCKS_PER_SEC;
+	if (g_differences++ < 20)
+		fprintf(stderr, "%s: %s, %u\n", what, name, number);
 }
 
-static unsigned char *read_whole(const char *path, size_t *size)
-{
-	FILE *file = fopen(path, "rb");
-	unsigned char *data = NULL;
-	long length = 0;
-
-	if (!file)
-		return NULL;
-	if (fseek(file, 0, SEEK_END) == 0 && (length = ftell(file)) >= 0 && fseek(file, 0, SEEK_SET) == 0
-		&& (data = malloc((size_t)length + 1)) != NULL && fread(data, 1, (size_t)length, file) != (size_t)length)
-	{
-		free(data);
-		data = NULL;
-	}
-	if (data)
-	{
-		data[length] = 0;
-		*size = (size_t)length;
-	}
-	fclose(file);
-	return data;
-}
-
-/* ---- the layout's writer ---- */
+/* ---- the lists ---- */
 
 typedef struct
 {
-	char *text;
-	size_t size, capacity;
-} text_buffer;
+	const char *what;
+	const game_record *records;
+	const data_lists *folder, *rom;
+	uint32_t *same;                 /* by a list of the folder's: the ROM's that is the same one, and one more */
+	uint32_t *waiting;              /* a list of the folder's, and its kind */
+	size_t count, room;
+	size_t lists, values;
+} comparison;
 
-static void add(text_buffer *buffer, const char *format, ...)
+/* Notes that two pointers have to lead to the same: the records of the folder's list, if it is the first time, are to be compared */
+static void pair(comparison *both, const void *folder, const void *rom, uint16_t kind, const char *name)
 {
-	va_list arguments;
-	int length;
+	uint32_t list, at, other, other_at;
 
-	va_start(arguments, format);
-	length = vsnprintf(NULL, 0, format, arguments);
-	va_end(arguments);
-	if (buffer->size + (size_t)length + 1 > buffer->capacity)
+	if (!folder || !rom)
 	{
-		buffer->capacity = (buffer->size + (size_t)length + 1) * 2;
-		if (!(buffer->text = realloc(buffer->text, buffer->capacity)))
-		{
-			fprintf(stderr, "no memory\n");
-			exit(2);
-		}
-	}
-	va_start(arguments, format);
-	vsnprintf(buffer->text + buffer->size, (size_t)length + 1, format, arguments);
-	va_end(arguments);
-	buffer->size += (size_t)length;
-}
-
-/* what each region's spans are */
-static const char *const REGION_TEXTS[GAME_ASSETS_REGIONS] = {
-	"the 053248 program's data: its pieces, by their places in its 512 KB (a bank's window resolved)",
-	"the Z80 program's data: its pieces, by their places in its region",
-	"the K052109's tiles: the stretches the sheets give",
-	"the K053246's sprite cells: the stretches the sheets give",
-	"the K053260's samples: the stretches the samples give",
-	"the ER5911 as the board leaves the factory" };
-
-static const char LAYOUT_HEADER[] =
-	"/**\n"
-	" *    Name:        assets_layout.c\n"
-	" *    Description: the assets' layout: where the bytes the assets give are, region by region; places and lengths\n"
-	" *                 only, no byte of the ROM\n"
-	" *    Version:     0.1.0\n"
-	" *    Created:     " LAYOUT_CREATED "\n"
-	" *    Modified:    %s\n"
-	" *    Author:      Sebastian Toyos\n"
-	" *\n"
-	" *    license:BSD-3-Clause\n"
-	" *    Written by simpsons_assets_check --write-layout (ports/headless/assets_check.c) from the assets folder\n"
-	" *    tools/extract_assets.py writes, as runtime/src/assets.c loads it (game_assets_loaded_spans): the given\n"
-	" *    stretches of the tiles, the sprites, the samples and the EEPROM, and the pieces of both programs' data by the\n"
-	" *    places the programs know them by. The assets pack holds these spans (runtime/src/assets_pack.c), its version\n"
-	" *    is theirs with the tables the C reads by name, and the ROM set's load takes their bytes from the player's set.\n"
-	" *    Write it again when what the assets give changes (the extractor, symbols.txt, sound_symbols.txt):\n"
-	" *    simpsons_assets_check says when the folder's layout is not this one. It is written only when its spans\n"
-	" *    change.\n"
-	" */\n";
-
-/* The layout's body (all but its header) from what the last load gave */
-static void layout_body(text_buffer *body)
-{
-	add(body, "#include \"assets_layout.h\"\n");
-	for (int region = 0; region < GAME_ASSETS_REGIONS; region++)
-	{
-		const game_assets_span *spans;
-		const size_t count = game_assets_loaded_spans((game_assets_region)region, &spans);
-
-		if (!count)
-			continue;
-		add(body, "\n/* %s: %zu */\nstatic const game_assets_span %s_spans[] = {\n", REGION_TEXTS[region], count,
-			game_assets_name((game_assets_region)region));
-		for (size_t index = 0; index < count; index++)
-			add(body, "%s{ 0x%06X, %u },%s", index % SPANS_A_LINE ? " " : "\t", (unsigned)spans[index].place,
-				(unsigned)spans[index].length, index % SPANS_A_LINE == SPANS_A_LINE - 1 || index + 1 == count ? "\n" : "");
-		add(body, "};\n");
-	}
-	add(body, "\nconst assets_layout_region assets_layout[GAME_ASSETS_REGIONS] = {\n");
-	for (int region = 0; region < GAME_ASSETS_REGIONS; region++)
-	{
-		const game_assets_span *spans;
-		const size_t count = game_assets_loaded_spans((game_assets_region)region, &spans);
-
-		if (count)
-			add(body, "\t{ %s_spans, %zu },\n", game_assets_name((game_assets_region)region), count);
-		else
-			add(body, "\t{ NULL, 0 },\n");
-	}
-	add(body, "};\n");
-}
-
-/* The file's body as it is (after its header, without '\r'), or NULL */
-static char *written_body(const char *path)
-{
-	size_t size = 0, kept = 0;
-	char *text = (char *)read_whole(path, &size), *body;
-
-	if (!text)
-		return NULL;
-	for (size_t index = 0; index < size; index++)
-		if (text[index] != '\r')
-			text[kept++] = text[index];
-	text[kept] = 0;
-	if (!(body = strstr(text, "\n */\n")))
-	{
-		free(text);
-		return NULL;
-	}
-	memmove(text, body + 5, strlen(body + 5) + 1);
-	return text;
-}
-
-static int write_layout(const char *folder, const char *path)
-{
-	text_buffer body = { NULL, 0, 0 };
-	const char *problem;
-	char *old, today[16];
-	const time_t now = time(NULL);
-	FILE *file;
-	int same;
-
-	if ((problem = game_assets_load_into(folder, GAME_MEMORIES)) != NULL)
-	{
-		fprintf(stderr, "The assets in %s cannot be read: %s\n", folder, problem);
-		return 1;
-	}
-	layout_body(&body);
-	for (int region = 0; region < GAME_ASSETS_REGIONS; region++)
-	{
-		const game_assets_span *spans;
-		const size_t count = game_assets_loaded_spans((game_assets_region)region, &spans);
-		size_t bytes = 0;
-
-		for (size_t index = 0; index < count; index++)
-			bytes += spans[index].length;
-		printf("%-8s %6zu spans, %8zu bytes\n", game_assets_name((game_assets_region)region), count, bytes);
-	}
-	old = written_body(path);
-	same = old && !strcmp(old, body.text);
-	free(old);
-	if (same)
-	{
-		printf("%s: as it was\n", path);
-		free(body.text);
-		return 0;
-	}
-	strftime(today, sizeof(today), "%d-%m-%Y", localtime(&now));
-	if (!(file = fopen(path, "wb")))
-	{
-		fprintf(stderr, "%s: cannot be written\n", path);
-		free(body.text);
-		return 1;
-	}
-	fprintf(file, LAYOUT_HEADER, today);
-	fwrite(body.text, 1, body.size, file);
-	same = fclose(file) == 0;
-	free(body.text);
-	if (!same)
-	{
-		fprintf(stderr, "%s: cannot be written\n", path);
-		return 1;
-	}
-	printf("%s: written (build the game again for its version: the one now built is %08X)\n", path,
-		(unsigned)game_assets_version());
-	return 0;
-}
-
-/* ---- the check ---- */
-
-/* Where a byte of a pack is: its header, a region's count, a span's place or length, a byte of a span, padding */
-static void describe(const unsigned char *pack, size_t size, size_t offset, char *text, size_t text_size)
-{
-	size_t at = 12;
-
-	if (offset < at)
-	{
-		snprintf(text, text_size, "the header (%s)", offset < 4 ? "magic" : offset < 8 ? "format" : "version");
+		if (folder != rom)
+			differs(both->what, name, 0);
 		return;
 	}
-	for (int region = 0; region < GAME_ASSETS_REGIONS && at + 4 <= size; region++)
+	if (!data_lists_place(both->folder, folder, &list, &at) || !data_lists_place(both->rom, rom, &other, &other_at) || at != other_at)
 	{
-		const char *name = game_assets_name((game_assets_region)region);
-		const uint32_t count = pack[at] | (uint32_t)pack[at + 1] << 8 | (uint32_t)pack[at + 2] << 16
-			| (uint32_t)pack[at + 3] << 24;
-		size_t bytes = 0, spans = at + 4, start;
+		differs(both->what, name, 1);
+		return;
+	}
+	if (both->same[list])
+	{
+		if (both->same[list] != other + 1u)
+			differs(both->what, name, 2);
+		return;
+	}
+	both->same[list] = other + 1u;
+	both->waiting = realloc(both->waiting, (both->count + 2u) * sizeof(uint32_t));
+	both->waiting[both->count++] = list;
+	both->waiting[both->count++] = kind;
+}
 
-		if (offset < at + 4)
-		{
-			snprintf(text, text_size, "the %s region's count of spans", name);
-			return;
-		}
-		if (spans + 8u * (size_t)count > size)
-			break;
-		if (offset < spans + 8u * (size_t)count)
-		{
-			snprintf(text, text_size, "the %s region's span %zu (its %s)", name, (offset - spans) / 8u,
-				(offset - spans) % 8u < 4 ? "place" : "length");
-			return;
-		}
-		start = spans + 8u * (size_t)count;
-		for (uint32_t index = 0; index < count; index++)
-		{
-			const unsigned char *span = pack + spans + 8u * index;
-			const uint32_t place = span[0] | (uint32_t)span[1] << 8 | (uint32_t)span[2] << 16 | (uint32_t)span[3] << 24;
-			const uint32_t length = span[4] | (uint32_t)span[5] << 8 | (uint32_t)span[6] << 16 | (uint32_t)span[7] << 24;
+static void compare_record(comparison *both, const game_record *record, const uint8_t *folder, const uint8_t *rom, const char *name)
+{
+	for (size_t index = 0; index < record->field_count; index++)
+	{
+		const game_field *field = &record->fields[index];
 
-			if (offset < start + bytes + length)
+		for (size_t one = 0; one < field->many; one++)
+			if (field->value == VALUE_RECORD)
+				compare_record(both, &both->records[field->of], folder + field->at + one * both->records[field->of].size,
+					rom + field->at + one * both->records[field->of].size, name);
+			else if (field->value == VALUE_LINK)
 			{
-				snprintf(text, text_size, "the %s region's byte at %06X (span %u)", name,
-					(unsigned)(place + (offset - start - bytes)), (unsigned)index);
-				return;
+				const void *leads, *other;
+
+				memcpy(&leads, folder + field->at + one * sizeof(leads), sizeof(leads));
+				memcpy(&other, rom + field->at + one * sizeof(other), sizeof(other));
+				pair(both, leads, other, field->of, name);
 			}
-			bytes += length;
-		}
-		at = start + bytes + (4u - bytes % 4u) % 4u;
-		if (offset < at)
+			else
+			{
+				const size_t bytes = field->value == VALUE_U8 || field->value == VALUE_S8 ? 1 : 2;
+
+				both->values++;
+				if (memcmp(folder + field->at + one * bytes, rom + field->at + one * bytes, bytes))
+					differs(name, field->name[0] ? field->name : record->name, (unsigned)one);
+			}
+	}
+}
+
+/* The lists that the ones given lead to, which are 'lists' (0: version 1's, which are some of the folder's) */
+static void compare_lists(comparison *both, size_t lists)
+{
+	for (size_t next = 0; next < both->count; next += 2u)
+	{
+		const uint32_t list = both->waiting[next], other = both->same[list] - 1u;
+		const game_record *record = &both->records[both->waiting[next + 1]];
+		const uint8_t *folder = data_lists_at(both->folder, list, 0), *rom = data_lists_at(both->rom, other, 0);
+		const size_t left = data_lists_left(both->rom, rom);
+		size_t size = data_lists_left(both->folder, folder);
+
+		both->lists++;
+		/* (version 1's may go on with the empty bytes after it, more of them in one program than in the other) */
+		while (!lists && size && folder[size - 1u] == 0xFF)
+			size--;
+		if (lists ? size != left : size > left)
 		{
-			snprintf(text, text_size, "the %s region's padding", name);
-			return;
+			differs(both->what, record->name, (unsigned)size);
+			continue;
 		}
+		for (size_t at = 0; at < size; at += record->size)
+			compare_record(both, record, folder + at, rom + at, record->name);
 	}
-	snprintf(text, text_size, "past the pack's regions");
+	printf("%s: %zu lists, %zu values\n", both->what, both->lists, both->values);
+	if (lists && both->lists != lists)
+		differs(both->what, "lists that were not come to, of", (unsigned)lists);
+	free(both->same);
+	free(both->waiting);
 }
 
-/* Two packs byte for byte: 1 when they are the same; else says where they first differ */
-static int same_packs(const char *one_path, const char *other_path)
+static size_t lists_of(const data_lists *lists)
 {
-	size_t one_size = 0, other_size = 0, at = 0;
-	unsigned char *one = read_whole(one_path, &one_size), *other = read_whole(other_path, &other_size);
-	int same;
+	uint32_t count = 0;
 
-	if (!one || !other)
-	{
-		printf("  %s cannot be read\n", one ? other_path : one_path);
-		free(one);
-		free(other);
-		return 0;
-	}
-	while (at < one_size && at < other_size && one[at] == other[at])
-		at++;
-	same = one_size == other_size && at == one_size;
-	if (same)
-		printf("  %s = %s: %zu bytes, the same\n", one_path, other_path, one_size);
-	else
-	{
-		char where[256];
-
-		describe(one, one_size, at, where, sizeof(where));
-		printf("  %s (%zu bytes) and %s (%zu bytes) differ: the first difference at %zu, %s\n", one_path, one_size,
-			other_path, other_size, at, where);
-	}
-	free(one);
-	free(other);
-	return same;
+	while (data_lists_at(lists, count, 0))
+		count++;
+	return count;
 }
 
-static void make_folder(const char *path)
+static const data_lists *read_folder(const char *folder, const char *sub, const game_record *records, size_t count)
 {
-#ifdef _WIN32
-	_mkdir(path);
-#else
-	mkdir(path, 0777);
-#endif
+	char path[1200];
+	const char *problem;
+	const data_lists *lists;
+
+	snprintf(path, sizeof(path), "%s/%s", folder, sub);
+	if (!(lists = data_lists_read(path, records, count, &problem)))
+	{
+		fprintf(stderr, "%s: %s\n", path, problem);
+		exit(1);
+	}
+	return lists;
 }
 
-static int written(const char *what, const char *problem, const char *path, clock_t started)
+/* Whether the game takes a table from a version; of version 1, whether the game of four seats does */
+static bool is_taken(const char *table, int version)
 {
-	if (problem)
+	const size_t two_seats = offsetof(struct game_rules, choose_character);
+
+	for (size_t index = 0; index < game_rule_table_count && version; index++)
 	{
-		fprintf(stderr, "%s: %s\n", what, problem);
-		return 0;
+		const game_rule_table *taken = &game_rule_tables[index];
+
+		if (!strcmp(taken->table, table) && taken->version == version
+			&& (version != 1 || (taken->rule != two_seats && taken->also != two_seats)))
+			return true;
 	}
-	printf("%s: %s, in %.1f s\n", what, path, seconds_since(started));
-	return 1;
+	return !version;
+}
+
+/* The game's data of a folder against a version's of the ROM set */
+static void check_data(const char *folder, const char *sub, int version)
+{
+	comparison both = { .what = sub, .records = game_records };
+	const char *problem;
+	rom_version rom;
+
+	assets_source_version(version, &rom);
+	both.folder = read_folder(folder, sub, game_records, game_record_count);
+	if (!(both.rom = rom_data_lists(&rom, game_records, game_record_count, &problem)))
+	{
+		fprintf(stderr, "%s: %s\n", sub, problem);
+		exit(1);
+	}
+	both.same = calloc(lists_of(both.folder) + 1u, sizeof(uint32_t));
+	for (size_t index = 0; index < game_table_count; index++)
+	{
+		const void *table = data_lists_find(both.folder, game_tables[index].name, game_tables[index].kind, NULL);
+
+		if (is_taken(game_tables[index].name, version))
+			pair(&both, table, data_lists_find(both.rom, game_tables[index].name, game_tables[index].kind, NULL), game_tables[index].kind,
+				game_tables[index].name);
+	}
+	compare_lists(&both, version == 1 ? 0 : lists_of(both.folder));
+	data_lists_forget((data_lists *)(uintptr_t)both.folder);
+	data_lists_forget((data_lists *)(uintptr_t)both.rom);
+}
+
+/* ---- the sound ---- */
+
+static uint32_t command_bytes(const uint8_t *at)
+{
+	static const uint8_t BYTES[32] = { 2, 2, 2, 2, 2, 0, 2, 10, 0, 0, 0, 0, 0, 5, 2, 2, 3, 4, 2, 1, 2, 1, 4, 1, 0, 0, 0, 0, 0, 0, 2, 1 };
+	uint32_t held = 2;
+
+	if (*at < 0xE0)
+		return 1;
+	if (*at != 0xE5)
+		return BYTES[*at - 0xE0];
+	while (at[held] >> 4 != 0x0F && (at[held] & 0x0F) != 0x0F)
+		held++;
+	return held + 1u;
+}
+
+/* Two songs, command by command from where each track starts and from each place that they go on at */
+static void check_song(const music_song *folder, const music_song *rom)
+{
+	uint32_t *same = calloc(folder->size + 1u, sizeof(uint32_t)), *waiting = malloc((folder->size + SONG_TRACKS) * 2u * sizeof(uint32_t));
+	size_t count = 0;
+
+	for (size_t track = 0; track < SONG_TRACKS; track++)
+	{
+		waiting[count++] = folder->tracks[track];
+		waiting[count++] = rom->tracks[track];
+	}
+	while (count)
+	{
+		uint32_t other = waiting[--count], at = waiting[--count];
+
+		while (at < folder->size && !same[at])
+		{
+			const uint8_t *one = folder->data + at, *two = rom->data + other;
+			const uint32_t bytes = command_bytes(one), position = *one == 0xF0 ? 1 : *one == 0xF1 || *one == 0xF6 ? 2 : 0;
+
+			same[at] = other + 1u;
+			if (other + bytes > rom->size || memcmp(one, two, position ? position : bytes))
+			{
+				differs("song", "a command", folder->numbers[0]);
+				break;
+			}
+			if (position)
+			{
+				waiting[count++] = one[position] | (uint32_t)one[position + 1] << 8;
+				waiting[count++] = two[position] | (uint32_t)two[position + 1] << 8;
+			}
+			if (*one == 0xF0 || *one == 0xF7 || *one == 0xFF)
+				break;
+			at += bytes;
+			other += bytes;
+		}
+		if (at < folder->size && same[at] && same[at] != other + 1u && memcmp(folder->data + at, rom->data + other, 1))
+			differs("song", "a place", folder->numbers[0]);
+	}
+	free(same);
+	free(waiting);
+}
+
+static uint16_t sound_kind(const char *name)
+{
+	uint16_t kind = 0;
+
+	while (strcmp(sound_records[kind].name, name))
+		kind++;
+	return kind;
+}
+
+static void check_sound(const char *folder, const char *sub, int version)
+{
+	comparison both = { .what = sub, .records = sound_records };
+	uint32_t lengths[256], length_count, transposition_count;
+	int32_t transpositions[256];
+	music_songs folders, roms;
+	const uint16_t *length;
+	const int16_t *transposition;
+	const char *problem;
+	char path[1200];
+	music_tables tables;
+	rom_version rom;
+
+	assets_source_version(version, &rom);
+	both.folder = read_folder(folder, sub, sound_records, sound_record_count);
+	if (!(both.rom = rom_sound_lists(&rom, sound_records, sound_record_count, &problem)))
+	{
+		fprintf(stderr, "%s: %s\n", sub, problem);
+		exit(1);
+	}
+	both.same = calloc(lists_of(both.folder) + 1u, sizeof(uint32_t));
+	for (size_t index = 0; index < sound_table_count + later_sound_table_count; index++)
+	{
+		const sound_table *table = index < sound_table_count ? &sound_tables[index] : &later_sound_tables[index - sound_table_count];
+		const void *list = data_lists_find(both.folder, table->name, table->kind, NULL);
+
+		if (list)
+			pair(&both, list, data_lists_find(both.rom, table->name, table->kind, NULL), table->kind, table->name);
+	}
+	compare_lists(&both, lists_of(both.folder));
+	length = data_lists_find(both.rom, "note_lengths", sound_kind("u16"), &length_count);
+	transposition = data_lists_find(both.rom, "music_pcm_transpositions", sound_kind("s16"), &transposition_count);
+	for (uint32_t index = 0; index < length_count; index++)
+		lengths[index] = 0x10000u - length[index];
+	for (uint32_t index = 0; index < transposition_count; index++)
+		transpositions[index] = transposition[index];
+	tables = (music_tables){ lengths, length_count, transpositions, transposition_count };
+	snprintf(path, sizeof(path), "%s/%s/music", folder, sub);
+	if ((problem = music_read(path, &tables, &folders)) != NULL || (problem = rom_songs(&rom, &tables, &roms)) != NULL)
+	{
+		fprintf(stderr, "%s: %s\n", path, problem);
+		exit(1);
+	}
+	if (folders.count != roms.count)
+		differs(sub, "songs", (unsigned)roms.count);
+	for (size_t song = 0; song < folders.count && song < roms.count; song++)
+	{
+		size_t other = 0;
+
+		while (other < roms.count && roms.song[other].numbers[0] != folders.song[song].numbers[0])
+			other++;
+		if (other == roms.count || memcmp(roms.song[other].numbers, folders.song[song].numbers, sizeof(roms.song[other].numbers))
+			|| roms.song[other].number_count != folders.song[song].number_count)
+			differs(sub, "a song's numbers", folders.song[song].numbers[0]);
+		else
+			check_song(&folders.song[song], &roms.song[other]);
+	}
+	printf("%s: %zu songs\n", sub, folders.count);
+	music_forget(&folders);
+	music_forget(&roms);
+	data_lists_forget((data_lists *)(uintptr_t)both.folder);
+	data_lists_forget((data_lists *)(uintptr_t)both.rom);
+}
+
+/* ---- the pictures, the samples and the settings ---- */
+
+typedef struct
+{
+	uint32_t tiles[TILE_NUMBERS][TILE_SIDE];
+	uint64_t cells[SPRITE_CELL_NUMBERS][CELL_SIDE];
+	game_sample samples[256];
+	uint32_t sample_count;
+	struct settings settings[3];
+} media;
+
+static void must(const char *problem)
+{
+	if (!problem)
+		return;
+	fprintf(stderr, "%s\n", problem);
+	exit(1);
+}
+
+static media *load_media(const char *folder, bool japan)
+{
+	media *one = calloc(1, sizeof(media));
+	const game_sample *samples;
+
+	must(game_assets_load(folder));
+	for (uint32_t number = 0; number < TILE_NUMBERS; number++)
+		memcpy(one->tiles[number], picture_tile(number), sizeof(one->tiles[number]));
+	for (uint32_t number = 0; number < SPRITE_CELL_NUMBERS; number++)
+		memcpy(one->cells[number], picture_cell(number), sizeof(one->cells[number]));
+	samples = game_assets_samples(&one->sample_count);
+	for (uint32_t number = 0; number < one->sample_count; number++)
+	{
+		one->samples[number] = samples[number];
+		one->samples[number].owned = malloc(samples[number].count + 1u);
+		if (samples[number].count)
+			memcpy(one->samples[number].owned, samples[number].levels, samples[number].count);
+	}
+	one->settings[0] = *game_assets_factory_settings();
+	if (japan)
+	{
+		must(game_assets_load_settings_of(folder, 2));
+		one->settings[2] = *game_assets_factory_settings();
+	}
+	return one;
+}
+
+static void check_media(const media *folder, const media *rom)
+{
+	for (uint32_t number = 0; number < TILE_NUMBERS; number++)
+		if (memcmp(folder->tiles[number], rom->tiles[number], sizeof(folder->tiles[number])))
+			differs("the pictures", "a tile", number);
+	for (uint32_t number = 0; number < SPRITE_CELL_NUMBERS; number++)
+		if (memcmp(folder->cells[number], rom->cells[number], sizeof(folder->cells[number])))
+			differs("the pictures", "a cell", number);
+	if (folder->sample_count != rom->sample_count)
+		differs("the samples", "how many", rom->sample_count);
+	for (uint32_t number = 0; number < folder->sample_count && number < rom->sample_count; number++)
+		if (folder->samples[number].pitch != rom->samples[number].pitch || folder->samples[number].count != rom->samples[number].count
+			|| memcmp(folder->samples[number].owned, rom->samples[number].owned, folder->samples[number].count))
+			differs("the samples", "a sample", number);
+	if (memcmp(folder->settings, rom->settings, sizeof(folder->settings)))
+		differs("the settings", "the factory's", 0);
+	printf("%u tiles, %u cells, %u samples, the settings\n", TILE_NUMBERS, SPRITE_CELL_NUMBERS, folder->sample_count);
+}
+
+static void check_all(const char *folder, bool japan)
+{
+	media *folders = load_media(folder, japan), *roms = load_media(NULL, japan);
+
+	check_media(folders, roms);
+	check_data(folder, "data", 0);
+	check_sound(folder, "sound_data", 0);
+	if (japan)
+	{
+		check_data(folder, "versions/simpsons2pj/data", 2);
+		check_data(folder, "versions/simpsons2p/data", 1);
+		check_sound(folder, "versions/simpsons2pj/sound_data", 2);
+		check_sound(folder, "versions/simpsons2p/sound_data", 1);
+	}
+	free(folders);
+	free(roms);
 }
 
 int main(int argc, char **argv)
 {
-	const char *folder = "assets", *rom = "rom/simpsons.zip", *out = "build", *layout = NULL, *problem;
-	char folder_pack[PATH_SIZE], again_pack[PATH_SIZE], rom_pack[PATH_SIZE];
-	int write_layout_mode = 0, same;
-	clock_t started;
+	const char *japan, *written = "assets_check.assets";
 
-	for (int index = 1; index < argc; index++)
+	if (argc < 3)
 	{
-		const int has_value = index + 1 < argc;
-
-		if (!strcmp(argv[index], "--assets") && has_value)
-			folder = argv[++index];
-		else if (!strcmp(argv[index], "--rom") && has_value)
-			rom = argv[++index];
-		else if (!strcmp(argv[index], "--out") && has_value)
-			out = argv[++index];
-		else if (!strcmp(argv[index], "--write-layout"))
-			write_layout_mode = 1;
-		else if (write_layout_mode && !layout && argv[index][0] != '-')
-			layout = argv[index];
-		else
-		{
-			fprintf(stderr, "%s", USAGE);
-			return 2;
-		}
+		fprintf(stderr, "Usage: simpsons_assets_check ASSETS ROM [PACK]\n");
+		return 1;
 	}
-	if (write_layout_mode)
-		return write_layout(folder, layout ? layout : LAYOUT_FILE);
-	make_folder(out);
-	snprintf(folder_pack, sizeof(folder_pack), "%s/assets_folder.assets", out);
-	snprintf(again_pack, sizeof(again_pack), "%s/assets_again.assets", out);
-	snprintf(rom_pack, sizeof(rom_pack), "%s/assets_rom.assets", out);
-	printf("this build's assets: version %08X\n", (unsigned)game_assets_version());
-
-	started = clock();
-	problem = game_assets_load_into(folder, GAME_MEMORIES);
-	if (!problem)
-		problem = game_assets_pack_write(folder_pack);
-	if (!written("the folder's pack", problem, folder_pack, started))
-		return 1;
-
-	started = clock();
-	problem = game_assets_pack_load_into(folder_pack, GAME_MEMORIES);
-	if (!problem)
-		problem = game_assets_pack_write(again_pack);
-	if (!written("the folder's pack loaded and written again", problem, again_pack, started))
-		return 1;
-
-	started = clock();
-	problem = game_assets_rom_set_load_into(rom, GAME_MEMORIES);
-	if (!problem)
-		problem = game_assets_pack_write(rom_pack);
-	if (!written("the ROM set's pack", problem, rom_pack, started))
-		return 1;
-
-	same = same_packs(folder_pack, again_pack);
-	same &= same_packs(folder_pack, rom_pack);
-	printf(same ? "the packs are the same\n" : "the packs differ\n");
-	return same ? 0 : 1;
+	must(game_assets_rom_set_take(argv[2], &japan));
+	if (*japan)
+		printf("the Japanese set: %s\n", japan);
+	check_all(argv[1], !*japan);
+	if (argc < 4)
+		must(game_assets_pack_write(written));
+	must(game_assets_pack_take(argc < 4 ? written : argv[3]));
+	printf("the pack%s:\n", game_assets_have_japan() ? "" : ", with no Japanese set");
+	check_all(argv[1], game_assets_have_japan());
+	if (argc < 4)
+		remove(written);
+	printf(g_differences ? "%d differences\n" : "the same\n", g_differences);
+	return g_differences != 0;
 }

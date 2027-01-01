@@ -3,232 +3,176 @@
  *    Description: the hit reaction of the enemies with their own hit animations, and the plain goon they turn into
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Turns the enemy into a plain goon (kind 80, the goon's behaviour) lying on the ground, which then gets
-   up and fights on. */
-uint16_t enemy_hurt_become_goon(uint16_t object)
+/* The hit reaction of the enemies with their own hit animations, by its step: a flinch or a knock-down
+   by field action and getting up, or when defeated lying down and then becoming a plain goon or blinking
+   out; it keeps them inside the screen and stops them at the walls. */
+void enemy_hurt(struct object *object)
 {
-	uint16_t u = 0;
-	uint8_t attributes = 0;
+	switch (object->action_step)
+	{
+	case ENEMY_HURT_START:
+		enemy_hurt_start(object);
+		break;
+	case ENEMY_HURT_RECOVER:
+		enemy_back_to_thinking_after_animation(object);
+		break;
+	case ENEMY_HURT_FALL_DEFEATED:
+		enemy_hurt_fall_defeated(object);
+		break;
+	case ENEMY_HURT_LIE_DEFEATED:
+		enemy_hurt_lie_defeated(object);
+		break;
+	case ENEMY_HURT_VANISH:
+		enemy_hurt_vanish(object);
+		break;
+	case ENEMY_HURT_FALL:
+		enemy_hurt_fall(object);
+		break;
+	case ENEMY_HURT_GET_UP:
+		enemy_hurt_get_up(object);
+		break;
+	}
+	if (object->flags == OBJECT_FREE)
+		return;
+	stop_beyond_screen_edge(object);
+	check_floor(object);
+}
 
-	attributes = OBJECT(object)->attributes;
-	OBJECT(object)->enemy_hurt.kept_attributes = attributes;
-	u = enemy_become_goon(object);
-	OBJECT(object)->animation = 0x8Du;
-	OBJECT(object)->timer = 0x18u;
-	OBJECT(object)->state = 4u;
-	OBJECT(object)->action = 4u;
-	OBJECT(object)->action_step = 0u;
-	return u;
+/* Turns the knocked enemy into a plain goon lying on the ground, which then gets up and fights on. */
+void enemy_hurt_become_goon(struct object *object)
+{
+	enemy_become_goon(object);
+	object->animation = ANIMATION_RESTART | 13;
+	object->timer = 24;
+	object->state = 4;
+	object->action = 4;
+	object->action_step = 0;
 }
 
 /* Starts the reaction to a hit: the hit's sound and the hit animation of its action; a flinch for
-   actions 0 and 1, else knocked up and away from the hitter; with no vitality left, the defeat. */
-uint16_t enemy_hurt_start(uint16_t object, uint16_t hurt_step_table)
+   ENEMY_FLINCH_FROM_BEHIND and ENEMY_FLINCH_HARD, else knocked up and away from the hitter; with no
+   vitality left, the defeat. */
+void enemy_hurt_start(struct object *object)
 {
-	uint32_t hitter_still = 0;
-	uint8_t reaction = 0;
-	uint16_t animations = 0, command = 0, hitter = 0;
-	uint8_t vitality = 0, action = 0, action_step = 0;
-	uint16_t hit_by = 0, x_speed = 0, hitter_x = 0, enemy_x = 0, x_speed_2 = 0;
-
-	command = 0x6300u;
-	queue_sound(command);
-	vitality = OBJECT(object)->vitality;
-	if (vitality == 0u)
+	queue_sound(SOUND_HIT);
+	if (object->vitality == 0)
 	{
-		OBJECT(object)->action_step = 2u;
+		object->action_step = ENEMY_HURT_FALL_DEFEATED;
 		enemy_hurt_fall_defeated(object);
-		return hurt_step_table;
-	}
-	animations = hit_animations_ADDRESS;
-	action = OBJECT(object)->action;
-	reaction = action;
-	if (reaction < 2u)
-	{
-		action_step = OBJECT(object)->action_step;
-		OBJECT(object)->action_step = action_step + 1u;
-		OBJECT(object)->animation = HIT_ANIMATION(animations + (int8_t)reaction) | 0x80u;
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->y_speed = 0;
-		return animations;
-	}
-	OBJECT(object)->animation = HIT_ANIMATION(animations + (int8_t)reaction) | 0x80u;
-	OBJECT(object)->y_speed = 0;
-	OBJECT(object)->z_speed = 0x400;
-	OBJECT(object)->x_speed = -0x200;
-	hit_by = OBJECT(object)->hit_by;
-	hitter = hit_by;
-	x_speed = OBJECT(hitter)->x_speed;
-	hitter_still = x_speed == 0u;
-	if ((int16_t)x_speed < 0)
-	{
-		OBJECT(object)->action_step = 5u;
-		return hitter;
-	}
-	if (hitter_still)
-	{
-		hitter_x = OBJECT(hitter)->x;
-		enemy_x = OBJECT(object)->x;
-		if (hitter_x < enemy_x)
-		{
-			x_speed_2 = OBJECT(object)->x_speed;
-			OBJECT(object)->x_speed = 0u - x_speed_2;
-		}
-		OBJECT(object)->action_step = 5u;
-		return hitter;
-	}
-	x_speed_2 = OBJECT(object)->x_speed;
-	OBJECT(object)->x_speed = 0u - x_speed_2;
-	OBJECT(object)->action_step = 5u;
-	return hitter;
-}
-
-/* Once the hit animation has run, gives the enemy its hit box back and sends it back to its state 2. */
-void enemy_hurt_recover(uint16_t object)
-{
-	uint16_t box = 0;
-	uint8_t animation_flags = 0;
-	uint16_t hit_box = 0;
-
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) == 0u)
 		return;
-	OBJECT(object)->flags = 0xC0u;
-	hit_box = OBJECT(object)->hit_box;
-	leftover_y = hit_box;
-	box = (uint16_t)leftover_y;
-	set_hit_box(object, box);
-	OBJECT(object)->state = 2u;
-	OBJECT(object)->timer = 0u;
+	}
+	const uint8_t *animations = hit_animations;
+	uint8_t reaction = object->action;
+	if (reaction < 2)
+	{
+		object->action_step++;
+		object->animation = animations[reaction] | ANIMATION_RESTART;
+		object->x_speed = 0;
+		object->y_speed = 0;
+		return;
+	}
+	object->animation = animations[reaction] | ANIMATION_RESTART;
+	if (reaction >= ENEMY_KNOCKED_FORWARD_FAR)
+	{
+		object->z_speed = PIXELS(8);
+		object->x_speed = -PIXELS(6);
+	}
+	else
+	{
+		object->y_speed = 0;
+		object->z_speed = PIXELS(4);
+		object->x_speed = -PIXELS(2);
+	}
+	/* (no one hit the one that a player broke free of: it flies away from where something was last thrown from) */
+	struct object *hitter = object->hit_by;
+	int16_t hitter_speed = hitter != NULL ? hitter->x_speed : 0;
+	if (hitter_speed >= 0)
+	{
+		if (hitter_speed == 0)
+		{
+			if (x_of_target(hitter) < object->x)
+				object->x_speed = -object->x_speed;
+		}
+		else
+			object->x_speed = -object->x_speed;
+	}
+	object->action_step = ENEMY_HURT_FALL;
 }
 
 /* Lets the defeated enemy fall; once it lands it lies down. */
-void enemy_hurt_fall_defeated(uint16_t object)
+void enemy_hurt_fall_defeated(struct object *object)
 {
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t action_step = 0;
-
-	apply_gravity(object, &ignored16, &landed);
-	if (landed)
+	if (apply_gravity(object))
 	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->y_speed = 0;
-		OBJECT(object)->animation = 0x88u;
-		action_step = OBJECT(object)->action_step;
-		OBJECT(object)->action_step = action_step + 1u;
+		object->x_speed = 0;
+		object->y_speed = 0;
+		object->animation = ANIMATION_RESTART | 8;
+		object->action_step++;
 	}
 }
 
 /* Keeps the defeated enemy lying until its animation is over, with its sound on the marked frame; then
    it gets up as a plain goon, or (field vanishes) it starts to blink out. */
-uint16_t enemy_hurt_lie_defeated(uint16_t object, uint16_t hurt_step_table)
+void enemy_hurt_lie_defeated(struct object *object)
 {
-	uint8_t sound_high = 0, sound_low = 0;
-	uint16_t command = 0;
-	uint8_t animation_flags = 0, animation_flags_2 = 0, vanishes = 0, action_step = 0;
-	uint16_t frame_sound = 0;
+	if (object->animation_flags & ANIMATION_ENDED)
+	{
+		if (!object->enemy_hurt.vanishes)
+		{
+			object->x_speed = 0;
+			enemy_hurt_become_goon(object);
+			return;
+		}
+		object->timer = 16;
+		object->action_step++;
+	}
+	if (object->animation_flags & ANIMATION_MARK)
+	{
+		uint16_t frame_sound = object->enemy_hurt.frame_sound;
 
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) == 0u)
-	{
-		animation_flags_2 = OBJECT(object)->animation_flags;
-		if ((animation_flags_2 & 2u) != 0u)
-		{
-			frame_sound = OBJECT(object)->enemy_hurt.frame_sound;
-			sound_low = (uint8_t)frame_sound;
-			sound_high = (uint8_t)(frame_sound >> 8);
-			if (frame_sound != 0u)
-			{
-				command = (sound_low & 0xFFu) | ((uint32_t)sound_high << 8);
-				queue_sound(command);
-				return hurt_step_table;
-			}
-		}
-		return hurt_step_table;
+		if (frame_sound != 0)
+			queue_sound(frame_sound);
 	}
-	vanishes = OBJECT(object)->enemy_hurt.vanishes;
-	if (vanishes == 0u)
-	{
-		OBJECT(object)->x_speed = 0;
-		return enemy_hurt_become_goon(object);
-	}
-	OBJECT(object)->timer = 0x10u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
-	animation_flags_2 = OBJECT(object)->animation_flags;
-	if ((animation_flags_2 & 2u) != 0u)
-	{
-		frame_sound = OBJECT(object)->enemy_hurt.frame_sound;
-		sound_low = (uint8_t)frame_sound;
-		sound_high = (uint8_t)(frame_sound >> 8);
-		if (frame_sound != 0u)
-		{
-			command = (sound_low & 0xFFu) | ((uint32_t)sound_high << 8);
-			queue_sound(command);
-			return hurt_step_table;
-		}
-	}
-	return hurt_step_table;
 }
 
 /* Blinks the defeated enemy out; at the end it is gone and its points scored. */
-uint16_t enemy_hurt_vanish(uint16_t object, uint16_t target)
+void enemy_hurt_vanish(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+	if (--object->timer != 0)
 	{
-		OBJECT(object)->flags = (OBJECT(object)->flags ^ 0x80u) | 4u;
-		return target;
-	}
-	OBJECT(object)->flags = 0u;
-	return enemy_mark_defeated(object, target);
-}
-
-/* Lets the knocked enemy fall; once it lands it stays down for 10 frames. */
-void enemy_hurt_fall(uint16_t object)
-{
-	uint32_t landed = 0;
-	uint16_t ignored16 = 0;
-	uint8_t action_step = 0;
-
-	apply_gravity(object, &ignored16, &landed);
-	if (landed)
-	{
-		OBJECT(object)->x_speed = 0;
-		OBJECT(object)->timer = 0x10u;
-		action_step = OBJECT(object)->action_step;
-		OBJECT(object)->action_step = action_step + 1u;
-	}
-}
-
-/* After its time down, the knocked enemy gets up (animation 8F) with its hit box back. */
-void enemy_hurt_get_up(uint16_t object)
-{
-	uint16_t box = 0;
-	uint8_t timer = 0;
-	uint16_t hit_box = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer != 1u)
+		object->flags = (object->flags ^ OBJECT_SHOWN) | OBJECT_INVULNERABLE;
 		return;
-	hit_box = OBJECT(object)->hit_box;
-	leftover_y = hit_box;
-	box = (uint16_t)leftover_y;
-	set_hit_box(object, box);
-	OBJECT(object)->flags = 0xC0u;
-	OBJECT(object)->animation = 0x8Fu;
-	OBJECT(object)->action_step = 1u;
+	}
+	object->flags = OBJECT_FREE;
+	enemy_mark_defeated(object);
+}
+
+/* Lets the knocked enemy fall; once it lands it stays down for 16 frames. */
+void enemy_hurt_fall(struct object *object)
+{
+	if (apply_gravity(object))
+	{
+		object->x_speed = 0;
+		object->timer = 16;
+		object->action_step++;
+	}
+}
+
+/* After its time down, the knocked enemy gets up with its hit box back and can be hit again. */
+void enemy_hurt_get_up(struct object *object)
+{
+	if (--object->timer != 0)
+		return;
+	take_hit_box(object, object->hit_box);
+	object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+	object->animation = ANIMATION_RESTART | 15;
+	object->action_step = ENEMY_HURT_RECOVER;
 }

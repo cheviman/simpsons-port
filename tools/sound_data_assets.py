@@ -1,156 +1,96 @@
 """
 Name:        sound_data_assets.py
-Description: the Z80 sound program's data as text by name, its banks' music as MIDI files, and back byte for
-             byte
-Version:     0.1.0
+Description: the sound's data as lists of values by name: its instruments, its effects' tables and its notes'; and its songs
+Version:     0.3.0
 Created:     06-11-2026
-Modified:    06-11-2026
+Modified:    01-01-2027
 Author:      Sebastian Toyos
 
-For tools/extract_assets.py, which writes them into assets/sound_data. Every byte of the sound region that is not
-code (the program at 0000-7FFF and the banks at 10000-27FFF: tools/sound_data_walk.py's places) is in a piece: the
-songs' headers and tracks and the patches tools/sound_data_walk.py walks, what sound_symbols.txt's data lines
-describe, and the rest (the 0xFF fill, what nothing plays). The music (the songs' headers and tracks, and the
-tracks no song plays) is the songs' Standard MIDI Files (tools/sound_music.py: sound_data/music, a file a song,
-music/music.txt the files); every other piece is lines of bytes that give it back:
+For tools/extract_assets.py, which writes them into assets/sound_data, in the format of the game's data (runtime/src/data_lists.c says it):
 
-    u8 0A 00 ...                    bytes, hex
+  instruments.txt   the synthesizer's instruments and the sampled ones, a record each with its fields by name
+  tables.txt        the effects' priorities and levels, the notes' pitches and lengths
+  data.txt          those two files' names
+  music/            the songs, a MIDI file each (tools/sound_music.py)
 
-files: sound_data/patches.txt, tables.txt, other.txt, music/, and layout.txt: each piece's name, place, length and
-file (music: the MIDI files'), which names the places the MIDI files point at, and which --check reads.
+They are the lists that the sound's C reads by name (src/sound/tables.c: sound_tables, and later_sound_tables for what only the later
+versions have), of the kinds of record it says; nothing else of the sound program is in the assets. sound_symbols.txt says where the
+program has each, and how many.
 """
 import re
-from collections import defaultdict
 
-import sound_data_walk
+import data_files
 import sound_music
 
 DATA = re.compile(r"([0-9A-Fa-f]{4})\s+data\s+(\w+)\s+(\w+)\[(\d+)\]")
 STRUCT = re.compile(r"struct\s+(\w+)\s+([0-9A-Fa-f]+)\b")
-FAMILIES = {"music track": "music", "song header": "music", "fm patch": "patches", "pcm patch": "patches",
-            "table": "tables", "fill": "other", "other": "other"}
-MUSIC = "music"                 # the family the MIDI files give back
+NAMED = re.compile(r"([0-9A-Fa-f]{4})\s+table\s+(\w+)\s+((?:fm|pcm)_patch)\b")
+RANDOM_NUMBERS = 0x0200, 0x100      # where the program takes its random numbers from: 256 bytes of its own code
+INSTRUMENTS = "fm_patch", "pcm_patch"
+TITLES = {"instruments": "the sound's instruments: the synthesizer's (fm_patch) and the sampled ones (pcm_patch)",
+          "tables": "the sound's tables: its effects', its notes' pitches and lengths"}
+IN_HEX = re.compile(r"connection|detune|attack|decay_[12]$|release|mask|code")      # (several things in the bits of one)
+SIZES = {"U8": 1, "S8": 1, "U16": 2, "S16": 2}
 
 
-def symbols_tables(path):
-    """[(name, address, bytes)] of sound_symbols.txt's data lines"""
+def places(path):
+    """{name: (its first byte, the one after its last)} of the lists that sound_symbols.txt says"""
     lines = [line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8").splitlines()]
-    sizes = {"u8": 1, "s8": 1, "u16": 2, "s16": 2}
+    sizes = {"u8": 1, "s8": 1, "u16": 2, "s16": 2, **{match[1]: int(match[2], 16) for match in map(STRUCT.match, lines) if match}}
+    found = {"random_numbers": (RANDOM_NUMBERS[0], sum(RANDOM_NUMBERS))}
     for line in lines:
-        match = STRUCT.match(line)
-        if match:
-            sizes[match.group(1)] = int(match.group(2), 16)
-    found = []
-    for line in lines:
-        match = DATA.match(line)
-        if match:
-            found.append((match.group(2), int(match.group(1), 16), int(match.group(4)) * sizes.get(match.group(3), 1)))
+        if match := DATA.match(line):
+            first = int(match[1], 16)
+            found[match[2]] = first, first + int(match[4]) * sizes[match[3]]
+        elif match := NAMED.match(line):
+            first = int(match[1], 16)
+            found[match[2]] = first, first + sizes[match[3]]
     return found
 
 
-def hex_lines(data):
-    return ["u8 " + " ".join(f"{byte:02X}" for byte in data[at:at + 16]) for at in range(0, len(data), 16)]
+def value(image, place, kind, name):
+    size = SIZES[kind]
+    number = int.from_bytes(image[place:place + size], "little", signed=kind[0] == "S")
+    return f"0x{number:0{2 * size}X}" if IN_HEX.search(name) else str(number)
 
 
-def export(region, code, symbols_path, folder):
-    """The pieces' text files, layout.txt and the songs' MIDI files (sound_music.py) into 'folder': the pieces'
-    count"""
+def lines_of(image, first, stop, name, fields):
+    """A list's values: a record a line, or 16 numbers"""
+    size, out = sum(SIZES[kind] * many for _, kind, many, _ in fields), []
+    for place in range(first, stop, size):
+        items = []
+        for field, kind, many, _ in fields:
+            for _ in range(many):
+                items.append(value(image, place, kind, field or name))
+                place += SIZES[kind]
+        out.append(items)
+    if fields[0][0]:
+        return [" ".join(items) for items in out]
+    numbers = [item for items in out for item in items]
+    return [" ".join(numbers[at:at + 16]) for at in range(0, len(numbers), 16)]
+
+
+def export(image, source, symbols, folder):
+    """The sound's lists and its songs into 'folder': how many lists and how many songs. 'source': the C that reads them"""
+    declared = (source / "sound" / "tables.c").read_text(encoding="utf-8")
+    kinds, later = data_files.kinds_in(declared), data_files.tables_in(declared, "later_sound_tables")
+    where, files = places(symbols), {"instruments": [], "tables": []}
+    for name, kind in {**data_files.tables_in(declared, "sound_tables"), **later}.items():
+        if name not in where:
+            if name not in later:
+                raise SystemExit(f"sound data: {symbols.name} does not say where {name} is")
+            continue
+        files["instruments" if kind in INSTRUMENTS else "tables"].append((name, kind))
     folder.mkdir(parents=True, exist_ok=True)
-    walk = sound_data_walk.Walk(region, code)
-    walk.run()
-    kinds = {}                  # {place: (first, stop, kind, name)}
-    for first, (stop, kind) in walk.spans.items():
-        for place in range(first, stop):
-            kinds[place] = (first, stop, kind, None)
-    for name, address, size in symbols_tables(symbols_path):
-        for place in range(address, address + size):
-            if place not in kinds and place not in code:
-                kinds[place] = (address, address + size, "table", name)
-    by_family = defaultdict(list)
-    layout, pieces = [], []
-    place = 0
-    while place < len(region):
-        if place in code or sound_data_walk.WINDOW <= place < sound_data_walk.BANK_START:
-            place += 1
-            continue
-        if place in kinds:
-            first, stop, kind, name = kinds[place]
-            end = place
-            while end < stop and end not in code:
-                end += 1
-        else:
-            kind = "fill" if region[place] == 0xFF else "other"
-            end = place
-            while end < len(region) and end not in code and end not in kinds \
-                    and ("fill" if region[end] == 0xFF else "other") == kind \
-                    and not (sound_data_walk.WINDOW <= end < sound_data_walk.BANK_START):
-                end += 1
-            name = None
-        name = name if name and place == first else f"{kind.replace(' ', '_')}_{place:05X}"
-        family = FAMILIES.get(kind, "other")
-        if family != MUSIC:
-            by_family[family].append(f"[{name}] {kind}\n" + "\n".join(hex_lines(region[place:end])))
-        layout.append(f"{name} {place:05X} {end - place} {family}")
-        pieces.append((name, kind, place, end))
-        place = end
-    for family, sections in by_family.items():
-        (folder / f"{family}.txt").write_text("\n\n".join(sections) + "\n", encoding="ascii")
-    (folder / "layout.txt").write_text("\n".join(layout) + "\n", encoding="ascii")
-    if (folder / f"{MUSIC}.txt").exists():
-        (folder / f"{MUSIC}.txt").unlink()        # the music as text, from before the MIDI files
-    sound_music.write(region, pieces, folder / MUSIC)
-    return len(layout)
-
-
-def build(folder):
-    """{place: byte} the files give back: the text's pieces, and the music from the MIDI files"""
-    sections = {}
-    for path in folder.glob("*.txt"):
-        if path.name == "layout.txt":
-            continue
-        name, data = None, bytearray()
-        for line in path.read_text(encoding="ascii").splitlines() + ["[end]"]:
-            if line.startswith("["):
-                if name is not None:
-                    sections[name] = bytes(data)
-                name, data = line[1:line.index("]")], bytearray()
-            elif line.strip():
-                data += bytes(int(item, 16) for item in line.split()[1:])
-    found = {}
-    music = []
-    for line in (folder / "layout.txt").read_text(encoding="ascii").splitlines():
-        name, place, length, family = line.split()
-        place, length = int(place, 16), int(length)
-        if family == MUSIC:
-            music.append((name, place, place + length))
-            continue
-        if name not in sections:
-            raise SystemExit(f"sound data: no file gives {name} (layout.txt)")
-        if len(sections[name]) != length:
-            raise SystemExit(f"sound data: {name} gives {len(sections[name])} bytes, layout.txt says {length}")
-        for offset, byte in enumerate(sections[name]):
-            found[place + offset] = byte
-    # the music: every byte of its pieces from the MIDI files, with the tables they need from the text's pieces
-    names = sound_music.Names({first: (stop, name) for name, first, stop in music})
-    data = sections["note_lengths"]
-    lengths = [0x10000 - (data[at] | data[at + 1] << 8) for at in range(0, len(data), 2)]
-    data = sections["music_pcm_transpositions"]
-    transpositions = [word - 0x10000 if word & 0x8000 else word
-                      for word in (data[at] | data[at + 1] << 8 for at in range(0, len(data), 2))]
-    try:
-        rebuilt = sound_music.read(folder / MUSIC, names, lengths, transpositions)
-    except sound_music.MusicError as error:
-        raise SystemExit(f"sound data, the music: {error}")
-    for name, first, stop in music:
-        missing = [place for place in range(first, stop) if place not in rebuilt.bytes]
-        if missing:
-            raise SystemExit(f"sound data: no MIDI file gives {names.name(missing[0])} ({len(missing)} bytes of "
-                             f"{name})")
-    inside = {place for _, first, stop in music for place in range(first, stop)}
-    outside = sorted(set(rebuilt.bytes) - inside)
-    if outside:
-        raise SystemExit(f"sound data: the MIDI files give {len(outside)} bytes outside the music, the first at "
-                         f"{outside[0]:05X} ({rebuilt.bytes[outside[0]][1]})")
-    for place, (byte, _) in rebuilt.bytes.items():
-        found[place] = byte
-    return found
+    for old in folder.glob("*.txt"):
+        old.unlink()
+    for file, lists in files.items():
+        lists.sort(key=lambda one: data_files.natural(one[0]))
+        lines = [f"# The Simpsons: {TITLES[file]}", ""]
+        lines += [f"record {kind} " + " ".join(field for field, *_ in kinds[kind])
+                  for kind in sorted({kind for _, kind in lists}) if kinds[kind][0][0]]
+        for name, kind in lists:
+            lines += [""] * (lines[-1] != "") + [f"[{name}] {kind}", *lines_of(image, *where[name], name, kinds[kind])]
+        (folder / f"{file}.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
+    (folder / "data.txt").write_text("".join(f"{file}\n" for file in files), encoding="ascii")
+    return sum(map(len, files.values())), sound_music.write(image, where, folder / "music")

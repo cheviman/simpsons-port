@@ -12,7 +12,7 @@
  *    (they are in the ROM): it writes with Kenney Mini (letters.c; font.bmp beside the executable, in the .app's
  *    Resources on macOS: not beside the .app, which macOS may run alone from a copy of its own). It says what it asks
  *    for, what it is doing and what failed, and the log has the same. The ROM set is read once, through the assets'
- *    layout (game_load_rom_set: only what the assets give, no code), into the pack simpsons.assets (game/assets.h),
+ *    layout (game_assets_rom_set_take: only what the assets give, no code), into the pack simpsons.assets (game/assets.h),
  *    which the game loads from then on: it never opens the set again.
  */
 #include "first_run.h"
@@ -37,6 +37,8 @@
 #define ROM_SET_7Z_FILE "simpsons.7z"    /* (the set packed by 7-Zip: rom_set_7z.c) */
 #define ROM_SET_7Z_TEMP "simpsons-7z"    /* (its files out for the loader, beside the pack, then taken away) */
 #define ROM_SET_FOLDER  "rom"
+#define JAPAN_FILE      "simpsons2pj.zip"    /* the Japanese version's set, which OPTIONS > VERSION asks for */
+#define JAPAN_7Z_FILE   "simpsons2pj.7z"
 #define ROM_SET_PROBE   "072-g02.16c"    /* a file of the set by MAME's name: a folder of its files */
 #define WINDOW_WIDTH    640
 #define WINDOW_HEIGHT   448
@@ -199,16 +201,16 @@ static void say_problem(const char *failed, const char *path, char *problem, siz
 	fprintf(stderr, "%s\n", problem);
 }
 
-/* The pack 'pack' made from the ROM set at 'source' (its .zip, its .7z or its folder): 1, or 0 with what went wrong in
-   'problem'. A .7z's files are put in a folder of their own beside the pack (ROM_SET_7Z_TEMP), read from there as a
-   set's folder, and taken away */
-static int pack_made(const char *source, const char *pack, char *problem, size_t size)
+/* The set at 'source' (its .zip, its .7z or its folder) read: the game's, or the Japanese one beside it. A .7z's files are
+   put in a folder of their own beside the pack (ROM_SET_7Z_TEMP), read from there as a set's folder, and taken away.
+   NULL, or what is wrong; '*in_7z', it is the .7z itself */
+static const char *set_taken(const char *source, const char *pack, int japan, int *in_7z)
 {
 	const char *failed;
 	rom_set_7z_unpacked unpacked;
 	char folder[1100];
 
-	fprintf(stderr, "The assets out of the ROM set %s into %s\n", source, pack);
+	*in_7z = 0;
 	if (rom_set_is_7z(source))
 	{
 		const char *separator = strrchr(pack, '/');
@@ -219,18 +221,27 @@ static int pack_made(const char *source, const char *pack, char *problem, size_t
 		snprintf(folder, sizeof(folder), "%.*s" ROM_SET_7Z_TEMP "/", (int)place, pack);
 		if ((failed = rom_set_7z_unpack(source, folder, &unpacked)) != NULL)
 		{
-			say_problem(failed, source, problem, size);
-			return 0;
+			*in_7z = 1;
+			return failed;
 		}
 		folder[strlen(folder) - 1] = '\0';    /* (the loader's folder, without its separator) */
-		failed = game_load_rom_set(folder);
+		failed = japan ? game_assets_japan_take(folder) : game_assets_rom_set_take(folder, NULL);
 		rom_set_7z_remove(&unpacked);
+		return failed;
 	}
-	else
-		failed = game_load_rom_set(source);
-	if (failed)
+	return japan ? game_assets_japan_take(source) : game_assets_rom_set_take(source, NULL);
+}
+
+/* The pack 'pack' made from the ROM set at 'source': 1, or 0 with what went wrong in 'problem' */
+static int pack_made(const char *source, const char *pack, char *problem, size_t size)
+{
+	const char *failed;
+	int in_7z;
+
+	fprintf(stderr, "The assets out of the ROM set %s into %s\n", source, pack);
+	if ((failed = set_taken(source, pack, 0, &in_7z)) != NULL)
 	{
-		say_problem(failed, NULL, problem, size);
+		say_problem(failed, in_7z ? source : NULL, problem, size);
 		return 0;
 	}
 	if ((failed = game_assets_pack_write(pack)) != NULL)
@@ -238,8 +249,66 @@ static int pack_made(const char *source, const char *pack, char *problem, size_t
 		say_problem(failed, pack, problem, size);
 		return 0;
 	}
-	fprintf(stderr, "The assets pack written (version %08X)\n", (unsigned)game_assets_version());
+	fprintf(stderr, "The assets pack written, %s\n", game_assets_have_japan() ? "with the Japanese version's" : "without " JAPAN_FILE);
 	return 1;
+}
+
+int first_run_japan(const char *base, const char *beside, const char *saves, const char *pack)
+{
+	static const char *const names[] = { JAPAN_FILE, JAPAN_7Z_FILE, ROM_SET_FOLDER "/" JAPAN_FILE, ROM_SET_FOLDER "/" JAPAN_7Z_FILE };
+	const char *const places[] = { base, beside, saves };
+	char source[1100];
+	const char *failed;
+	int in_7z;
+
+	for (size_t place = 0; place < sizeof(places) / sizeof(places[0]); place++)
+		for (size_t name = 0; name < sizeof(names) / sizeof(names[0]); name++)
+		{
+			if (!places[place])
+				continue;
+			snprintf(source, sizeof(source), "%s%s", places[place], names[name]);
+			if (!exists(source))
+				continue;
+			if ((failed = set_taken(source, pack, 1, &in_7z)) != NULL)
+			{
+				fprintf(stderr, "The Japanese version: %s: %s\n", source, failed);
+				continue;
+			}
+			if ((failed = game_assets_pack_write(pack)) != NULL)
+				fprintf(stderr, "The Japanese version: %s, read at each start (%s: %s)\n", source, pack, failed);
+			else
+				fprintf(stderr, "The Japanese version: %s, in the assets pack from now on\n", source);
+			return 1;
+		}
+	return 0;
+}
+
+const char *first_run_japan_dropped(const char *source, const char *saves)
+{
+	char pack[1100], kept[1100];
+	const char *failed;
+	SDL_RWops *from, *to;
+	uint8_t bytes[16384];
+	size_t count;
+	int in_7z, whole;
+
+	snprintf(pack, sizeof(pack), "%s" GAME_ASSETS_PACK_FILE, saves);
+	if ((failed = set_taken(source, pack, 1, &in_7z)) != NULL)
+		return failed;
+	snprintf(kept, sizeof(kept), "%s%s", saves, rom_set_is_7z(source) ? JAPAN_7Z_FILE : JAPAN_FILE);
+	from = SDL_RWFromFile(source, "rb");
+	to = from && !exists(kept) ? SDL_RWFromFile(kept, "wb") : NULL;
+	whole = to != NULL;
+	while (whole && (count = SDL_RWread(from, bytes, 1, sizeof(bytes))) > 0)
+		whole = SDL_RWwrite(to, bytes, 1, count) == count;
+	if (to && SDL_RWclose(to) != 0)
+		whole = 0;
+	if (from)
+		SDL_RWclose(from);
+	if (to && !whole)
+		remove(kept);
+	fprintf(stderr, "The Japanese version: %s%s%s\n", source, whole ? ", kept as " : "", whole ? kept : "");
+	return NULL;
 }
 
 /* The pack made from the ROM set in 'place' (a folder, with its separator): simpsons.zip or simpsons.7z there, or its

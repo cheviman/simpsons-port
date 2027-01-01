@@ -1,75 +1,72 @@
 /**
  *    Name:        objects/rabbit.c
- *    Description: the kind 95 character of stage 2
+ *    Description: stage 2's rabbit
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Beaten: cries out (sound 6300) and runs off to the left. */
-void rabbit_beaten(uint16_t object)
+/* Runs the rabbit of stage 2, which flinches when hit and runs off when beaten. */
+void rabbit_update(struct object *object, uint8_t state)
 {
-	uint16_t command = 0;
+	switch (state)
+	{
+	case RABBIT_START:
+		rabbit_start(object);
+		break;
+	case RABBIT_STAND:
+		rabbit_stand();
+		break;
+	case RABBIT_WAIT:
+		rabbit_wait();
+		break;
+	case OBJECT_BEATEN:
+		rabbit_beaten(object);
+		break;
+	case OBJECT_HURT:
+		rabbit_hit_steps(object);
+		break;
+	}
+	object_take_flinching_hit(object);
+	remove_off_screen(object, false);
+}
 
-	command = 0x6300u;
-	vector_queue_sound(command);
-	OBJECT(object)->x_speed = -0x200;
-	OBJECT(object)->animation = 0x81u;
-	OBJECT(object)->state = 0xFDu;
+/* Beaten: cries out and runs off to the left. */
+void rabbit_beaten(struct object *object)
+{
+	queue_sound(SOUND_HIT);
+	object->x_speed = -PIXELS(2);
+	object->animation = ANIMATION_RESTART | 1;
+	object->state = RABBIT_WAIT;
 	face_movement(object);
 }
 
 /* Runs its reaction to a hit by its substep. */
-uint16_t rabbit_hit_steps(uint16_t object)
+void rabbit_hit_steps(struct object *object)
 {
-	uint16_t step_handlers = 0;
-	uint8_t action_step = 0;
-
-	for (;;)
+	switch (object->action_step)
 	{
-		step_handlers = rabbit_hit_step_handlers_ADDRESS;
-		action_step = OBJECT(object)->action_step;
-		switch ((int8_t)(uint8_t)((uint32_t)action_step << 1))
-		{
-		case 0:
-			rabbit_hit(object);
-			return step_handlers;
-		case 2:
-			break;
-		case -10:
-			rabbit_wait();
-			return step_handlers;
-		case -8:
-			rabbit_beaten(object);
-			return step_handlers;
-		case -6:
-			continue;
-		case -4:
-			return rabbit_start(object);
-		case -2:
-			rabbit_stand();
-			return step_handlers;
-		}
-		break;
+	case RABBIT_HIT:
+		rabbit_hit(object);
+		return;
+	case RABBIT_HIT_END:
+		rabbit_hit_end(object);
+		return;
 	}
-	rabbit_hit_end(object);
-	return step_handlers;
+	unreachable();
 }
 
 /* Shows its hit animation for 64 frames. */
-void rabbit_hit(uint16_t object)
+void rabbit_hit(struct object *object)
 {
-	uint8_t action_step = 0;
-
-	OBJECT(object)->animation = 0x82u;
-	OBJECT(object)->timer = 0x40u;
-	action_step = OBJECT(object)->action_step;
-	OBJECT(object)->action_step = action_step + 1u;
+	object->animation = ANIMATION_RESTART | 2;
+	object->timer = 64;
+	object->action_step++;
 	rabbit_wait();
 }
 
@@ -79,32 +76,22 @@ void rabbit_wait(void)
 }
 
 /* After its hit animation, stands again. */
-void rabbit_hit_end(uint16_t object)
+void rabbit_hit_end(struct object *object)
 {
-	uint8_t timer = 0;
-
-	timer = OBJECT(object)->timer;
-	OBJECT(object)->timer = timer - 1u;
-	if (timer == 1u)
+	if (--object->timer == 0)
 	{
-		OBJECT(object)->flags = 0xC0u;
-		OBJECT(object)->state = 1u;
-		OBJECT(object)->animation = 0x80u;
+		object->flags = OBJECT_SHOWN | OBJECT_HITTABLE;
+		object->state = RABBIT_STAND;
+		object->animation = ANIMATION_RESTART;
 	}
 }
 
-/* Sets up the kind 95 character. */
-uint16_t rabbit_start(uint16_t object)
+/* Sets up the rabbit and has it stand. */
+void rabbit_start(struct object *object)
 {
-	uint16_t setup = 0;
-	uint8_t state = 0;
-
-	setup = rabbit_setup_ADDRESS;
-	vector_object_setup(object, setup);
-	state = OBJECT(object)->state;
-	OBJECT(object)->state = state + 1u;
+	start_object_from_setup(object, rabbit_setup);
+	object->state++;
 	rabbit_stand();
-	return setup;
 }
 
 /* Does nothing while it stands. */

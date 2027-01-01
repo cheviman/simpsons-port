@@ -56,11 +56,10 @@ HELD = 0xE5
 NIBBLE_END = 0x0F
 MAX_TRACK = 0x2000
 # the driver's instructions that read the tracks, the songs' tables and the patches: what --reads checks the walk
-# against
-READERS = {0x0359, 0x0366, 0x0368, 0x03D0, 0x03D2, 0x495D, 0x0C76, 0x0C80, 0x0C87, 0x0C8C, 0x0C93, 0x0C9A, 0x0CA1,
-           0x0CAB, 0x0CB2, 0x0CB7, 0x0CBE, 0x0CC5, 0x0CCC, 0x0CD6, 0x0CDD, 0x0CE2, 0x0CE9, 0x0CF0, 0x0CF7, 0x0D01,
-           0x0D08, 0x0D0D, 0x0D14, 0x0D1B, 0x0D22}
-SET_PATCH = 0x0C68
+# against (the profile's, a version's own)
+READERS = set(game_profile.SOUND_DATA_READERS)
+# the routine that sets a patch, by its name in sound_symbols.txt (LD HL,nnnn then CALL or JP to it)
+SET_PATCH = "load_patch"
 PATCH = 25
 PCM_PATCH = 3
 
@@ -72,10 +71,19 @@ def place(bank, address):
     return BANK_START + max(bank - 2, 0) * BANK_SIZE + address - WINDOW
 
 
+def function_address(name):
+    """A function's address, by its sound_symbols.txt line"""
+    for line in game_profile.SOUND_SYMBOLS.read_text(encoding="utf-8").splitlines():
+        parts = line.split("#", 1)[0].split()
+        if len(parts) >= 3 and parts[1] == "func" and parts[2] == name:
+            return int(parts[0], 16)
+    raise SystemExit(f"sound_data_walk: sound_symbols.txt names no function {name}")
+
+
 def tables():
     """{name: (address, count, type)} of sound_symbols.txt's data lines"""
     found = {}
-    for line in (ROOT / "sound_symbols.txt").read_text(encoding="utf-8").splitlines():
+    for line in game_profile.SOUND_SYMBOLS.read_text(encoding="utf-8").splitlines():
         match = DATA.match(line.split("#", 1)[0].strip())
         if match:
             found[match.group(2)] = (int(match.group(1), 16), int(match.group(4)), match.group(3))
@@ -85,7 +93,7 @@ def tables():
 def described_bytes():
     """The bytes sound_symbols.txt's data lines describe (a patch runs into none of them)"""
     sizes = {"u8": 1, "s8": 1, "u16": 2, "s16": 2}
-    lines = [line.split("#", 1)[0].strip() for line in (ROOT / "sound_symbols.txt").read_text(encoding="utf-8").splitlines()]
+    lines = [line.split("#", 1)[0].strip() for line in game_profile.SOUND_SYMBOLS.read_text(encoding="utf-8").splitlines()]
     for line in lines:
         parts = line.split()
         if len(parts) >= 3 and parts[0] == "struct":
@@ -154,12 +162,13 @@ class Walk:
         self.unreached_tracks()
 
     def patches(self):
-        """The patches the code hands the routine that sets one (LD HL,nnnn then CALL or JP $0C68): an FM one, or a
+        """The patches the code hands the routine that sets one (LD HL,nnnn then CALL or JP load_patch): an FM one, or a
         PCM one when code starts within an FM one's length"""
         image = self.image
+        set_patch = function_address(SET_PATCH)
         for at in range(WINDOW - 6):
             if image[at] == 0x21 and image[at + 3] in (0xCD, 0xC3) \
-                    and image[at + 4] | image[at + 5] << 8 == SET_PATCH:
+                    and image[at + 4] | image[at + 5] << 8 == set_patch:
                 patch = image[at + 1] | image[at + 2] << 8
                 size, kind = PATCH, "fm patch"
                 if any(byte in self.code or byte in self.described for byte in range(patch, patch + PATCH)):
@@ -256,9 +265,9 @@ def spans(program, starts):
     program (0000-7FFF; the banks are this tool's to measure), and the problems it met"""
     # (the program's image the coverage hands over is the Z80's 64 KB, without the banks the songs' tracks are in:
     # the walk reads the whole region from the ROM set the game's tools use)
-    image = game_profile.rom.build_sound(game_profile.rom.load_set(ROOT / "rom"))
+    image = game_profile.rom.build_sound(game_profile.rom.load_set(game_profile.ROM))
     if image[:WINDOW] != bytes(program.image[:WINDOW]):
-        raise SystemExit("sound_data_walk: rom/ is not the ROM set the coverage reads")
+        raise SystemExit(f"sound_data_walk: {game_profile.ROM} is not the ROM set the coverage reads")
     code = {byte for address, instruction in program.analysis.instructions.items()
             for byte in range(address, address + instruction.length)}
     walk = Walk(image, code)
@@ -339,16 +348,16 @@ def main():
         position = arguments.index("--reads")
         reads = load_reads(arguments[position + 1])
         del arguments[position:position + 2]
-    source = Path(arguments[0]) if arguments else ROOT / "rom"
+    source = Path(arguments[0]) if arguments else game_profile.ROM
     image = game_profile.rom.build_sound(game_profile.rom.load_set(source))
     from z80 import analysis as z80_analysis
-    program = z80_analysis.load_program(image, ROOT / "sound_symbols.txt")
+    program = z80_analysis.load_program(image, game_profile.SOUND_SYMBOLS)
     code = {byte for address, instruction in program.analysis.instructions.items()
             for byte in range(address, address + instruction.length)}
     walk = Walk(image, code)
     walk.run()
     lines = report(walk, image, reads)
-    out = ROOT / "build" / "listing"
+    out = game_profile.LISTING
     out.mkdir(parents=True, exist_ok=True)
     (out / "sound_data_walk.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
     print("\n".join(lines[:70]))

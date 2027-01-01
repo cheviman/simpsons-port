@@ -1,0 +1,2234 @@
+# Stage 6, Dreamland, two players with the controls at random: at frame 10266 one that lost its life comes
+# back falling while the camera goes up, with no floor in the row where it looks for some first (where the
+# arcade's game freezes). It comes in in the next row, and the game goes on
+700 press coin1
+710 press coin2
+760 press start1
+770 press start2
+800 press right2 6
+830 press right2 6
+860 press attack2 6
+890 press right1 6
+920 press right1 6
+950 press attack1 6
+1600 press attack1 8
+1700 lives 3 2
+1700 lives 4 2
+1707 hold right1
+1707 hold up1
+1709 press jump1 3
+1714 hold right2
+1714 hold down2
+1716 press attack2 5
+1722 press attack1 6
+1740 press jump1 3
+1747 press attack1 5
+1752 press jump2 4
+1763 press attack1 4
+1772 release right1
+1772 release up1
+1772 hold right1
+1772 press attack2 2
+1786 release right2
+1786 release down2
+1786 hold left2
+1789 release right1
+1789 hold right1
+1789 hold up1
+1791 press attack1 4
+1806 press attack2 4
+1810 press attack1 2
+1833 release right1
+1833 release up1
+1833 hold right1
+1835 press attack1 5
+1847 release left2
+1847 hold right2
+1850 press attack1 5
+1863 press attack1 2
+1876 release right2
+1876 hold right2
+1876 hold up2
+1878 press attack2 4
+1889 press attack1 5
+1904 release right1
+1906 press attack1 4
+1915 release right2
+1915 release up2
+1915 hold left2
+1915 hold down2
+1917 press jump1 2
+1942 hold right1
+1952 release left2
+1952 release down2
+1952 hold left2
+1952 hold down2
+1962 release right1
+1962 hold left1
+1962 hold down1
+1974 press attack2 3
+1978 release left1
+1978 release down1
+1978 hold up1
+1985 press attack2 5
+1994 release up1
+1994 hold right1
+1994 hold down1
+2010 release left2
+2010 release down2
+2010 hold right2
+2014 press attack1 6
+2020 press jump2 5
+2033 release right1
+2033 release down1
+2033 hold right1
+2064 release right2
+2064 hold right2
+2064 hold up2
+2066 press attack1 4
+2066 press attack2 2
+2077 release right1
+2079 press attack1 5
+2093 press attack1 4
+2099 release right2
+2099 release up2
+2101 press attack2 6
+2110 press jump1 4
+2123 hold left2
+2123 hold down2
+2125 press attack2 4
+2133 hold right1
+2133 hold down1
+2135 press attack1 3
+2153 press jump1 5
+2170 press attack2 5
+2178 release right1
+2178 release down1
+2178 hold right1
+2180 press attack1 5
+2193 release left2
+2193 release down2
+2193 hold up2
+2195 press attack2 2
+2200 press jump1 2
+2211 press attack2 2
+2212 release right1
+2212 hold up1
+2214 press jump1 2
+2226 release up2
+2226 hold left2
+2226 hold down2
+2228 press attack2 5
+2242 release left2
+2242 release down2
+2242 hold left2
+2242 hold down2
+2244 press attack2 3
+2248 press jump1 2
+2260 release up1
+2260 hold right1
+2260 hold down1
+2262 press jump1 4
+2262 release left2
+2262 release down2
+2262 hold right2
+2262 hold up2
+2264 press attack2 3
+2271 press attack1 2
+2280 release right2
+2280 release up2
+2280 hold down2
+2282 press jump2 6
+2284 press attack1 4
+2300 lives 3 2
+2300 lives 4 2
+2303 press attack2 2
+2314 release right1
+2314 release down1
+2314 hold right1
+2314 hold down1
+2316 press jump1 3
+2327 press attack1 4
+2344 release down2
+2346 press attack2 2
+2357 press attack1 6
+2364 press jump2 4
+2375 press attack1 6
+2384 press attack2 4
+2387 release right1
+2387 release down1
+2387 hold right1
+2387 hold down1
+2389 press attack1 6
+2396 press attack2 6
+2410 press jump1 5
+2414 hold down2
+2438 press attack1 2
+2441 release down2
+2441 hold left2
+2441 hold down2
+2450 release right1
+2450 release down1
+2450 hold left1
+2451 press attack2 2
+2464 press attack2 2
+2472 release left1
+2472 hold right1
+2472 hold up1
+2474 press attack1 5
+2475 press attack2 3
+2490 release left2
+2490 release down2
+2490 hold up2
+2500 step 11
+2500 press attack2 2
+2507 press attack2 5
+2515 press attack2 3
+2520 release right1
+2520 release up1
+2520 hold down1
+2525 press attack2 4
+2538 release down1
+2538 hold down1
+2542 press attack2 2
+2552 press attack1 3
+2557 release up2
+2557 hold right2
+2557 hold down2
+2571 press attack1 6
+2578 press attack2 6
+2590 release right2
+2590 release down2
+2590 hold right2
+2590 hold down2
+2592 press attack2 2
+2594 release down1
+2594 hold right1
+2594 hold down1
+2596 press attack1 3
+2597 press attack2 6
+2607 press attack1 3
+2614 press attack1 4
+2619 press jump2 5
+2637 press attack2 6
+2645 release right1
+2645 release down1
+2645 hold left1
+2645 hold down1
+2647 press attack1 2
+2647 press attack2 4
+2657 press attack1 2
+2659 release right2
+2659 release down2
+2659 hold left2
+2659 hold down2
+2661 press attack2 3
+2665 press attack1 2
+2675 press attack1 6
+2679 press attack2 5
+2695 press attack2 6
+2703 release left1
+2703 release down1
+2703 hold left1
+2703 hold down1
+2705 press attack1 4
+2719 press attack1 5
+2723 release left2
+2723 release down2
+2723 hold right2
+2723 hold down2
+2725 press attack2 4
+2734 press attack2 2
+2735 release left1
+2735 release down1
+2735 hold left1
+2737 press attack1 6
+2745 press jump2 2
+2756 press jump2 3
+2765 press attack1 6
+2777 press attack1 6
+2780 press attack2 6
+2792 release right2
+2792 release down2
+2794 press attack2 2
+2798 press jump1 5
+2800 press jump2 5
+2809 release left1
+2809 hold right1
+2809 hold down1
+2811 press attack1 6
+2819 press attack2 3
+2832 press attack1 5
+2832 press attack2 3
+2843 release right1
+2843 release down1
+2843 hold right1
+2843 hold up1
+2843 press attack2 4
+2845 press jump1 2
+2852 press attack1 6
+2854 hold right2
+2856 press attack2 2
+2869 press attack1 3
+2873 press attack2 5
+2886 press jump2 4
+2893 press attack1 3
+2900 lives 3 2
+2900 lives 4 2
+2908 release right2
+2908 hold right2
+2915 release right1
+2915 release up1
+2915 hold left1
+2915 hold down1
+2917 press attack1 5
+2925 press attack2 2
+2929 press attack1 3
+2942 press attack2 5
+2944 release left1
+2944 release down1
+2944 hold left1
+2944 hold down1
+2946 press attack1 3
+2963 press attack1 3
+2966 release right2
+2966 hold right2
+2966 hold up2
+2990 release left1
+2990 release down1
+2990 hold right1
+2990 hold down1
+2992 press attack1 2
+3004 press jump1 6
+3024 release right1
+3024 release down1
+3024 hold up1
+3026 press attack1 4
+3031 release right2
+3031 release up2
+3031 hold down2
+3037 press attack1 2
+3054 press attack1 3
+3062 press attack1 2
+3069 release down2
+3069 hold down2
+3071 press attack2 4
+3081 press jump2 6
+3084 release up1
+3084 hold left1
+3084 hold up1
+3103 press attack1 4
+3111 press jump1 3
+3121 release left1
+3121 release up1
+3121 hold right1
+3121 hold down1
+3130 release down2
+3130 hold right2
+3130 hold down2
+3132 press attack2 4
+3141 press attack2 3
+3142 release right1
+3142 release down1
+3142 hold right1
+3142 hold down1
+3144 press attack1 3
+3155 press attack2 4
+3161 press attack1 6
+3166 release right2
+3166 release down2
+3166 hold left2
+3166 hold down2
+3168 press attack2 5
+3175 press attack1 2
+3183 press attack1 2
+3204 press attack1 6
+3205 release left2
+3205 release down2
+3205 hold left2
+3216 release right1
+3216 release down1
+3216 hold right1
+3223 press attack2 3
+3238 press attack1 4
+3243 press attack2 6
+3252 press attack1 4
+3255 release left2
+3255 hold left2
+3257 press attack2 6
+3268 release right1
+3268 hold right1
+3268 hold down1
+3270 press attack1 2
+3273 release left2
+3273 hold left2
+3273 hold down2
+3275 press attack2 5
+3290 release left2
+3290 release down2
+3290 hold left2
+3290 hold up2
+3305 press attack1 6
+3311 press attack2 6
+3322 release right1
+3322 release down1
+3322 hold up1
+3324 press attack1 4
+3329 press attack2 2
+3341 press attack1 3
+3350 press jump1 4
+3352 release left2
+3352 release up2
+3352 hold down2
+3354 press attack2 4
+3364 release up1
+3364 hold right1
+3370 press attack2 6
+3383 press attack2 5
+3395 press attack1 4
+3396 release down2
+3396 hold right2
+3420 press attack1 4
+3433 press jump2 4
+3438 release right1
+3438 hold left1
+3438 hold down1
+3440 press attack1 3
+3455 press attack1 4
+3462 release right2
+3462 hold right2
+3466 release left1
+3466 release down1
+3466 hold right1
+3466 hold up1
+3477 press attack2 4
+3495 press attack2 3
+3500 lives 3 2
+3500 lives 4 2
+3502 press attack1 2
+3510 press attack1 4
+3518 release right2
+3518 hold right2
+3518 hold up2
+3520 press attack2 3
+3536 release right1
+3536 release up1
+3536 hold down1
+3538 press attack1 3
+3551 press attack2 4
+3554 press attack1 5
+3561 press attack2 6
+3570 press attack1 4
+3587 press attack1 5
+3594 release right2
+3594 release up2
+3594 hold right2
+3594 hold down2
+3596 press attack2 3
+3605 release down1
+3605 hold up1
+3607 press jump1 3
+3610 release right2
+3610 release down2
+3610 hold right2
+3610 hold up2
+3631 press jump2 3
+3646 press jump2 4
+3655 release right2
+3655 release up2
+3655 hold right2
+3655 hold up2
+3656 press attack1 6
+3673 release up1
+3673 hold up1
+3675 press attack1 3
+3676 press attack2 3
+3681 press attack1 4
+3689 press attack2 6
+3701 release right2
+3701 release up2
+3701 hold left2
+3718 release up1
+3718 hold right1
+3718 hold up1
+3726 press attack2 5
+3738 release right1
+3738 release up1
+3738 hold left1
+3740 press attack1 3
+3752 press jump1 4
+3761 press attack1 4
+3763 release left2
+3763 hold down2
+3765 press attack2 4
+3776 release left1
+3776 hold up1
+3778 press attack1 6
+3783 release down2
+3783 hold right2
+3785 press attack2 6
+3787 press attack1 4
+3797 press attack1 3
+3806 press attack2 3
+3814 press attack1 6
+3821 press attack2 4
+3830 release up1
+3830 hold right1
+3830 hold down1
+3848 press attack2 6
+3859 release right2
+3859 hold right2
+3859 hold down2
+3861 press attack1 3
+3873 press attack1 5
+3893 release right1
+3893 release down1
+3893 hold right1
+3893 hold down1
+3905 release right2
+3905 release down2
+3905 hold left2
+3905 hold down2
+3907 press jump1 4
+3920 press attack2 5
+3925 press attack1 3
+3936 release right1
+3936 release down1
+3936 hold right1
+3936 hold up1
+3936 release left2
+3936 release down2
+3936 hold right2
+3936 hold down2
+3938 press attack1 5
+3954 press jump1 5
+3959 release right2
+3959 release down2
+3959 hold right2
+3961 press attack2 6
+3962 press jump1 4
+3977 release right1
+3977 release up1
+3977 hold up1
+3979 press attack1 3
+4004 press attack2 6
+4017 press attack1 2
+4018 release right2
+4018 hold right2
+4020 press jump2 5
+4038 release up1
+4038 hold right1
+4040 press attack1 5
+4045 release right2
+4045 hold right2
+4045 hold down2
+4047 press attack2 4
+4050 press attack1 3
+4061 press attack2 6
+4064 press attack1 3
+4071 press jump2 4
+4078 release right1
+4078 hold right1
+4078 hold down1
+4095 press attack2 4
+4097 press jump1 3
+4100 lives 3 2
+4100 lives 4 2
+4104 press jump2 6
+4118 release right1
+4118 release down1
+4118 hold right1
+4120 press attack1 2
+4120 release right2
+4120 release down2
+4120 hold right2
+4122 press attack2 5
+4138 press attack2 4
+4153 release right1
+4153 hold up1
+4155 press attack1 2
+4157 release right2
+4157 hold right2
+4157 hold up2
+4159 press attack2 5
+4168 press attack1 2
+4177 press attack2 2
+4182 press attack1 5
+4185 press jump2 6
+4191 press attack1 6
+4198 release right2
+4198 release up2
+4198 hold right2
+4198 hold up2
+4200 press attack2 6
+4208 press jump1 3
+4222 press attack2 2
+4231 release up1
+4231 hold right1
+4231 hold down1
+4233 press jump1 2
+4233 press jump2 4
+4248 press attack2 2
+4251 press attack1 5
+4254 press attack2 2
+4260 press attack2 3
+4266 press jump1 3
+4270 release right2
+4270 release up2
+4270 hold left2
+4270 hold down2
+4272 press jump2 4
+4276 release right1
+4276 release down1
+4276 hold right1
+4276 hold up1
+4278 press jump1 2
+4291 release left2
+4291 release down2
+4291 hold right2
+4291 hold down2
+4297 release right1
+4297 release up1
+4297 hold right1
+4297 hold down1
+4305 press attack2 5
+4307 press attack1 6
+4318 release right2
+4318 release down2
+4318 hold right2
+4318 hold up2
+4326 press attack1 5
+4334 press attack1 5
+4336 press attack2 3
+4343 press attack2 6
+4355 release right2
+4355 release up2
+4355 hold down2
+4374 release right1
+4374 release down1
+4374 hold right1
+4374 hold up1
+4374 press attack2 5
+4384 press attack1 5
+4412 release right1
+4412 release up1
+4412 hold up1
+4414 press attack1 3
+4414 release down2
+4414 hold down2
+4416 press attack2 6
+4426 press attack1 5
+4432 press attack2 2
+4436 press jump1 2
+4441 press attack1 4
+4450 press jump2 2
+4455 release up1
+4455 hold up1
+4457 press attack1 2
+4468 release down2
+4468 hold right2
+4468 hold down2
+4470 press jump2 6
+4478 press attack1 5
+4483 press attack2 4
+4503 release up1
+4503 hold right1
+4519 press attack2 3
+4522 press attack1 2
+4539 press attack1 6
+4539 release right2
+4539 release down2
+4539 hold left2
+4539 hold up2
+4541 press attack2 2
+4555 press attack2 5
+4558 release right1
+4558 hold left1
+4558 hold up1
+4574 press attack1 5
+4581 release left2
+4581 release up2
+4581 hold right2
+4581 hold up2
+4583 release left1
+4583 release up1
+4583 hold left1
+4583 press attack2 6
+4594 press attack1 4
+4607 release left1
+4607 hold right1
+4607 hold up1
+4608 press attack2 4
+4609 press attack1 4
+4628 press attack2 5
+4636 release right1
+4636 release up1
+4636 hold right1
+4644 press jump2 6
+4655 release right1
+4655 hold right1
+4655 hold up1
+4655 release right2
+4655 release up2
+4655 hold left2
+4655 hold down2
+4657 press attack2 5
+4666 press attack1 3
+4680 press jump2 3
+4684 release right1
+4684 release up1
+4684 hold right1
+4684 hold up1
+4700 lives 3 2
+4700 lives 4 2
+4703 release left2
+4703 release down2
+4703 hold left2
+4703 hold down2
+4704 press attack1 5
+4705 press attack2 6
+4717 release right1
+4717 release up1
+4717 hold right1
+4717 hold up1
+4719 press attack1 6
+4721 press attack2 4
+4728 press attack1 4
+4735 press attack2 5
+4760 release left2
+4760 release down2
+4760 hold right2
+4761 press attack1 2
+4771 press attack2 3
+4772 release right1
+4772 release up1
+4772 hold right1
+4772 hold down1
+4774 press attack1 6
+4783 press attack1 2
+4798 release right2
+4798 hold right2
+4798 hold up2
+4806 press attack1 6
+4814 release right2
+4814 release up2
+4814 hold right2
+4814 hold up2
+4816 press attack2 6
+4817 release right1
+4817 release down1
+4817 hold right1
+4817 hold up1
+4830 press attack2 3
+4847 release right1
+4847 release up1
+4847 hold left1
+4849 press attack1 2
+4851 press attack2 4
+4862 press attack1 3
+4869 release right2
+4869 release up2
+4869 hold right2
+4884 release left1
+4884 hold right1
+4884 hold down1
+4885 press attack2 2
+4886 press attack1 6
+4894 release right2
+4894 hold right2
+4894 hold up2
+4896 press attack2 5
+4904 press attack2 5
+4915 press attack1 6
+4926 release right2
+4926 release up2
+4926 hold right2
+4928 press attack2 6
+4932 press jump1 5
+4941 release right1
+4941 release down1
+4941 hold right1
+4943 press attack1 4
+4953 press attack1 5
+4961 press attack2 3
+4974 press attack1 3
+4984 release right1
+4984 hold left1
+4984 hold down1
+4986 press attack1 6
+4995 release right2
+4995 hold down2
+4997 press attack2 6
+5005 release left1
+5005 release down1
+5005 hold right1
+5005 hold down1
+5007 press attack1 2
+5014 press attack1 6
+5014 release down2
+5014 hold right2
+5014 hold down2
+5016 press jump2 4
+5025 release right1
+5025 release down1
+5025 hold right1
+5025 hold up1
+5027 press attack1 6
+5031 press attack2 4
+5036 press attack1 4
+5038 press attack2 3
+5045 press jump1 2
+5066 press attack1 4
+5073 press attack2 4
+5078 release right1
+5078 release up1
+5078 hold up1
+5085 release right2
+5085 release down2
+5085 hold right2
+5085 hold up2
+5087 press attack2 3
+5095 press attack2 6
+5108 press attack2 3
+5110 press attack1 5
+5118 press attack2 6
+5122 release up1
+5122 hold right1
+5122 hold down1
+5124 press jump1 3
+5135 press attack1 4
+5143 press attack2 6
+5150 press attack1 5
+5159 release right2
+5159 release up2
+5159 hold right2
+5161 press attack2 5
+5169 release right1
+5169 release down1
+5169 hold left1
+5169 hold up1
+5171 press attack1 5
+5187 press jump1 5
+5187 release right2
+5187 hold left2
+5189 press jump2 4
+5199 press attack2 6
+5210 press jump2 3
+5215 press attack1 2
+5221 press attack2 2
+5228 press attack2 5
+5229 release left1
+5229 release up1
+5229 hold up1
+5240 release left2
+5240 hold right2
+5240 hold down2
+5265 release up1
+5265 hold right1
+5265 hold up1
+5267 press attack1 4
+5267 release right2
+5267 release down2
+5267 hold right2
+5269 press jump2 6
+5282 press attack1 5
+5291 press jump2 4
+5300 lives 3 2
+5300 lives 4 2
+5300 press jump2 5
+5309 release right1
+5309 release up1
+5309 hold right1
+5309 hold up1
+5311 press attack1 2
+5325 release right2
+5325 hold right2
+5325 hold down2
+5327 press jump2 6
+5328 press attack1 6
+5344 press attack1 4
+5346 release right2
+5346 release down2
+5346 hold right2
+5348 press jump2 4
+5354 press attack1 3
+5360 press jump2 5
+5377 release right1
+5377 release up1
+5377 hold left1
+5377 hold down1
+5379 press jump1 6
+5379 press attack2 3
+5391 press attack2 2
+5394 press jump1 3
+5401 press attack1 3
+5403 press jump2 2
+5410 press attack2 5
+5420 press attack1 2
+5424 release right2
+5424 hold left2
+5424 hold up2
+5432 release left1
+5432 release down1
+5432 hold right1
+5432 hold down1
+5434 press attack1 5
+5446 press jump1 3
+5461 press jump1 4
+5463 press attack2 4
+5471 press jump1 3
+5479 press attack2 6
+5486 press attack1 6
+5494 release left2
+5494 release up2
+5494 hold down2
+5496 press jump2 6
+5508 release right1
+5508 release down1
+5508 hold right1
+5508 hold down1
+5510 press jump2 4
+5523 press attack2 2
+5527 press attack1 4
+5530 press attack2 3
+5539 press attack2 5
+5565 release down2
+5565 hold left2
+5565 hold down2
+5580 release right1
+5580 release down1
+5580 hold left1
+5580 hold down1
+5583 press attack2 2
+5599 release left1
+5599 release down1
+5599 hold right1
+5599 hold down1
+5601 press attack1 5
+5612 release left2
+5612 release down2
+5612 hold left2
+5612 hold up2
+5614 press attack2 3
+5622 press attack1 5
+5625 press attack2 4
+5638 press attack2 3
+5650 release left2
+5650 release up2
+5652 press jump2 6
+5653 press attack1 3
+5664 release right1
+5664 release down1
+5664 hold right1
+5664 hold up1
+5666 press jump1 4
+5672 hold right2
+5673 press attack1 5
+5674 press attack2 3
+5688 press attack2 2
+5723 press jump1 2
+5737 release right1
+5737 release up1
+5737 hold right1
+5737 hold down1
+5738 release right2
+5738 hold left2
+5739 press attack1 2
+5749 press jump1 5
+5756 press attack2 6
+5764 press jump1 2
+5771 press jump1 6
+5777 press attack2 2
+5787 press attack1 5
+5792 release left2
+5792 hold left2
+5794 press attack2 6
+5808 release right1
+5808 release down1
+5808 hold right1
+5808 hold down1
+5816 press jump1 6
+5821 release left2
+5821 hold right2
+5823 press attack2 3
+5834 press attack1 2
+5840 press attack2 3
+5843 release right1
+5843 release down1
+5843 hold right1
+5843 hold up1
+5856 press attack2 4
+5866 press attack1 5
+5873 release right2
+5873 hold left2
+5873 hold up2
+5875 press jump2 3
+5889 press attack2 3
+5890 release right1
+5890 release up1
+5890 hold up1
+5892 press attack1 2
+5900 lives 3 2
+5900 lives 4 2
+5907 press jump2 3
+5914 press attack2 4
+5926 release up1
+5926 hold up1
+5937 release left2
+5937 release up2
+5937 hold right2
+5939 press attack2 5
+5959 release right2
+5959 hold left2
+5963 press attack1 5
+5984 press attack1 5
+5985 release left2
+5985 hold left2
+5985 hold up2
+5987 press attack2 5
+5997 release up1
+5997 hold right1
+6010 press attack2 2
+6015 press attack2 2
+6021 press jump2 4
+6035 press attack1 2
+6040 press attack1 6
+6054 press attack1 6
+6055 release left2
+6055 release up2
+6055 hold right2
+6055 hold up2
+6075 release right1
+6075 hold right1
+6075 hold up1
+6076 release right2
+6076 release up2
+6076 hold right2
+6077 press attack1 3
+6078 press attack2 5
+6089 press attack1 6
+6091 press attack2 5
+6098 release right1
+6098 release up1
+6098 hold left1
+6098 hold down1
+6100 press attack2 6
+6109 press attack2 2
+6116 press attack1 6
+6121 press jump2 6
+6132 press attack1 2
+6134 release right2
+6134 hold right2
+6134 hold down2
+6144 press jump1 4
+6152 press attack1 2
+6167 release left1
+6167 release down1
+6167 hold left1
+6169 press attack1 2
+6174 release right2
+6174 release down2
+6174 hold right2
+6176 press attack2 3
+6195 press attack2 6
+6201 press attack1 6
+6213 release left1
+6213 hold right1
+6217 release right2
+6217 hold right2
+6217 hold up2
+6219 press attack2 5
+6250 release right2
+6250 release up2
+6250 hold right2
+6252 press attack2 3
+6266 release right1
+6267 press attack2 2
+6268 press attack1 5
+6296 press attack2 5
+6315 release right2
+6315 hold right2
+6315 hold down2
+6317 press attack2 5
+6318 hold left1
+6318 hold up1
+6320 press jump1 3
+6334 press attack1 3
+6344 press attack1 2
+6351 press attack1 6
+6366 press attack1 5
+6367 release right2
+6367 release down2
+6367 hold right2
+6367 hold up2
+6369 press attack2 4
+6379 release left1
+6379 release up1
+6379 hold right1
+6381 press attack1 3
+6387 press attack2 3
+6388 press attack1 2
+6393 press attack1 4
+6400 press jump2 6
+6413 press attack1 5
+6415 press attack2 6
+6422 release right1
+6422 hold right1
+6424 press attack1 3
+6427 release right2
+6427 release up2
+6427 hold left2
+6427 hold down2
+6429 press attack2 4
+6451 release left2
+6451 release down2
+6451 hold right2
+6453 press attack2 3
+6476 release right1
+6476 hold right1
+6476 hold down1
+6478 press attack1 2
+6490 press attack1 4
+6492 press attack2 3
+6500 lives 3 2
+6500 lives 4 2
+6502 release right2
+6502 hold right2
+6504 press attack2 5
+6505 press attack1 3
+6519 press attack2 4
+6523 press attack1 5
+6531 press attack2 4
+6540 press attack1 2
+6547 press attack2 4
+6551 release right1
+6551 release down1
+6551 hold right1
+6551 hold down1
+6575 release right2
+6575 hold right2
+6577 press attack2 3
+6595 press attack2 3
+6609 release right1
+6609 release down1
+6609 hold right1
+6609 hold up1
+6610 press attack2 3
+6611 press attack1 4
+6625 press jump2 5
+6648 release right2
+6650 press attack2 3
+6651 press attack1 2
+6665 release right1
+6665 release up1
+6665 hold left1
+6667 press attack1 2
+6670 press attack2 6
+6682 press attack2 5
+6696 press attack1 5
+6698 press attack2 4
+6705 release left1
+6705 hold right1
+6715 hold left2
+6715 hold up2
+6717 press attack2 5
+6728 press attack1 2
+6730 press attack2 3
+6739 release right1
+6739 hold right1
+6741 press attack1 5
+6748 press jump2 6
+6758 release right1
+6758 hold right1
+6758 hold up1
+6760 press attack1 2
+6768 press attack1 2
+6777 press attack1 2
+6782 release left2
+6782 release up2
+6782 hold down2
+6792 press jump1 3
+6800 press attack2 3
+6806 press attack1 5
+6820 press attack1 6
+6821 release down2
+6821 hold right2
+6821 hold up2
+6823 press attack2 5
+6830 release right1
+6830 release up1
+6830 hold right1
+6830 hold down1
+6832 press attack1 6
+6841 press attack1 2
+6842 press attack2 4
+6853 release right1
+6853 release down1
+6853 hold right1
+6853 hold up1
+6855 press attack1 3
+6860 press attack2 5
+6874 press attack1 3
+6886 release right2
+6886 release up2
+6886 hold right2
+6886 hold up2
+6888 release right1
+6888 release up1
+6888 hold right1
+6888 press attack2 6
+6890 press attack1 4
+6905 press attack1 3
+6922 release right1
+6922 hold right1
+6922 hold down1
+6923 release right2
+6923 release up2
+6923 hold right2
+6923 hold up2
+6925 press attack2 3
+6946 press attack2 3
+6947 release right1
+6947 release down1
+6947 hold up1
+6957 press jump2 4
+6963 press attack1 5
+6964 press attack2 6
+6976 release right2
+6976 release up2
+6980 release up1
+6980 hold right1
+6980 hold up1
+6994 press attack1 6
+7002 press attack2 2
+7008 press jump2 6
+7014 release right1
+7014 release up1
+7014 hold left1
+7014 hold down1
+7016 press attack1 2
+7021 press attack1 2
+7025 press jump2 4
+7026 press attack1 2
+7043 hold right2
+7043 hold up2
+7045 press attack2 3
+7054 press attack2 3
+7060 press attack2 2
+7072 press attack2 3
+7083 release left1
+7083 release down1
+7083 hold right1
+7085 press jump1 6
+7085 release right2
+7085 release up2
+7085 hold right2
+7085 hold up2
+7087 press attack2 3
+7100 lives 3 2
+7100 lives 4 2
+7104 press attack2 2
+7106 press attack1 6
+7123 press attack1 6
+7135 press attack2 4
+7136 release right1
+7136 hold right1
+7136 hold down1
+7138 press attack1 3
+7151 release right2
+7151 release up2
+7151 hold right2
+7151 hold down2
+7152 press attack1 5
+7169 press jump2 4
+7200 press attack1 3
+7211 release right2
+7211 release down2
+7211 hold left2
+7211 hold down2
+7213 press attack2 3
+7214 release right1
+7214 release down1
+7214 hold right1
+7235 press attack2 6
+7243 press attack1 5
+7245 press jump2 4
+7264 press attack2 5
+7275 release right1
+7275 hold right1
+7275 hold down1
+7277 press attack1 6
+7277 release left2
+7277 release down2
+7279 press attack2 2
+7288 press attack1 6
+7302 press attack1 3
+7313 press attack1 2
+7318 hold left2
+7318 hold up2
+7319 press attack1 2
+7335 release right1
+7335 release down1
+7335 hold right1
+7337 press attack1 5
+7342 release left2
+7342 release up2
+7342 hold right2
+7344 press attack2 4
+7346 press attack1 6
+7355 press attack2 3
+7363 press jump1 3
+7379 press attack1 4
+7395 release right2
+7395 hold right2
+7404 release right1
+7404 hold right1
+7404 hold down1
+7419 press attack2 6
+7425 press attack1 3
+7432 press attack1 3
+7434 press attack2 6
+7449 release right1
+7449 release down1
+7449 hold right1
+7449 hold up1
+7453 release right2
+7453 hold down2
+7472 release down2
+7473 press attack1 5
+7486 press attack1 5
+7492 press jump2 6
+7499 release right1
+7499 release up1
+7499 hold right1
+7499 hold up1
+7501 press attack1 6
+7526 press attack1 6
+7527 press attack2 5
+7540 hold right2
+7542 release right1
+7542 release up1
+7542 hold right1
+7542 hold up1
+7542 press jump2 2
+7544 press attack1 6
+7549 press jump2 4
+7561 release right1
+7561 release up1
+7561 hold right1
+7563 press attack1 6
+7592 press attack2 5
+7601 press jump1 6
+7613 release right1
+7613 hold right1
+7613 hold up1
+7614 release right2
+7614 hold right2
+7614 hold down2
+7615 press jump1 3
+7616 press attack2 6
+7628 press attack2 5
+7645 press attack2 5
+7653 release right1
+7653 release up1
+7653 hold right1
+7653 hold up1
+7673 press jump2 5
+7685 release right2
+7685 release down2
+7685 hold down2
+7689 release right1
+7689 release up1
+7689 hold right1
+7689 hold up1
+7699 press attack2 5
+7700 lives 3 2
+7700 lives 4 2
+7708 release down2
+7708 hold left2
+7711 press attack1 2
+7732 release left2
+7732 hold right2
+7734 press attack2 4
+7744 press attack2 5
+7753 press jump1 4
+7754 release right2
+7754 hold right2
+7756 press attack2 6
+7763 release right1
+7763 release up1
+7763 hold left1
+7763 hold down1
+7789 press jump1 3
+7797 press attack2 4
+7805 release left1
+7805 release down1
+7805 hold right1
+7805 hold down1
+7807 press attack1 3
+7808 release right2
+7808 hold right2
+7808 hold down2
+7810 press attack2 2
+7815 press jump1 6
+7831 press attack2 3
+7840 release right1
+7840 release down1
+7840 hold right1
+7840 hold up1
+7842 press jump1 3
+7846 release right2
+7846 release down2
+7846 hold left2
+7846 hold down2
+7848 press attack2 4
+7854 press jump1 2
+7860 press attack1 5
+7883 release right1
+7883 release up1
+7883 hold left1
+7883 hold down1
+7885 press attack1 5
+7893 press attack1 6
+7906 press jump1 2
+7917 press jump1 3
+7919 release left2
+7919 release down2
+7919 hold right2
+7921 press attack2 3
+7935 press attack1 4
+7936 press attack2 5
+7948 release left1
+7948 release down1
+7948 hold right1
+7949 press jump2 5
+7950 press attack1 3
+7957 press attack1 6
+7966 press attack1 5
+7973 release right2
+7973 hold left2
+7975 press attack2 4
+7990 press jump2 6
+7999 release right1
+7999 hold right1
+8019 press attack1 2
+8019 press jump2 2
+8028 press jump1 4
+8031 release left2
+8031 hold right2
+8031 hold down2
+8043 release right1
+8043 hold right1
+8046 press attack2 2
+8053 press attack1 4
+8055 press jump2 2
+8067 release right1
+8067 hold right1
+8067 hold up1
+8069 press attack1 4
+8102 release right2
+8102 release down2
+8102 hold left2
+8102 hold down2
+8104 press attack2 6
+8114 release right1
+8114 release up1
+8114 hold left1
+8114 hold down1
+8114 press jump2 5
+8125 press attack1 4
+8134 release left1
+8134 release down1
+8134 hold right1
+8134 hold down1
+8148 press attack1 4
+8155 press attack1 4
+8156 release left2
+8156 release down2
+8156 hold right2
+8156 hold down2
+8163 press attack1 6
+8193 press jump2 6
+8207 release right2
+8207 release down2
+8207 hold right2
+8207 hold up2
+8209 release right1
+8209 release down1
+8209 hold right1
+8209 press jump2 5
+8226 press attack2 5
+8244 press attack1 4
+8246 press attack2 4
+8255 press attack2 4
+8256 release right1
+8256 hold right1
+8256 hold up1
+8258 press attack1 4
+8271 release right2
+8271 release up2
+8271 hold left2
+8271 hold up2
+8274 press attack1 3
+8300 lives 3 2
+8300 lives 4 2
+8317 press attack2 6
+8320 press jump1 4
+8333 release right1
+8333 release up1
+8333 hold right1
+8333 hold down1
+8335 press attack1 2
+8336 release left2
+8336 release up2
+8336 hold right2
+8336 hold up2
+8348 press jump2 5
+8360 release right2
+8360 release up2
+8360 hold left2
+8360 hold down2
+8362 press attack2 6
+8364 release right1
+8364 release down1
+8364 hold right1
+8364 hold up1
+8384 press attack2 3
+8397 press attack1 5
+8398 press attack2 5
+8413 press attack1 2
+8415 press attack2 5
+8427 press attack1 4
+8437 release left2
+8437 release down2
+8437 hold right2
+8437 hold down2
+8438 release right1
+8438 release up1
+8438 hold right1
+8438 hold up1
+8440 press jump1 2
+8445 press attack1 6
+8455 press attack1 6
+8465 press attack2 6
+8468 press attack1 3
+8475 release right2
+8475 release down2
+8475 hold left2
+8475 hold up2
+8477 press attack2 6
+8483 release right1
+8483 release up1
+8483 hold right1
+8502 press attack1 6
+8514 release left2
+8514 release up2
+8518 press attack1 3
+8527 release right1
+8548 press attack1 3
+8552 press jump2 3
+8570 hold right1
+8570 hold down1
+8572 press attack1 5
+8592 hold up2
+8608 release right1
+8608 release down1
+8608 hold right1
+8608 hold down1
+8623 press attack2 4
+8629 release right1
+8629 release down1
+8629 hold right1
+8629 hold down1
+8631 press jump1 3
+8634 release up2
+8634 hold left2
+8634 hold down2
+8636 press jump2 6
+8649 press attack1 4
+8658 press jump2 2
+8673 press attack1 6
+8675 release left2
+8675 release down2
+8675 hold right2
+8675 hold up2
+8677 press attack2 3
+8696 press attack2 4
+8703 release right1
+8703 release down1
+8703 hold down1
+8714 press jump2 2
+8716 press attack1 4
+8723 press jump2 5
+8734 release down1
+8734 hold right1
+8736 press jump1 5
+8741 release right2
+8741 release up2
+8741 hold right2
+8741 hold down2
+8753 release right1
+8753 hold right1
+8753 hold down1
+8755 press attack1 3
+8757 press attack2 2
+8772 press attack2 5
+8783 release right1
+8783 release down1
+8783 hold right1
+8783 hold up1
+8790 press attack2 3
+8804 press attack1 6
+8806 release right2
+8806 release down2
+8806 hold right2
+8808 press jump2 3
+8828 release right1
+8828 release up1
+8828 hold right1
+8828 hold down1
+8830 press attack1 5
+8833 release right2
+8833 hold left2
+8833 hold down2
+8844 press attack2 2
+8850 press attack1 2
+8868 press attack2 6
+8873 release right1
+8873 release down1
+8873 hold right1
+8877 press attack2 3
+8884 press jump1 4
+8900 lives 3 2
+8900 lives 4 2
+8902 press jump1 6
+8903 release left2
+8903 release down2
+8903 hold left2
+8903 hold up2
+8905 press attack2 2
+8913 press attack1 5
+8915 press attack2 3
+8931 press jump2 6
+8940 release right1
+8940 hold right1
+8940 hold down1
+8942 press jump1 4
+8946 release left2
+8946 release up2
+8946 hold right2
+8946 hold down2
+8948 press attack2 6
+8958 press attack1 3
+8967 press attack2 4
+8973 press jump1 4
+8987 press jump2 3
+8989 release right1
+8989 release down1
+8989 hold left1
+8989 hold up1
+8991 press attack1 3
+8997 press attack2 2
+9007 press jump1 5
+9019 press attack1 6
+9021 release right2
+9021 release down2
+9021 hold down2
+9023 press attack2 2
+9037 press jump2 4
+9038 press attack1 4
+9045 press jump1 6
+9058 press jump1 5
+9058 release down2
+9058 hold right2
+9060 press attack2 6
+9067 release left1
+9067 release up1
+9067 hold right1
+9067 hold up1
+9069 press jump1 3
+9073 press attack2 5
+9081 press attack2 4
+9092 press attack2 6
+9101 press attack2 3
+9116 release right1
+9116 release up1
+9116 hold right1
+9116 hold down1
+9118 release right2
+9118 hold left2
+9118 hold down2
+9120 press attack2 5
+9127 press jump1 2
+9128 press attack2 2
+9152 release right1
+9152 release down1
+9152 hold right1
+9152 hold down1
+9156 press attack2 5
+9165 press attack1 6
+9166 release left2
+9166 release down2
+9166 hold right2
+9166 hold down2
+9168 press attack2 5
+9178 press attack1 4
+9184 release right2
+9184 release down2
+9184 hold right2
+9186 press jump2 4
+9192 press attack1 5
+9193 press attack2 5
+9201 release right1
+9201 release down1
+9201 hold right1
+9201 hold up1
+9214 press attack2 3
+9224 press attack1 3
+9231 press attack2 3
+9243 release right1
+9243 release up1
+9243 hold right1
+9245 press jump1 2
+9245 release right2
+9245 hold right2
+9247 press attack2 5
+9256 press attack1 3
+9265 press attack2 3
+9278 release right1
+9278 hold right1
+9278 hold down1
+9280 press jump1 3
+9289 press attack1 3
+9299 release right1
+9299 release down1
+9299 hold right1
+9299 hold down1
+9301 press jump1 5
+9301 press attack2 2
+9309 press attack1 5
+9311 release right2
+9311 hold right2
+9311 hold up2
+9313 press attack2 3
+9325 release right1
+9325 release down1
+9325 hold right1
+9327 press attack1 5
+9334 release right2
+9334 release up2
+9334 hold left2
+9351 release left2
+9351 hold right2
+9351 hold up2
+9365 press attack1 4
+9379 release right2
+9379 release up2
+9379 hold up2
+9381 press attack2 5
+9399 release right1
+9399 hold down1
+9412 press jump2 6
+9422 release down1
+9422 hold right1
+9422 hold down1
+9424 press jump1 6
+9425 press jump2 6
+9435 release up2
+9435 hold left2
+9435 hold down2
+9437 press attack2 5
+9443 release right1
+9443 release down1
+9443 hold right1
+9443 hold up1
+9445 press attack1 4
+9454 press attack1 5
+9455 release left2
+9455 release down2
+9455 hold right2
+9455 hold up2
+9468 release right1
+9468 release up1
+9468 hold left1
+9468 hold up1
+9470 press jump1 6
+9481 press attack2 6
+9487 press attack1 2
+9496 press jump1 4
+9500 lives 3 2
+9500 lives 4 2
+9504 press attack1 4
+9515 release right2
+9515 release up2
+9515 hold right2
+9517 press attack2 4
+9528 press attack2 6
+9540 press attack2 5
+9542 release left1
+9542 release up1
+9542 hold left1
+9542 hold down1
+9544 press jump1 3
+9550 press attack2 6
+9555 press jump1 2
+9563 release right2
+9572 press attack1 6
+9577 press attack2 5
+9588 press attack2 2
+9592 release left1
+9592 release down1
+9594 press attack1 5
+9596 press attack2 2
+9604 press jump1 5
+9614 press attack2 6
+9617 hold left1
+9617 hold down1
+9619 press attack1 5
+9623 hold right2
+9623 hold up2
+9630 press attack1 2
+9642 press attack1 4
+9661 press attack2 3
+9663 release left1
+9663 release down1
+9663 hold left1
+9663 hold down1
+9665 press attack1 4
+9668 press jump2 3
+9677 press attack1 6
+9689 release right2
+9689 release up2
+9689 hold left2
+9689 hold down2
+9691 press attack2 6
+9694 release left1
+9694 release down1
+9696 press attack1 2
+9702 press attack1 5
+9713 press attack1 4
+9726 press jump2 4
+9738 hold right1
+9738 hold down1
+9740 press attack1 5
+9742 press attack2 6
+9757 release left2
+9757 release down2
+9757 hold left2
+9757 hold down2
+9759 press attack2 3
+9769 press attack2 2
+9771 press jump1 6
+9781 release right1
+9781 release down1
+9781 hold right1
+9781 hold down1
+9783 press attack1 6
+9786 release left2
+9786 release down2
+9786 hold left2
+9786 hold up2
+9788 press attack2 4
+9802 press attack1 6
+9811 release left2
+9811 release up2
+9811 hold right2
+9811 hold up2
+9813 press attack2 2
+9819 release right1
+9819 release down1
+9819 hold left1
+9819 hold up1
+9821 press attack1 6
+9838 press jump1 5
+9839 release right2
+9839 release up2
+9839 hold left2
+9841 press attack2 5
+9847 press attack1 5
+9851 press attack2 3
+9855 press attack1 5
+9865 release left1
+9865 release up1
+9865 hold left1
+9865 hold up1
+9879 press attack1 4
+9879 release left2
+9879 hold right2
+9881 press attack2 4
+9889 press jump2 4
+9892 release left1
+9892 release up1
+9892 hold left1
+9894 press attack1 4
+9908 press jump1 2
+9909 release right2
+9909 hold right2
+9911 press attack2 2
+9922 press attack2 5
+9924 release left1
+9924 hold left1
+9924 hold up1
+9926 press jump1 4
+9936 press jump1 4
+9944 release right2
+9944 hold right2
+9946 press attack1 3
+9946 press attack2 2
+9952 press attack1 5
+9957 press attack2 2
+9960 press attack1 5
+9972 release left1
+9972 release up1
+9972 hold right1
+9972 hold down1
+9973 press attack2 3
+9974 press attack1 4
+9986 press jump1 3
+10002 press attack1 5
+10010 release right2
+10010 hold right2
+10012 press attack2 2
+10020 press attack2 4
+10024 release right1
+10024 release down1
+10024 hold left1
+10024 hold up1
+10026 press attack1 4
+10033 press jump2 2
+10049 press attack2 6
+10058 press attack1 5
+10064 release right2
+10064 hold right2
+10074 press attack2 3
+10075 release left1
+10075 release up1
+10075 hold right1
+10075 hold up1
+10077 press attack1 5
+10093 press attack2 6
+10094 press attack1 3
+10100 lives 3 2
+10100 lives 4 2
+10113 release right2
+10113 hold right2
+10115 press jump2 4
+10116 release right1
+10116 release up1
+10116 hold left1
+10118 press jump1 2
+10129 release right2
+10129 hold down2
+10131 press jump2 3
+10136 press attack1 4
+10147 press attack1 2
+10148 press attack2 4
+10156 press attack2 2
+10160 release left1
+10160 hold left1
+10160 hold up1
+10162 press attack1 5
+10172 press jump2 2
+10184 release down2
+10184 hold down2
+10204 press jump1 5
+10204 press attack2 4
+10221 release left1
+10221 release up1
+10221 hold left1
+10221 hold down1
+10223 press attack1 2
+10224 press attack2 2
+10235 release down2
+10235 hold right2
+10235 hold down2
+10237 press jump2 3
+10239 press attack1 3
+10256 press attack1 2
+10256 press attack2 6
+10272 press attack1 5
+10278 release right2
+10278 release down2
+10278 hold down2
+10284 press jump1 3
+10290 press attack2 2
+10297 release left1
+10297 release down1
+10297 hold left1
+10297 hold up1
+10299 press attack1 5
+10314 release down2
+10314 hold right2
+10314 hold down2
+10318 press attack1 6
+10333 release left1
+10333 release up1
+10333 hold right1
+10333 hold up1
+10334 press attack2 5
+10353 release right1
+10353 release up1
+10353 hold right1
+10353 hold down1
+10356 release right2
+10356 release down2
+10356 hold right2
+10356 hold down2
+10358 press attack2 4
+10365 press attack2 3
+10370 press attack1 5
+10389 press jump1 3
+10402 release right1
+10402 release down1
+10402 hold right1
+10402 hold up1
+10409 release right2
+10409 release down2
+10409 hold right2
+10411 press attack2 4
+10425 release right1
+10425 release up1
+10425 hold down1
+10427 press attack1 3
+10435 release right2
+10435 hold left2
+10435 hold down2
+10437 press attack2 4
+10449 press attack2 4
+10462 press attack1 5
+10462 release left2
+10462 release down2
+10462 hold right2
+10462 hold down2
+10464 press jump2 3
+10482 press attack2 4
+10489 release down1
+10489 hold up1
+10491 press attack1 6
+10499 release right2
+10499 release down2
+10499 hold left2
+10501 press attack2 6
+10507 release up1
+10507 hold down1
+10509 press attack1 5
+10514 press attack2 5
+10529 press attack1 4
+10538 release left2
+10538 hold left2
+10538 hold down2
+10540 press attack2 3
+10543 release down1
+10543 hold right1
+10543 hold down1
+10545 press attack1 6
+10548 press attack2 6
+10558 press jump1 5
+10559 release left2
+10559 release down2
+10559 hold left2
+10573 release right1
+10573 release down1
+10573 hold right1
+10573 hold down1
+10575 press attack1 2
+10575 press attack2 6
+10586 press attack1 5
+10598 release right1
+10598 release down1
+10598 hold right1
+10598 hold up1
+10599 release left2
+10599 hold left2
+10599 hold up2
+10600 press jump1 5
+10601 press attack2 3
+10612 press attack1 3
+10613 press attack2 3
+10627 release left2
+10627 release up2
+10627 hold left2
+10639 press attack1 6
+10640 press attack2 4
+10651 release right1
+10651 release up1
+10651 hold right1
+10653 press attack1 3
+10673 press attack2 2
+10694 release left2
+10694 hold left2
+10698 release right1
+10698 hold right1
+10698 hold up1
+10700 lives 3 2
+10700 lives 4 2
+10704 press attack2 3
+10727 press attack2 4
+10728 press attack1 5
+10743 release left2
+10743 hold right2
+10743 hold down2
+10745 press attack2 5
+10751 release right1
+10751 release up1
+10751 hold left1
+10753 press attack1 3
+10765 press attack2 5
+10782 press attack2 3
+10783 release left1
+10783 hold right1
+10785 press attack1 5
+10794 press attack2 3
+10801 press jump2 3
+10805 press attack1 5
+10816 release right2
+10816 release down2
+10816 hold left2
+10816 hold up2
+10818 press attack2 4
+10821 release right1
+10821 hold right1
+10821 hold down1
+10823 press attack1 2
+10837 release left2
+10837 release up2
+10837 hold down2
+10839 release right1
+10839 release down1
+10839 hold right1
+10839 press attack2 6
+10841 press attack1 4
+10857 release down2
+10857 hold right2
+10857 hold down2
+10859 press attack2 5
+10867 press attack1 2
+10879 press attack2 6
+10887 release right1
+10887 hold right1
+10887 hold down1
+10889 press attack1 3
+10906 release right2
+10906 release down2
+10906 hold left2
+10906 hold down2
+10908 press attack2 4
+10923 release right1
+10923 release down1
+10923 hold right1
+10923 hold up1
+10925 press jump1 5
+10925 press attack2 2
+10940 release left2
+10940 release down2
+10940 hold right2
+10940 hold down2
+10943 press attack1 5
+10963 press jump1 3
+10964 press attack2 6
+10977 release right1
+10977 release up1
+10977 hold right1
+10986 press jump1 3
+11003 release right2
+11003 release down2
+11003 hold right2
+11005 press jump2 6
+11009 release right1
+11009 hold right1
+11009 hold down1
+11011 press jump1 2
+11019 press jump1 6
+11032 release right2
+11032 hold up2
+11041 release right1
+11041 release down1
+11041 hold left1
+11041 hold up1
+11043 press attack1 3
+11050 press attack2 2
+11052 press attack1 4
+11061 press attack1 4
+11065 press attack2 2
+11076 press attack1 6
+11081 press jump2 6
+11099 release left1
+11099 release up1
+11099 hold left1
+11099 hold up1
+11100 release up2
+11100 hold right2
+11100 hold down2
+11102 press attack2 2
+11113 press attack2 2
+11117 press attack1 3
+11123 press attack1 3
+11123 release right2
+11123 release down2
+11123 hold right2
+11123 hold down2
+11125 press attack2 6
+11131 press attack1 4
+11139 press attack1 6
+11143 release right2
+11143 release down2
+11143 hold left2
+11143 hold down2
+11145 press attack2 5
+11167 press attack2 3
+11168 release left1
+11168 release up1
+11168 hold left1
+11170 press jump1 3
+11189 release left2
+11189 release down2
+11189 hold right2
+11189 hold down2
+11191 release left1
+11191 hold left1
+11191 press attack2 2
+11193 press attack1 2
+11199 press attack1 5
+11209 press attack2 2
+11225 press attack1 5
+11225 press attack2 2
+11239 press jump1 4
+11243 press jump2 5
+11253 release right2
+11253 release down2
+11253 hold down2
+11255 press attack2 4
+11264 release left1
+11264 hold left1
+11264 hold down1
+11269 press attack2 2
+11275 press attack1 2
+11285 press attack2 3
+11296 release down2
+11296 hold down2
+11299 press jump1 4
+11300 lives 3 2
+11300 lives 4 2
+11315 release down2
+11317 press attack2 6
+11322 release left1
+11322 release down1
+11322 hold left1
+11322 hold down1
+11344 release left1
+11344 release down1
+11344 hold down1
+11346 press attack1 5
+11351 press jump2 2
+11359 press attack1 2
+11370 hold right2
+11370 hold down2
+11371 press jump1 3
+11372 press attack2 4
+11379 press attack2 3
+11386 press jump2 2
+11388 release down1
+11388 hold down1
+11390 press jump1 3
+11395 press attack2 6
+11400 end

@@ -1,154 +1,167 @@
 /**
  *    Name:        video/text.c
- *    Description: the text printers: the game's texts, texts at an address, hex digits
+ *    Description: the text printers: the game's texts, any other text, hex digits
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
-/* Prints the game's text number B in colour A, or erases it when B's bit 7 is set (game_texts in bank
-   12: INSERT COIN, the copyright, the RAM ROM CHECK's...). */
-uint16_t print_game_text(uint16_t text_number)
+/* Prints a digit of the text layer, a blank for a 0. */
+static void print_digit_or_blank(uint8_t column, uint8_t row, uint8_t digit)
 {
-	uint8_t colour_byte = 0, text_offset = 0;
-	uint16_t colour = 0, ignored16 = 0, text = 0;
-	uint8_t saved_window_bank = 0, text_entry_offset = 0;
-	uint8_t text_byte = 0;
-
-	game_text_colour = text_number >> 8;
-	saved_window_bank = window_bank;
-	colour_byte = game_text_colour;
-	text_byte = (uint8_t)text_number;
-	text_offset = (uint32_t)text_byte << 1;
-	if ((int8_t)text_byte < 0)
-	{
-		text_entry_offset = text_offset & 0x7Fu;
-		window_bank = 0x12u;
-		set_lines(window_bank);
-		text = GAME_TEXT_ENTRY(game_texts_address[0] + text_entry_offset);
-		text = erase_text(text);
-		window_bank = saved_window_bank;
-		set_lines(window_bank);
-		return text;
-	}
-	text_entry_offset = text_offset & 0x7Fu;
-	window_bank = 0x12u;
-	set_lines(window_bank);
-	text = GAME_TEXT_ENTRY(game_texts_address[0] + text_entry_offset);
-	colour = (text_number & 0xFFu) | ((uint32_t)colour_byte << 8);
-	print_text(colour, &ignored16, &text);
-	window_bank = saved_window_bank;
-	set_lines(window_bank);
-	return text;
+	if (digit == 0)
+		digit = BLANK_TILE;
+	draw_cell(LAYER_TEXT, column, row, digit, 0);
 }
 
-/* Prints the text at U in colour A: an address in the tile RAM, the characters (each a tile, the
-   character less 30), '/' and another address, ' */
-void print_text(uint16_t colour, uint16_t *p_place, uint16_t *p_text)
+/* Prints a number up to 99 as two tiles of the text layer, with a blank for a
+   leading zero. */
+void print_two_digits(uint8_t column, uint8_t row, uint8_t number)
 {
-	uint16_t text = (uint16_t)*p_text;
-	uint8_t character = 0;
-	uint16_t place = 0;
-	uint16_t place_word_at = 0, character_at = 0, written_place = 0;
+	print_digit_or_blank(column, row, number / 10);
+	draw_cell(LAYER_TEXT, column + 1, row, number % 10, 0);
+}
 
+/* Prints a number up to 9999 as four tiles of the text layer, with blanks for the leading zeros (a 0 in
+   the hundreds is blank even after a thousands digit). */
+void print_four_digits(uint8_t column, uint8_t row, uint16_t number)
+{
+	print_digit_or_blank(column, row, number / 1000);
+	print_digit_or_blank(column + 1, row, number / 100 % 10);
+	uint8_t digit = number / 10 % 10;
+	if (number < 10)
+		digit = BLANK_TILE;
+	draw_cell(LAYER_TEXT, column + 2, row, digit, 0);
+	draw_cell(LAYER_TEXT, column + 3, row, number % 10, 0);
+}
+
+/* Prints text in characters of 2 by 2 tiles, in colour plus 2: the text gives its cell, '/' starts a new cell and
+   a hash ends it. */
+void print_big_text(const uint8_t *text, uint8_t colour)
+{
+	colour += 2;
 	for (;;)
 	{
-		place_word_at = text;
-		text = place_word_at + 2u;
-		place = mem_read16(place_word_at);
+		uint8_t column = cell_column(data_word(text));
+		uint8_t row = cell_row(data_word(text));
+
+		text += 2;
 		for (;;)
 		{
-			character_at = text;
-			text = character_at + 1u;
-			character = mem_read8(character_at);
-			if (character == 0x23u)
-			{
-				*p_place = place;
-				*p_text = text;
+			uint8_t character = *text;
+
+			text++;
+			if (character == '#')
 				return;
-			}
-			if (character == 0x2Fu)
+			if (character == '/')
 				break;
-			character -= 0x30u;
-			mem_write8(place - 0x2000u, ((colour & ~0xFFu) | character) >> 8);
-			written_place = place;
-			place = written_place + 1u;
-			mem_write8(written_place, character);
+			character = (character - 0x30) * 4;
+			draw_cell(LAYER_TEXT, column, row, character, colour);
+			draw_cell(LAYER_TEXT, column + 1, row, character + 1, colour);
+			draw_cell(LAYER_TEXT, column, row + 1, character + 2, colour);
+			draw_cell(LAYER_TEXT, column + 1, row + 1, character + 3, colour);
+			column += 2;
 		}
 	}
 }
 
-/* Blanks the text at U where print_text put it. */
-uint16_t erase_text(uint16_t text)
+/* Blanks a text that print_big_text printed, 2 x 2 tiles a character. */
+void erase_big_text(const uint8_t *text)
 {
-	uint8_t character = 0;
-	uint16_t place = 0;
-	uint16_t place_word_at = 0, character_at = 0, written_place = 0;
-
 	for (;;)
 	{
-		place_word_at = text;
-		text = place_word_at + 2u;
-		place = mem_read16(place_word_at);
+		uint8_t column = cell_column(data_word(text));
+		uint8_t row = cell_row(data_word(text));
+
+		text += 2;
 		for (;;)
 		{
-			character_at = text;
-			text = character_at + 1u;
-			character = mem_read8(character_at);
-			if (character == 0x23u)
-				return text;
-			if (character == 0x2Fu)
+			uint8_t character = *text;
+
+			text++;
+			if (character == '#')
+				return;
+			if (character == '/')
 				break;
-			mem_write8(place - 0x2000u, 0u);
-			written_place = place;
-			place = written_place + 1u;
-			mem_write8(written_place, 0x10u);
+			erase_cells(LAYER_TEXT, column, row, 2, 2);
+			column += 2;
+		}
+	}
+}
+
+/* Prints one of the game's texts (INSERT COIN, the copyright, the RAM ROM CHECK's...) in the given
+   colour, or erases it when the text number's high flag is set. */
+void print_game_text(uint8_t colour, uint8_t text_number)
+{
+	const uint8_t *text = game_texts[text_number & 0x3F];
+
+	if (text_number & 0x80)
+	{
+		erase_text(text);
+		return;
+	}
+	print_text(text, colour);
+}
+
+/* Prints text in the given colour: a cell, then characters, one tile each; '/' starts a new cell and a hash
+   ends it. */
+void print_text(const uint8_t *text, uint8_t colour)
+{
+	for (;;)
+	{
+		uint8_t column = cell_column(data_word(text));
+		uint8_t row = cell_row(data_word(text));
+
+		text += 2;
+		for (;;)
+		{
+			uint8_t character = *text;
+
+			text++;
+			if (character == '#')
+				return;
+			if (character == '/')
+				break;
+			draw_cell(LAYER_TEXT, column, row, character - '0', colour);
+			column++;
 		}
 	}
 	unreachable();
 }
 
-/* Prints A as two hex digits at the tile RAM's X in colour B. */
-uint16_t print_hex_byte(uint16_t place, uint16_t value)
+/* Blanks the tiles of a text where print_text put it. */
+void erase_text(const uint8_t *text)
 {
-	uint8_t digit_tile = 0, printed_byte = 0;
-	uint8_t saved_printed_byte = 0;
-	uint16_t high_digit_place = 0, low_digit_place = 0;
+	for (;;)
+	{
+		uint8_t column = cell_column(data_word(text));
+		uint8_t row = cell_row(data_word(text));
 
-	printed_byte = (uint8_t)(value >> 8);
-	saved_printed_byte = printed_byte;
-	digit_tile = hex_digit_tiles[((((printed_byte & ~0xFu) >> 1) >> 1) >> 1) >> 1];
-	io_write8(place - 0x2000u, (uint8_t)value);
-	high_digit_place = place;
-	place = high_digit_place + 1u;
-	io_write8(high_digit_place, digit_tile);
-	digit_tile = hex_digit_tiles[saved_printed_byte & 0xFu];
-	mem_write8(place - 0x2000u, (uint8_t)value);
-	low_digit_place = place;
-	place = low_digit_place + 1u;
-	mem_write8(low_digit_place, digit_tile);
-	return place;
+		text += 2;
+		for (;;)
+		{
+			uint8_t character = *text;
+
+			text++;
+			if (character == '#')
+				return;
+			if (character == '/')
+				break;
+			erase_cell(LAYER_TEXT, column, row);
+			column++;
+		}
+	}
+	unreachable();
 }
 
-/* Prints D as four hex digits at the tile RAM's X in the colour at 48F0. */
-uint16_t print_hex_word(uint16_t place, uint16_t value)
+/* Prints the byte given as two hex digits at the column and row given, in the colour given. */
+void print_hex_byte(uint8_t column, uint8_t row, uint8_t printed_byte, uint8_t colour)
 {
-	uint8_t colour = 0, low_byte = 0;
-	uint16_t low_byte_and_colour = 0;
-	uint8_t kept_low_byte = 0;
-
-	kept_low_byte = (uint8_t)value;
-	value = (value & ~0xFFu) | hex_colour;
-	place = print_hex_byte(place, value);
-	colour = hex_colour;
-	low_byte_and_colour = ((uint32_t)kept_low_byte << 8) | colour;
-	print_hex_byte(place, low_byte_and_colour);
-	low_byte = (uint8_t)(low_byte_and_colour >> 8);
-	value = ((uint32_t)low_byte << 8) | colour;
-	return value;
+	draw_cell(LAYER_TEXT, column, row, hex_digit_tiles[printed_byte >> 4], colour);
+	draw_cell(LAYER_TEXT, column + 1, row, hex_digit_tiles[printed_byte & 0xF], colour);
 }

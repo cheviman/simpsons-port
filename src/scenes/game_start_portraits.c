@@ -3,361 +3,395 @@
  *    Description: the game start's four portraits
  *    Version:     0.1.0
  *    Created:     06-11-2026
- *    Modified:    11-11-2026
+ *    Modified:    01-01-2027
  *    Author:      Sebastian Toyos
  *
- *    The Simpsons (arcade, Konami 1991): the game's 053248 program decompiled into C by
- *    tools/decompile.py, with the names of symbols.txt.
+ *    The Simpsons (Konami, 1991), decompiled into C by tools/decompile.py with the names of
+ *    symbols.txt.
  */
 #include "game.h"
 
 /* Runs the game start's portraits screen and counts the players' presses */
-void game_start_portraits(uint16_t u)
+void game_start_portraits(void)
 {
-	uint8_t wait = 0;
-	uint16_t controls = 0, subphase_steps = 0;
-	uint8_t old_skip_wait = 0, players_left = 0;
-
-	scene_running = 0u;
+	game.scene_running = 0;
 	game_start_join_players();
-	subphase_steps = game_start_portraits_steps_ADDRESS;
-	switch ((int8_t)(uint8_t)((uint32_t)step_subphase << 1))
+	switch (game.step_subphase)
 	{
-	case 0:
-		game_start_draw_portraits(u);
+	case GAME_START_DRAW_PORTRAITS:
+		game_start_draw_portraits();
 		break;
-	case 2:
+	case GAME_START_RUN_PORTRAITS:
 		game_start_run_portraits();
 		break;
-	case 4:
-		portrait_start(subphase_steps, u);
-		break;
-	case 6:
-		portrait_wait_join(subphase_steps, u);
-		break;
-	case 8:
-		portrait_wait(subphase_steps);
-		break;
-	case 10:
-		portrait_come_alive(subphase_steps, u);
-		break;
-	case 12:
-		portrait_blink_now_and_then(subphase_steps);
-		break;
-	case 14:
-		portrait_wait_animation(subphase_steps);
-		break;
 	}
-	old_skip_wait = skip_wait;
-	wait = old_skip_wait + 1u;
-	if ((uint8_t)(old_skip_wait + 1u) < old_skip_wait)
-		wait = 0xFFu;
-	skip_wait = wait;
-	if (wait < 0x20u)
+	uint8_t old_skip_wait = game.skip_wait;
+	game.skip_wait = old_skip_wait + 1;
+	if (old_skip_wait == 0xFF)
+		game.skip_wait = 255;
+	if (game.skip_wait < 32)
 		return;
-	controls = player_controls_ADDRESS + 0x2u;
-	portrait_player_bit = 1u;
-	portrait_players_left = 4u;
-	do
+	struct player_input *controls = &game.player_controls[0];
+	uint8_t portrait_player_bit = 1;
+	for (uint8_t portrait_players_left = 4; portrait_players_left != 0; portrait_players_left--)
 	{
-		if ((players_joined & portrait_player_bit) != 0u)
+		if (game.players_joined & portrait_player_bit)
 		{
-			if (separate_coin_slots != 0u)
+			if (controls->pressed & 0xB0)
 			{
-				if ((mem_read8(controls) & 0xB0u) != 0u)
-				{
-					skip_wait = 0u;
-					scene_running++;
-				}
-			}
-			else if ((mem_read8(controls) & 0xB0u) != 0u)
-			{
-				skip_wait = 0u;
-				scene_running++;
+				game.skip_wait = 0;
+				game.scene_running++;
 			}
 		}
-		controls += 4u;
-		portrait_player_bit = (uint32_t)portrait_player_bit << 1;
-		players_left = portrait_players_left;
-		portrait_players_left = players_left - 1u;
-	} while (players_left != 1u);
+		controls = controls + 1;
+		portrait_player_bit <<= 1;
+	}
 }
 
-/* Marks in 485B the players who join (pressing, or with free play set up) */
+/* Marks which players join: with separate coin slots those with credit in theirs, else, if there are
+   credits, those pressing a button. */
 void game_start_join_players(void)
 {
-	uint8_t count = 0;
-	uint16_t controls = 0, slot_credit = 0;
-	uint8_t slots_left = 0, players_left = 0;
-
-	if (separate_coin_slots != 0u)
+	if (game_settings.separate_coin_slots)
 	{
-		slot_credit = slot_credits_ADDRESS;
-		join_bit_or_slots = 4u;
-		join_slot_bit = 1u;
-		do
+		struct coin_slot *slot_credit = &game.coin_slots[0];
+		uint8_t join_slot_bit = 1;
+
+		for (uint8_t join_bit_or_slots = 4; join_bit_or_slots != 0; join_bit_or_slots--)
 		{
-			if (mem_read16(slot_credit) != 0u)
-				players_joined |= join_slot_bit;
-			slot_credit += 8u;
-			join_slot_bit = (uint32_t)join_slot_bit << 1;
-			slots_left = join_bit_or_slots;
-			join_bit_or_slots = slots_left - 1u;
-		} while (slots_left != 1u);
+			if (slot_credit->own_credits != 0)
+				game.players_joined |= join_slot_bit;
+			slot_credit = slot_credit + 1;
+			join_slot_bit <<= 1;
+		}
 		return;
 	}
-	if (credits == 0u)
+	if (game.credits == 0)
 		return;
-	controls = player_controls_ADDRESS + 0x2u;
-	count = 4u;
-	join_bit_or_slots = 1u;
-	do
+	struct player_input *controls = &game.player_controls[0];
+	uint8_t join_bit_or_slots = 1;
+	for (uint8_t count = 0; count < 4; count++)
 	{
-		if ((mem_read8(controls) & 0xB0u) != 0u)
-			players_joined |= join_bit_or_slots;
-		controls += 4u;
-		join_bit_or_slots = (uint32_t)join_bit_or_slots << 1;
-		players_left = count;
-		count = players_left - 1u;
-	} while (players_left != 1u);
+		if (controls->pressed & 0xB0)
+			game.players_joined |= join_bit_or_slots;
+		controls = controls + 1;
+		join_bit_or_slots <<= 1;
+	}
 }
 
-/* Draws the portraits' screen: palettes, scene 80 and each portrait's colours */
-void game_start_draw_portraits(uint16_t palette_job)
+/* Draws the portraits' screen: its palettes, the MAP_PORTRAITS screen and each portrait's colours. */
+void game_start_draw_portraits(void)
 {
-	uint16_t ignored16 = 0, ignored16_2 = 0, layer_and_columns = 0, portrait_area = 0, request = 0, tile = 0;
-	uint8_t tile_low = 0, tile_high = 0;
-	uint8_t columns_left = 0, rows_left = 0;
-	uint16_t area_record = 0;
-
-	io_write8(colour_bases_back_sprites_fixed, 0x3Fu);
-	io_write8(colour_bases_layers_a_b, 0x36u);
-	palette_request_kind = 1u;
-	request = 0x408u;
-	palette_job = vector_palette_request(palette_job, request);
-	palette_request_kind = 2u;
-	request = 0x1Bu;
-	vector_palette_request(palette_job, request);
-	map_scene = 0x80u;
-	map_area = 0u;
-	vector_set_layer_modes();
-	layer_and_columns = 0x2Cu;
-	vector_draw_layer_strips(layer_and_columns, &ignored16, &ignored16_2);
-	layer_and_columns = 0x12Cu;
-	vector_draw_layer_strips(layer_and_columns, &ignored16, &ignored16_2);
-	portrait_number = 0u;
-	do
+	blank_screen();
+	request_palette_sets(4, 8);
+	request_palette_effect(27);
+	game.map_scene = MAP_PORTRAITS;
+	game.map_area = 0;
+	set_area_tile_banks();
+	draw_layer_columns(0, 44);
+	draw_layer_columns(1, 44);
+	for (uint8_t portrait_number = 0; portrait_number != 4; portrait_number++)
 	{
-		area_record = portrait_areas_ADDRESS + (int8_t)(((uint32_t)portrait_number << 1) << 1);
-		portrait_area = area_record + 2u;
-		tile = PORTRAIT_AREA(area_record)->tiles;
-		portrait_rows_left = 0x14u;
-		do
+		const struct portrait_area *area_record = &portrait_areas[portrait_number];
+		uint8_t column = cell_column(area_record->tiles);
+		uint8_t row = cell_row(area_record->tiles);
+
+		for (uint8_t portrait_rows_left = 20; portrait_rows_left != 0; portrait_rows_left--)
 		{
-			portrait_columns_left = 9u;
-			do
+			for (uint8_t portrait_columns_left = 9; portrait_columns_left != 0; portrait_columns_left--)
 			{
-				mem_write8(tile - 0x2000u, PORTRAIT_AREA(portrait_area - 0x2u)->colour);
-				tile++;
-				tile_high = tile >> 8;
-				tile_low = (uint8_t)tile;
-				tile_high = (tile_high & 7u) | 0x28u;
-				tile = ((uint32_t)tile_high << 8) | tile_low;
-				columns_left = portrait_columns_left;
-				portrait_columns_left = columns_left - 1u;
-			} while (columns_left != 1u);
-			tile += 0x37u;
-			tile_high = tile >> 8;
-			tile_low = (uint8_t)tile;
-			tile_high = (tile_high & 7u) | 0x28u;
-			tile = ((uint32_t)tile_high << 8) | tile_low;
-			rows_left = portrait_rows_left;
-			portrait_rows_left = rows_left - 1u;
-		} while (rows_left != 1u);
-		portrait_number++;
-	} while (portrait_number != 4u);
-	io_write8(colour_bases_back_sprites_fixed, 0x13u);
-	io_write8(colour_bases_layers_a_b, 0x2Cu);
-	step_subphase++;
+				set_cell_colours(LAYER_A, column, row, area_record->colour);
+				column++;
+			}
+			column -= 9;
+			row++;
+		}
+	}
+	show_screen();
+	if (game_rules.choose_character)
+		game_start_put_cursors();
+	game.step_subphase++;
 }
 
 /* Runs the four portrait objects */
 void game_start_run_portraits(void)
 {
-	uint16_t object = 0, test_player = 0;
-	uint8_t portrait_index = 0;
+	struct object *object = &game.objects[14];
 
-	object = OBJECT_ADDRESS(14);
-	portrait_player_bit = 1u;
-	portrait_index = 0u;
-	do
+	for (uint8_t portrait_index = 0; portrait_index < 4; portrait_index++)
 	{
-		test_player = test_player_records[(int8_t)((uint8_t)((uint32_t)portrait_index << 1)) / 2];
-		portrait_run(object, test_player);
-		object += 0xC0u;
-		portrait_player_bit = (uint32_t)portrait_player_bit << 1;
-		portrait_index = portrait_index + 1u;
-	} while (portrait_index != 4u);
+		portrait_run(object, portrait_records[portrait_index]);
+		object = object + 2;
+	}
 }
 
 /* Runs a portrait by its step */
-void portrait_run(uint16_t object, uint16_t test_player)
+void portrait_run(struct object *object, const struct portrait_record *portrait_record)
 {
-	uint8_t step = 0;
-
-	step = OBJECT(object)->portrait.step;
-	switch ((int8_t)(uint8_t)((uint32_t)step << 1))
+	if (game_rules.choose_character)
 	{
-	case 0:
-		portrait_start(object, test_player);
+		portrait_run_choice(object, portrait_record);
 		return;
-	case 2:
-		portrait_wait_join(object, test_player);
+	}
+	switch (object->portrait.step)
+	{
+	case PORTRAIT_START:
+		portrait_start(object, portrait_record);
 		return;
-	case 4:
+	case PORTRAIT_WAIT_JOIN:
+		portrait_wait_join(object, portrait_record);
+		return;
+	case PORTRAIT_WAIT:
 		portrait_wait(object);
 		return;
-	case 6:
-		portrait_come_alive(object, test_player);
+	case PORTRAIT_COME_ALIVE:
+		portrait_come_alive(object, portrait_record);
 		return;
-	case 8:
+	case PORTRAIT_BLINK_NOW_AND_THEN:
 		portrait_blink_now_and_then(object);
 		return;
-	case 10:
+	case PORTRAIT_WAIT_ANIMATION:
 		portrait_wait_animation(object);
 		return;
 	}
 }
 
 /* Sets the portrait and its shadow up from its record */
-void portrait_start(uint16_t object, uint16_t test_player)
+void portrait_start(struct object *object, const struct portrait_record *portrait_record)
 {
-	uint16_t kind = 0, kind_and_animation = 0;
-	uint8_t step = 0;
-	uint16_t kind_2 = 0, portrait_x = 0, z = 0, shadow_kind = 0, shadow_x = 0;
-
-	OBJECT(object)->flags = 0x80u;
-	kind_2 = (((uint32_t)TEST_PLAYER(test_player)->kind << 8u) | TEST_PLAYER(test_player)->animation);
-	kind_and_animation = kind_2;
-	OBJECT(object)->kind = kind_and_animation >> 8;
-	OBJECT(object)->animation = kind_and_animation | 0x80u;
-	portrait_x = TEST_PLAYER(test_player)->x;
-	OBJECT(object)->x = portrait_x;
-	OBJECT(object)->y = 0x80u;
-	z = TEST_PLAYER(test_player)->z;
-	OBJECT(object)->z = z;
-	shadow_kind = TEST_PLAYER(test_player)->shadow_kind;
-	kind = shadow_kind;
-	OBJECT(object + 0x60u)->kind = (uint8_t)(kind >> 8u);
-	OBJECT(object + 0x60u)->animation = (uint8_t)kind;
-	shadow_x = TEST_PLAYER(test_player)->shadow_x;
-	OBJECT(object + 0x60u)->x = shadow_x;
-	OBJECT(object + 0x60u)->y = 0x80u;
-	OBJECT(object + 0x60u)->z = 0x58u;
-	step = OBJECT(object)->portrait.step;
-	OBJECT(object)->portrait.step = step + 1u;
+	object->flags = OBJECT_SHOWN;
+	object->kind = portrait_record->kind;
+	object->animation = portrait_record->animation | ANIMATION_RESTART;
+	object->x = portrait_record->x;
+	object->y = 128;
+	object->z = portrait_record->z;
+	object[1].kind = portrait_record->shadow_kind;
+	object[1].animation = portrait_record->shadow_animation;
+	object[1].x = portrait_record->shadow_x;
+	object[1].y = 128;
+	object[1].z = 88;
+	if (!game_rules.choose_character)
+	{
+		object->portrait.step++;
+		return;
+	}
+	object[1].flags = OBJECT_FREE;
+	object->portrait.portrait_frame = 17;
+	object->portrait.frame_wait = 2;
+	object->state = PORTRAIT_TURNS;
 }
 
 /* Waits for its player to join */
-void portrait_wait_join(uint16_t object, uint16_t test_player)
+void portrait_wait_join(struct object *object, const struct portrait_record *portrait_record)
 {
-	uint8_t button = 0, step = 0;
-
-	button = TEST_PLAYER(test_player)->button;
-	if ((button & players_joined) != 0u)
+	if (portrait_record->player_bit & game.players_joined)
 	{
-		OBJECT(object)->portrait.wait = 0x20u;
-		step = OBJECT(object)->portrait.step;
-		OBJECT(object)->portrait.step = step + 1u;
+		object->portrait.wait = 32;
+		object->portrait.step++;
 	}
 }
 
-/* Waits 20 frames after its player joins */
-void portrait_wait(uint16_t object)
+/* Goes on at once after its player joins (its 32-frame count is tested the wrong way round), readying
+   the coming-alive animation. */
+void portrait_wait(struct object *object)
 {
-	uint8_t wait = 0, step = 0;
-
-	wait = OBJECT(object)->portrait.wait;
-	OBJECT(object)->portrait.wait = wait - 1u;
-	if (wait != 1u)
+	if (--object->portrait.wait != 0)
 	{
-		OBJECT(object)->portrait.portrait_frame = 0x11u;
-		OBJECT(object)->portrait.frame_wait = 3u;
-		step = OBJECT(object)->portrait.step;
-		OBJECT(object)->portrait.step = step + 1u;
+		object->portrait.portrait_frame = 17;
+		object->portrait.frame_wait = 3;
+		object->portrait.step++;
 	}
 }
 
 /* Animates the portrait coming alive, then its colours and its voice */
-void portrait_come_alive(uint16_t object, uint16_t test_player)
+void portrait_come_alive(struct object *object, const struct portrait_record *portrait_record)
 {
-	uint8_t frame = 0;
-	uint16_t command = 0, request = 0, test_player_again = 0;
-	uint8_t saved_frame = 0;
-	uint16_t saved_test_player = 0;
-	uint8_t wait_left = 0, portrait_frame = 0, portrait_frame_2 = 0, palette_set = 0, step = 0;
-	uint16_t palette_effect = 0, start_sound = 0;
-
-	wait_left = OBJECT(object)->portrait.frame_wait;
-	OBJECT(object)->portrait.frame_wait = wait_left - 1u;
-	if (wait_left != 1u)
+	if (--object->portrait.frame_wait != 0)
 		return;
-	OBJECT(object)->portrait.frame_wait = 3u;
-	portrait_frame = OBJECT(object)->portrait.portrait_frame;
-	OBJECT(object)->portrait.portrait_frame = portrait_frame + 1u;
-	portrait_frame_2 = OBJECT(object)->portrait.portrait_frame;
-	frame = portrait_frame_2;
-	if (frame != 0x16u)
+	object->portrait.frame_wait = 3;
+	object->portrait.portrait_frame++;
+	uint8_t frame = object->portrait.portrait_frame;
+	if (frame != 22)
 	{
-		OBJECT(object)->animation = frame | 0x80u;
+		object->animation = frame | ANIMATION_RESTART;
 		return;
 	}
-	OBJECT(object + 0x60u)->flags = 0x80u;
-	saved_frame = frame;
-	saved_test_player = test_player;
-	palette_request_kind = 1u;
-	palette_set = TEST_PLAYER(test_player)->palette_set;
-	request = 0x600u | palette_set;
-	vector_palette_request(test_player, request);
-	test_player = saved_test_player;
-	palette_request_kind = 2u;
-	palette_effect = TEST_PLAYER(test_player)->palette_effect;
-	request = palette_effect;
-	vector_palette_request(test_player, request);
-	test_player_again = saved_test_player;
-	start_sound = TEST_PLAYER(test_player_again)->sound;
-	command = start_sound;
-	vector_queue_sound_always(command);
-	frame = saved_frame;
-	step = OBJECT(object)->portrait.step;
-	OBJECT(object)->portrait.step = step + 1u;
-	OBJECT(object)->animation = frame | 0x80u;
+	object[1].flags = OBJECT_SHOWN;
+	request_palette_sets(6, portrait_record->palette_set);
+	request_palette_effect(portrait_record->palette_effect);
+	queue_sound_always(portrait_record->sound);
+	object->portrait.step++;
+	object->animation = frame | ANIMATION_RESTART;
 }
 
 /* Now and then (at random) plays its idle animation */
-void portrait_blink_now_and_then(uint16_t object)
+void portrait_blink_now_and_then(struct object *object)
 {
-	uint16_t object_as_number = 0;
-	uint8_t step = 0;
-
-	object_as_number = object;
-	if (((object_as_number + random_number) & 0xF7u) == 0u)
+	if (!((96 * object_number(object) + 64 + random_byte()) & 0xF7))
 	{
-		OBJECT(object)->animation = 0x8Bu;
-		step = OBJECT(object)->portrait.step;
-		OBJECT(object)->portrait.step = step + 1u;
+		object->animation = ANIMATION_RESTART | 11;
+		if (game_rules.choose_character)
+			object->state++;
+		else
+			object->portrait.step++;
 	}
 }
 
 /* Waits for the idle animation's end, then waits for the next */
-void portrait_wait_animation(uint16_t object)
+void portrait_wait_animation(struct object *object)
 {
-	uint8_t animation_flags = 0, step = 0;
+	if (!(object->animation_flags & ANIMATION_ENDED))
+		return;
+	if (game_rules.choose_character)
+		object->state--;
+	else
+		object->portrait.step--;
+}
 
-	animation_flags = OBJECT(object)->animation_flags;
-	if ((animation_flags & 1u) != 0u)
+/* Puts the hands of the two seats and the portraits on the screen, with 10 seconds to choose. */
+void game_start_put_cursors(void)
+{
+	for (uint8_t seat = 0; seat < SEATS; seat++)
 	{
-		step = OBJECT(object)->portrait.step;
-		OBJECT(object)->portrait.step = step - 1u;
+		struct object *cursor = &game.objects[22 + seat];
+
+		cursor->kind = KIND_POINTING_HAND;
+		cursor->animation = ANIMATION_RESTART | seat;
+		cursor->y = 160;
+		cursor->z = 0;
 	}
+	for (uint8_t character = 0; character < 4; character++)
+		portrait_start(&game.objects[14 + 2 * character], portrait_records[character]);
+	game.page_wait = 0;
+	game.seats.seconds_to_choose = 10;
+	game.step_wait = 0;
+}
+
+/* Shows each seat's hand over the character it has, and which portraits a hand is over and which are taken, and runs them. */
+static void game_start_show_choices(void)
+{
+	for (uint8_t seat = 0; seat < SEATS; seat++)
+	{
+		uint8_t character = game.seats.characters[seat];
+		struct object *cursor = &game.objects[22 + seat];
+
+		if (character == NO_CHARACTER)
+			continue;
+		cursor->flags = OBJECT_SHOWN;
+		cursor->animation_flags = ANIMATION_DRAW_NOW;
+		cursor->x = 116 + 72 * character;
+	}
+	for (uint8_t character = 0; character < 4; character++)
+		game.objects[14 + 2 * character].portrait.step = PORTRAIT_FREE;
+	for (uint8_t seat = 0; seat < SEATS; seat++)
+	{
+		uint8_t character = game.seats.characters[seat];
+
+		if (character == NO_CHARACTER)
+			continue;
+		struct object *portrait = &game.objects[14 + 2 * character];
+		if (game.player_variables[seat].state != PLAYER_PLAYING)
+			portrait->portrait.step = PORTRAIT_UNDER_CURSOR;
+		else
+		{
+			portrait->portrait.step = PORTRAIT_TAKEN;
+			if (portrait->blocked != 0xFF)
+				portrait->blocked = 0;
+		}
+	}
+	game_start_run_portraits();
+}
+
+/* A frame of the choice: counts its seconds, which both gauges show, while a seat is still choosing; at the last one each is
+   given the character it is on. */
+static void game_start_count_down(void)
+{
+	if (game.player_variables[0].state != PLAYER_CHOOSING && game.player_variables[1].state != PLAYER_CHOOSING)
+	{
+		game.step_subphase++;
+		game.scene_running = 1;
+		return;
+	}
+	if (++game.step_wait >= 60)
+	{
+		game.step_wait = 0;
+		if (game.seats.seconds_to_choose == 0)
+		{
+			game.seats.seconds_to_choose = 99;
+			game.seats.inputs[0].pressed = BUTTON_ATTACK;
+			game.seats.inputs[1].pressed = BUTTON_ATTACK;
+			game.step_subphase++;
+			game.scene_running = 1;
+			return;
+		}
+		game.seats.seconds_to_choose--;
+	}
+	game.player_gauges[0].seconds = game.seats.seconds_to_choose;
+	game.player_gauges[1].seconds = game.seats.seconds_to_choose;
+	game_start_show_choices();
+}
+
+/* Runs the screen where the seats choose their characters. */
+void game_start_choose_characters(void)
+{
+	game.scene_running = 0;
+	switch (game.step_subphase)
+	{
+	case GAME_START_DRAW_PORTRAITS:
+		game_start_draw_portraits();
+		break;
+	case GAME_START_RUN_PORTRAITS:
+		game_start_count_down();
+		break;
+	case GAME_START_SHOW_CHOICES:
+		game_start_show_choices();
+		break;
+	}
+}
+
+/* A portrait under a hand turns to the player, and then blinks now and then. */
+static void portrait_turn_and_blink(struct object *object)
+{
+	switch (object->state)
+	{
+	case PORTRAIT_TURNS:
+		if (--object->portrait.frame_wait != 0)
+			return;
+		object->portrait.frame_wait = 2;
+		object->portrait.portrait_frame++;
+		if (object->portrait.portrait_frame == 22)
+		{
+			object[1].flags = OBJECT_SHOWN;
+			object->state++;
+		}
+		object->animation = object->portrait.portrait_frame | ANIMATION_RESTART;
+		return;
+	case PORTRAIT_BLINKS:
+		portrait_blink_now_and_then(object);
+		return;
+	case PORTRAIT_BLINKING:
+		portrait_wait_animation(object);
+		return;
+	}
+}
+
+/* Runs a portrait by what the seats have chosen: free, it goes back to how it was; under a hand, or taken, it is turned to the
+   player; and as it is taken it gets its colours. */
+void portrait_run_choice(struct object *object, const struct portrait_record *portrait_record)
+{
+	switch (object->portrait.step)
+	{
+	case PORTRAIT_FREE:
+		portrait_start(object, portrait_record);
+		return;
+	case PORTRAIT_TAKEN:
+		if (object->blocked == 0)
+		{
+			request_palette_sets(6, portrait_record->palette_set);
+			request_palette_effect(portrait_record->palette_effect);
+			object->blocked = 0xFF;
+		}
+		break;
+	}
+	portrait_turn_and_blink(object);
 }

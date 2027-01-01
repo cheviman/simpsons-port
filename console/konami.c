@@ -32,7 +32,6 @@
 #include "console_internal.h"
 
 #include "game.h"
-#include "simpsons/machine.h"
 
 #include <stdio.h>
 
@@ -43,7 +42,6 @@
 #define SKIP_EVERY          8          /* the story skipped: a playing slot's attack pressed 2 frames in 8 */
 #define SKIP_FRAMES         2
 #define FULL_HEALTH         0x28u      /* a player's vitality, full (player_join, player_run) */
-#define ENTRY_STATUS(slot)  RAM8(marge_entry_status_ADDRESS + 8u * (uint32_t)(slot))    /* (0: not come in yet) */
 #define NAME_Y              104        /* the stage's name over the black */
 #define NAME_COLOUR         0xFFD840u
 
@@ -84,12 +82,9 @@ static const char *step_name(int step)
 	return "";
 }
 
-/* The lives of 'slot' (its player values, 49D0 + 8 x the slot: the lives' byte, 49D1, as the scenarios poke them) */
-#define SLOT_LIVES(slot)    RAM8(player_variables_ADDRESS + 1u + 8u * (uint32_t)(slot))
-
 static bool slot_playing(int slot)
 {
-	return (players_playing & (1u << slot)) != 0u;
+	return (game.players_playing & (1u << slot)) != 0u;
 }
 
 /* Every playing slot has come into stage 1's play (its object in, the step can be left as the scenarios leave it) */
@@ -109,36 +104,36 @@ static bool stage_1_entered(void)
 
 bool konami_covering(void)
 {
-	return console.start_pending && console.page == PAGE_GAME && game_mode == GAME_MODE_GAME;
+	return console.start_pending && console.page == PAGE_GAME && game.game_mode == GAME_MODE_GAME;
 }
 
 void konami_game_frame(void)
 {
-	if (console.page != PAGE_GAME || game_mode != GAME_MODE_GAME)
+	if (console.page != PAGE_GAME || game.game_mode != GAME_MODE_GAME)
 		return;
-	if (console.start_pending && mode_phase == PHASE_STEPS && game_step == STEP_STAGE_1 && step_phase == PLAY_PHASE
+	if (console.start_pending && game.mode_phase == PHASE_STEPS && game.game_step == STEP_STAGE_1 && game.step_phase == PLAY_PHASE
 		&& stage_1_entered())
 	{
-		step_phase = 0u;
-		step_subphase = 0u;
-		step_countdown = 0u;
-		game_step = (uint8_t)console.start_step;
+		game.step_phase = 0u;
+		game.step_subphase = 0u;
+		game.step_countdown = 0u;
+		game.game_step = (uint8_t)console.start_step;
 		console.start_pending = false;
 	}
 	if (!console.konami && !modes_code_rules())
 		return;    /* (MR. PLOW MODE's games too, once the code was entered on the menu: modes.c) */
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
-		const uint16_t object = OBJECT_ADDRESS(2u * (uint32_t)slot);
+		struct object *object = PLAYER_OBJECT(slot);
 
 		if (!slot_playing(slot))
 			continue;
 		if (console.infinite_lives && SLOT_LIVES(slot) < MODE_LIVES)
 			SLOT_LIVES(slot) = MODE_LIVES;
 		/* (alive and in: a knocked out player, his vitality 0, goes on as the game takes him) */
-		if (console.infinite_health && ENTRY_STATUS(slot) != 0u && OBJECT(object)->flags != 0u
-			&& OBJECT(object)->vitality != 0u && OBJECT(object)->vitality < FULL_HEALTH)
-			OBJECT(object)->vitality = FULL_HEALTH;
+		if (console.infinite_health && ENTRY_STATUS(slot) != 0u && object->flags != 0u
+			&& object->vitality != 0u && object->vitality < FULL_HEALTH)
+			object->vitality = FULL_HEALTH;
 	}
 }
 
@@ -155,10 +150,10 @@ bool console_hurried(void)
 
 uint8_t konami_presses(int slot)
 {
-	if ((!console.konami && !console.start_pending) || console.page != PAGE_GAME || game_mode != GAME_MODE_GAME
-		|| mode_phase != PHASE_STEPS || game_step != STEP_STORY_1 || !slot_playing(slot))
+	if ((!console.konami && !console.start_pending) || console.page != PAGE_GAME || game.game_mode != GAME_MODE_GAME
+		|| game.mode_phase != PHASE_STEPS || game.game_step != STEP_STORY_1 || !slot_playing(slot))
 		return 0u;
-	return simpsons_board.frame % SKIP_EVERY < SKIP_FRAMES ? SIMPSONS_ATTACK : 0u;
+	return game_frame_number() % SKIP_EVERY < SKIP_FRAMES ? CONTROL_ATTACK : 0u;
 }
 
 void konami_overlay(console_picture *frame)
@@ -168,7 +163,7 @@ void konami_overlay(console_picture *frame)
 
 	if (!konami_covering())
 		return;
-	draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SIMPSONS_VIDEO_HEIGHT,
+	draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), SCREEN_HEIGHT,
 		0x000000u);
 	snprintf(text, sizeof(text), "%s%s", name[0] >= '0' && name[0] <= '9' ? "STAGE " : "", name);
 	draw_game_letters_centred(frame, NAME_Y, 1, NAME_COLOUR, text);
